@@ -165,17 +165,6 @@ const movimientosAlmacenService = {
       }
     }
 
-    const configs = await repo.getEmpresaConfigCodes(empresaId)
-    const skipMonto = configs.has('MOV_ALMACEN_DESACTIVAR_VAL_MONTO')
-    if (
-      payload.tipo_movimiento === 1 &&
-      ['01', '03'].includes(payload.tipo_comprobante_id) &&
-      !skipMonto &&
-      Number(payload.total || 0) <= 0
-    ) {
-      throw createHttpError('El monto Total es obligatorio para Factura o Boleta.', 400)
-    }
-
     const { factorPrecio } = await getFactores()
     const numeroTemporal = `MA-${Date.now().toString().slice(-8)}`
     const tipoTransaccionDefault = payload.tipo_movimiento === 1 ? '1' : '4'
@@ -317,7 +306,9 @@ const movimientosAlmacenService = {
     const presRows = await db
       .select({
         pres: schema.presentaciones,
-        tipo_tributo: schema.productos.tipo_tributo
+        producto_nombre: schema.productos.nombre,
+        tipo_tributo: schema.productos.tipo_tributo,
+        es_combo: schema.productos.es_combo
       })
       .from(schema.presentaciones)
       .innerJoin(schema.productos, eq(schema.presentaciones.producto_uuid, schema.productos.id))
@@ -325,7 +316,10 @@ const movimientosAlmacenService = {
       .limit(1)
 
     if (!presRows[0]) throw createHttpError('Presentación no encontrada.', 404)
-    const { pres, tipo_tributo } = presRows[0]
+    const { pres, producto_nombre, tipo_tributo, es_combo } = presRows[0]
+    if (es_combo) {
+      throw createHttpError('No se pueden agregar combos a un movimiento de almacén.', 400)
+    }
     if (pres.producto_uuid !== payload.producto_id) {
       throw createHttpError('La presentación no pertenece al producto indicado.', 400)
     }
@@ -355,7 +349,14 @@ const movimientosAlmacenService = {
       })
       .returning()
 
-    return mapDetalleVisual(created, factorPrecio, factorVolumen)
+    return {
+      ...mapDetalleVisual(created, factorPrecio, factorVolumen),
+      producto_nombre,
+      presentacion_nombre: pres.nombre,
+      multiplica_por: pres.multiplica_por,
+      tipo_transaccion_nombre: tipoTx.nombre,
+      afecta_total: tipoTx.afecta_total
+    }
   },
 
   async bulkUpdateDetalles({ movimientoId, items, branchId, empresaId, permisosSet, esSuperAdmin }) {
@@ -378,12 +379,11 @@ const movimientosAlmacenService = {
     const detMap = new Map(existentes.map((d) => [d.id, d]))
     const abastecimiento = Boolean(sucursal?.abastecimiento)
     const soloPrecioVenta = configs.has('MOV_ALMACEN_SOLO_PRECIO_VENTA')
-    const desactivarValMonto = configs.has('MOV_ALMACEN_DESACTIVAR_VAL_MONTO')
     const canEditCosto = esSuperAdmin || permisosSet.has('movalmacen.modificar_precio_costo')
     const canEditVenta = esSuperAdmin || permisosSet.has('movalmacen.modificar_precio_venta')
     const hoy = getTodayIsoDate()
 
-    let sumaTotalVisual = 0
+    let sumaTotalInt = 0
 
     for (const item of items) {
       const det = detMap.get(item.id)
@@ -427,50 +427,46 @@ const movimientosAlmacenService = {
         }
       }
 
-      const precioCostoVisual =
+      // Cálculo exacto en enteros (céntimos / volumen escalado)
+      const cantInt = toVolumenInt(item.cantidad, factorVolumen)
+      const precioCostoInt =
         canEditCosto && item.precio_costo !== undefined
-          ? Number(item.precio_costo)
-          : toPrecioVisual(det.precio_costo, factorPrecio)
-      const precioVentaVisual =
+          ? toPrecioInt(item.precio_costo, factorPrecio)
+          : Number(det.precio_costo || 0)
+      const precioVentaInt =
         canEditVenta && item.precio_venta !== undefined
-          ? Number(item.precio_venta)
-          : toPrecioVisual(det.precio_venta, factorPrecio)
+          ? toPrecioInt(item.precio_venta, factorPrecio)
+          : Number(det.precio_venta || 0)
 
-      const precioBase = soloPrecioVenta ? precioVentaVisual : precioCostoVisual
-      const totalLineaVisual = det.afecta_total === false ? 0 : Number((item.cantidad * precioBase).toFixed(2))
+      const precioBaseInt = soloPrecioVenta ? precioVentaInt : precioCostoInt
+      const totalLineaInt = det.afecta_total === false ? 0 : Math.round((cantInt * precioBaseInt) / factorVolumen)
       if (det.afecta_total !== false) {
-        sumaTotalVisual += totalLineaVisual
+        sumaTotalInt += totalLineaInt
       }
 
       await db
         .update(schema.movimiento_almacen_detalle)
         .set({
-          cantidad: toVolumenInt(item.cantidad, factorVolumen),
-          precio_costo: toPrecioInt(precioCostoVisual, factorPrecio),
-          precio_venta: toPrecioInt(precioVentaVisual, factorPrecio),
-          precio_unitario: toPrecioInt(precioBase, factorPrecio),
+          cantidad: cantInt,
+          precio_costo: precioCostoInt,
+          precio_venta: precioVentaInt,
+          precio_unitario: precioBaseInt,
           codigo_lote: item.codigo_lote ? item.codigo_lote.trim().toUpperCase() : det.codigo_lote,
           fecha_vencimiento: item.fecha_vencimiento !== undefined ? item.fecha_vencimiento : det.fecha_vencimiento,
           lote_id: item.lote_id !== undefined ? item.lote_id : det.lote_id,
           observacion: item.observacion !== undefined ? item.observacion : det.observacion,
-          total: toPrecioInt(totalLineaVisual, factorPrecio),
+          total: totalLineaInt,
           updated_at: new Date().toISOString()
         })
         .where(eq(schema.movimiento_almacen_detalle.id, item.id))
     }
 
-    const totalCabeceraVisual = toPrecioVisual(mov.total, factorPrecio)
-    if (
-      mov.tipo_movimiento === 1 &&
-      !['09', '52'].includes(mov.tipo_comprobante_id) &&
-      !desactivarValMonto &&
-      totalCabeceraVisual > 0 &&
-      Math.abs(sumaTotalVisual - totalCabeceraVisual) > 0.01
-    ) {
-      throw createHttpError(
-        `El total de los ítems (${sumaTotalVisual.toFixed(2)}) no coincide con el total de cabecera (${totalCabeceraVisual.toFixed(2)}).`,
-        422
-      )
+    // Flujo flexible (Bottom-Up): sincronizar el total real en céntimos desde los ítems
+    if (mov.tipo_movimiento === 1) {
+      await db
+        .update(schema.movimiento_almacen)
+        .set({ total: sumaTotalInt, updated_at: new Date().toISOString() })
+        .where(eq(schema.movimiento_almacen.id, movimientoId))
     }
 
     const updated = await repo.getDetallesByMovimientoId(movimientoId)

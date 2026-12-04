@@ -81,7 +81,7 @@ const movimientosAlmacenRepository = {
         nro_documento_sunat: schema.movimiento_almacen.nro_documento_sunat,
         fecha_movimiento: schema.movimiento_almacen.fecha_movimiento,
         id_tipo_pago: schema.movimiento_almacen.id_tipo_pago,
-        tipo_pago_desc: schema.tipo_pago.descripcion,
+        tipo_pago_desc: schema.tipo_pago.nombre,
         total_gravadas: schema.movimiento_almacen.total_gravadas,
         total_igv: schema.movimiento_almacen.total_igv,
         total_inafectos: schema.movimiento_almacen.total_inafectos,
@@ -277,6 +277,7 @@ const movimientosAlmacenRepository = {
         and(
           eq(schema.productos_proveedores.IdProveedor, proveedorId),
           eq(schema.productos.activo, true),
+          eq(schema.productos.es_combo, false),
           eq(schema.presentaciones.activo, true)
         )
       )

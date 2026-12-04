@@ -97,25 +97,12 @@ const procesamientoService = {
         throw createHttpError('Para pago a crédito, cant_dias y cant_cuotas deben ser mayores a 0.', 400)
       }
 
-      // 5. Validar cuadre de totales en Ingreso (Factura/Boleta)
+      // 5. Total calculado en enteros (céntimos) desde los ítems
       const sumaDetallesInt = detalles.reduce(
         (acc, row) => acc + (row.afecta_total === false ? 0 : Number(row.det.total || 0)),
         0
       )
-      const totalFinalInt = Number(mov.total || 0) > 0 ? Number(mov.total) : sumaDetallesInt
-
-      if (
-        mov.tipo_movimiento === 1 &&
-        !['09', '52'].includes(mov.tipo_comprobante_id) &&
-        !desactivarValMonto &&
-        Number(mov.total || 0) > 0
-      ) {
-        const tCab = Math.trunc(toPrecioVisual(mov.total, factorPrecio))
-        const tDet = Math.trunc(toPrecioVisual(sumaDetallesInt, factorPrecio))
-        if (tCab !== tDet) {
-          throw createHttpError('La parte entera del total de cabecera no coincide con la suma de detalles.', 422)
-        }
-      }
+      const totalFinalInt = sumaDetallesInt > 0 ? sumaDetallesInt : Number(mov.total || 0)
 
       // 6. Consultar sucursal (abastecimiento)
       const sucRows = await tx

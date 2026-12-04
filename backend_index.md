@@ -70,6 +70,7 @@ BACK/
 │       ├── auth_service.test.js      # Pruebas del servicio de autenticación y árbol
 │       ├── cajas.routes.test.js      # Pruebas de cajas, turnos y arqueos
 │       ├── combos.routes.test.js     # Pruebas de combos promocionales
+│       ├── movimientosAlmacen.routes.test.js # Pruebas de movimientos de almacén (/api/movalmacen)
 │       ├── preventas.routes.test.js  # Pruebas de pre-ventas
 │       ├── productos.routes.test.js  # Pruebas de catálogo de productos
 │       ├── rbac.permissions.test.js  # Pruebas de autorización RBAC dinámica
