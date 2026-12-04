@@ -22,6 +22,13 @@ const aperturaTurnoService = {
       throw error
     }
 
+    const montoAperturaNum = Number(montoApertura ?? 0)
+    if (!Number.isFinite(montoAperturaNum) || montoAperturaNum < 0) {
+      const error = new Error('El monto de apertura debe ser un número mayor o igual a cero.')
+      error.statusCode = 400
+      throw error
+    }
+
     const idenLimpio = identificadorCaja.trim()
 
     // 1. Validar que la caja física exista y esté activa para esta sucursal
@@ -106,7 +113,7 @@ const aperturaTurnoService = {
     // 5. Transacción atómica de apertura
     return db.transaction(async (tx) => {
       const { factorPrecio } = await getFactores()
-      const montoEfectivoCentimos = Math.round(Number(montoApertura || 0) * factorPrecio)
+      const montoEfectivoCentimos = Math.round(montoAperturaNum * factorPrecio)
 
       const [nuevoTurno] = await tx
         .insert(schema.caja_turnos)

@@ -4,7 +4,7 @@ const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const { eq, and, sql } = require('drizzle-orm')
 const cajasRepository = require('../repositories/cajas.repository')
-const { getFactores } = require('../../../utils/factores')
+const factores = require('../../../utils/factores')
 
 /**
  * Caso de Uso Especializado: Cierre de Turno de Caja y Conciliación Final
@@ -26,7 +26,7 @@ const cierreTurnoService = {
       throw error
     }
 
-    const { factorPrecio } = await getFactores()
+    const { factorPrecio } = await factores.getFactores()
     const resumenActual = await cajasRepository.getResumenTurno(cajaTurnoId)
     const montoAperturaTurno = Number(resumenActual?.monto_apertura || 0)
 
@@ -36,10 +36,28 @@ const cierreTurnoService = {
         (tc) => String(tc.metodo_pago_id) === '1' || String(tc.metodo_pago_id) === '01'
       )
       const declaradoEfectivo = Number(efectivoItem?.monto_declarado || 0)
-      if (declaradoEfectivo <= 0 && montoAperturaTurno > 0) {
-        const error = new Error('El monto físico no puede ser cero, por favor ingresar la cantidad solicitada')
-        error.statusCode = 400
-        throw error
+      if (declaradoEfectivo <= 0) {
+        let efectivoEsperado = montoAperturaTurno
+        if (efectivoEsperado <= 0) {
+          const [pagosPrev, movsPrev] = await Promise.all([
+            cajasRepository.getTotalesPagosVentasTurno(cajaTurnoId),
+            cajasRepository.getTotalesMovimientosCaja(cajaTurnoId)
+          ])
+          const ventasEf = pagosPrev
+            .filter((p) => String(p.metodo_pago_id) === '1' || String(p.metodo_pago_id) === '01')
+            .reduce((acc, p) => acc + Number(p.total || 0), 0)
+          const movsEf = movsPrev.reduce((acc, m) => {
+            if (m.tipo === 'INGRESO') return acc + Number(m.total || 0)
+            if (m.tipo === 'EGRESO') return acc - Number(m.total || 0)
+            return acc
+          }, 0)
+          efectivoEsperado = montoAperturaTurno + ventasEf + movsEf
+        }
+        if (efectivoEsperado > 0) {
+          const error = new Error('El monto físico no puede ser cero, por favor ingresar la cantidad solicitada')
+          error.statusCode = 400
+          throw error
+        }
       }
     }
 
@@ -86,6 +104,8 @@ const cierreTurnoService = {
     let totalGravado = 0
     let totalExonerado = 0
     let totalInafecto = 0
+    let cantidadTransacciones = 0
+    let cantidadDocumentosEmitidos = 0
     const anulacionesList = []
 
     ventasTurno.forEach((v) => {
@@ -103,6 +123,8 @@ const cierreTurnoService = {
         return
       }
 
+      cantidadTransacciones += 1
+      cantidadDocumentosEmitidos += 1
       totalVentasBrutas += totalDoc
       totalVentasNetas += totalDoc - Number(v.descuento || 0)
 
@@ -137,10 +159,10 @@ const cierreTurnoService = {
       totalExonerado += Number(v.exoneradas || 0)
       totalInafecto += Number(v.inafectas || 0)
 
-      const fact = String(v.facturado || '').toUpperCase()
-      if (fact === 'ACEPTADO') totalAceptados += totalDoc
-      else if (fact === 'OBSERVADO') totalObservados += totalDoc
-      else if (fact === 'RECHAZADO') totalRechazados += totalDoc
+      const factStr = String(v.facturado ?? '').toUpperCase()
+      if (v.facturado === true || factStr === 'ACEPTADO') totalAceptados += totalDoc
+      else if (factStr === 'OBSERVADO') totalObservados += totalDoc
+      else if (factStr === 'RECHAZADO') totalRechazados += totalDoc
       else {
         totalPendientesEnvio += totalDoc
         cantPendientesEnvio += 1
@@ -205,9 +227,15 @@ const cierreTurnoService = {
       // 2. Procesar caja_turno_pagos por cada método
       const listaMetodosCierre = Array.isArray(totales_cierre) ? totales_cierre : []
       const desgloseMetodosJSON = []
+      const metodosProcesados = new Set()
+      let totalSistemaGeneralInt = 0
+      let totalDeclaradoGeneralInt = 0
 
       for (const item of listaMetodosCierre) {
         const metodoIdStr = String(item.metodo_pago_id)
+        if (metodosProcesados.has(metodoIdStr)) continue
+        metodosProcesados.add(metodoIdStr)
+
         const esEfectivo = metodoIdStr === '1' || metodoIdStr === '01'
         const ventasSistemaInt = Number(mapaVentas[metodoIdStr] || 0)
         const sistemaEsperadoInt = esEfectivo
@@ -216,6 +244,9 @@ const cierreTurnoService = {
 
         const declaradoInt = Math.round(Number(item.monto_declarado || 0) * factorPrecio)
         const diferenciaInt = declaradoInt - sistemaEsperadoInt
+
+        totalSistemaGeneralInt += sistemaEsperadoInt
+        totalDeclaradoGeneralInt += declaradoInt
 
         const [pagoExistente] = await tx
           .select()
@@ -267,33 +298,38 @@ const cierreTurnoService = {
       ]
 
       const payloadResumen = {
-        total_ventas_bruto: totalVentasBrutas,
-        total_ventas_neto: totalVentasNetas,
+        total_ventas_brutas: totalVentasBrutas,
+        total_ventas_netas: totalVentasNetas,
+        total_ingresos: totalIngresos,
+        total_egresos: totalEgresos,
         total_ventas_credito: totalVentasCredito,
         total_ventas_contado: totalVentasContado,
         total_facturas: totalFacturas,
-        cant_facturas: cantFacturas,
+        cantidad_facturas: cantFacturas,
         total_boletas: totalBoletas,
-        cant_boletas: cantBoletas,
+        cantidad_boletas: cantBoletas,
         total_vales: totalVales,
-        cant_vales: cantVales,
+        cantidad_vales: cantVales,
         total_notas_credito: totalNC,
         total_notas_debito: totalND,
-        total_ingresos_manuales: totalIngresos,
-        total_egresos_manuales: totalEgresos,
-        total_comprobantes_aceptados: totalAceptados,
-        total_comprobantes_observados: totalObservados,
-        total_comprobantes_rechazados: totalRechazados,
-        total_comprobantes_pendientes_envio: totalPendientesEnvio,
-        cant_comprobantes_pendientes_envio: cantPendientesEnvio,
+        total_aceptados: totalAceptados,
+        total_observados: totalObservados,
+        total_rechazados: totalRechazados,
+        total_pendientes_envio: totalPendientesEnvio,
+        cantidad_pendientes_envio: cantPendientesEnvio,
         total_anulaciones: totalAnulaciones,
-        cant_anulaciones: cantAnulaciones,
-        total_descuentos_aplicados: totalDescuentos,
-        cant_descuentos_aplicados: cantDescuentos,
-        total_impuestos_retenidos: totalImpuestos,
-        total_base_gravada: totalGravado,
-        total_base_exonerada: totalExonerado,
-        total_base_inafecta: totalInafecto,
+        cantidad_anulaciones: cantAnulaciones,
+        total_descuentos: totalDescuentos,
+        cantidad_descuentos: cantDescuentos,
+        total_impuestos: totalImpuestos,
+        total_gravado: totalGravado,
+        total_exonerado: totalExonerado,
+        total_inafecto: totalInafecto,
+        monto_sistema: totalSistemaGeneralInt,
+        monto_declarado: totalDeclaradoGeneralInt,
+        diferencia: totalDeclaradoGeneralInt - totalSistemaGeneralInt,
+        cantidad_transacciones: cantidadTransacciones,
+        cantidad_documentos_emitidos: cantidadDocumentosEmitidos,
         desglose_metodos_pago_jsonb: desgloseMetodosJSON,
         desglose_tipos_pago_jsonb: desgloseTiposPago,
         desglose_anulaciones_jsonb: anulacionesList,
@@ -357,7 +393,17 @@ const cierreTurnoService = {
         updated_at: sql`NOW()`
       })
 
-      return turnoActualizado
+      return {
+        ...turnoActualizado,
+        monto_apertura: montoAperturaTurno / factorPrecio,
+        observacion: observacion_general || null,
+        totales: desgloseMetodosJSON.map((d) => ({
+          metodo_pago_id: d.metodo_pago_id,
+          monto_sistema: d.monto_sistema / factorPrecio,
+          monto_declarado: d.monto_declarado / factorPrecio,
+          diferencia: d.diferencia / factorPrecio
+        }))
+      }
     })
   }
 }

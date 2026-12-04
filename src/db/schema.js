@@ -18,6 +18,7 @@ var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: tru
 var schema_exports = {};
 __export(schema_exports, {
   almacenes: () => almacenes,
+  auditoria_movimiento_stock: () => auditoria_movimiento_stock,
   bancos: () => bancos,
   caja_arqueos: () => caja_arqueos,
   caja_chica: () => caja_chica,
@@ -65,6 +66,7 @@ __export(schema_exports, {
   modulos: () => modulos,
   movimiento_almacen: () => movimiento_almacen,
   movimiento_almacen_detalle: () => movimiento_almacen_detalle,
+  movimiento_almacen_pagos: () => movimiento_almacen_pagos,
   notas_credito: () => notas_credito,
   notificaciones: () => notificaciones,
   permisos: () => permisos,
@@ -96,6 +98,7 @@ __export(schema_exports, {
   tipo_operacion: () => tipo_operacion,
   tipo_pago: () => tipo_pago,
   tipo_stock: () => tipo_stock,
+  tipo_transaccion_almacen: () => tipo_transaccion_almacen,
   tipo_tributos: () => tipo_tributos,
   tipo_unidades_medida: () => tipo_unidades_medida,
   tokens_autorizacion: () => tokens_autorizacion,
@@ -468,6 +471,7 @@ const sucursales = (0, import_pg_core.pgTable)(
     sire_client_id: (0, import_pg_core.varchar)("sire_client_id", { length: 250 }),
     sire_client_secret: (0, import_pg_core.varchar)("sire_client_secret", { length: 250 }),
     sire_ultimo_sync: (0, import_pg_core.timestamp)("sire_ultimo_sync", { withTimezone: true, mode: "string" }).defaultNow(),
+    abastecimiento: (0, import_pg_core.boolean)("abastecimiento").default(false),
     activo: (0, import_pg_core.boolean)("activo").default(true),
     sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
     created_at: (0, import_pg_core.timestamp)("created_at", { withTimezone: true, mode: "string" }).defaultNow(),
@@ -1132,13 +1136,26 @@ const movimiento_almacen = (0, import_pg_core.pgTable)("movimiento_almacen", {
   id_proveedor: (0, import_pg_core.uuid)("id_proveedor"),
   id_tipo_transaccion: (0, import_pg_core.varchar)("id_tipo_transaccion", { length: 10 }).notNull(),
   id_compra: (0, import_pg_core.uuid)("id_compra"),
+  id_orden_compra: (0, import_pg_core.uuid)("id_orden_compra"),
+  id_compra_externa: (0, import_pg_core.uuid)("id_compra_externa"),
   id_nota_egreso: (0, import_pg_core.uuid)("id_nota_egreso"),
   id_guia_remision: (0, import_pg_core.uuid)("id_guia_remision"),
+  numero: (0, import_pg_core.varchar)("numero", { length: 30 }),
+  tipo_comprobante_id: (0, import_pg_core.varchar)("tipo_comprobante_id", { length: 2 }),
+  serie: (0, import_pg_core.varchar)("serie", { length: 10 }),
+  correlativo: (0, import_pg_core.varchar)("correlativo", { length: 20 }),
+  nro_documento_sunat: (0, import_pg_core.varchar)("nro_documento_sunat", { length: 35 }),
+  id_tipo_pago: (0, import_pg_core.varchar)("id_tipo_pago", { length: 5 }),
   fecha_movimiento: (0, import_pg_core.timestamp)("fecha_movimiento", { mode: "string" }).defaultNow().notNull(),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
   tipo_movimiento: (0, import_pg_core.bigint)("tipo_movimiento", { mode: "number" }),
+  total_gravadas: (0, import_pg_core.bigint)("total_gravadas", { mode: "number" }).default(0).notNull(),
+  total_igv: (0, import_pg_core.bigint)("total_igv", { mode: "number" }).default(0).notNull(),
+  total_inafectos: (0, import_pg_core.bigint)("total_inafectos", { mode: "number" }).default(0).notNull(),
+  total_exoneradas: (0, import_pg_core.bigint)("total_exoneradas", { mode: "number" }).default(0).notNull(),
+  total: (0, import_pg_core.bigint)("total", { mode: "number" }).default(0).notNull(),
   observacion: (0, import_pg_core.text)("observacion"),
-  estado: (0, import_pg_core.varchar)("estado", { length: 30 }).default("REGISTRADO").notNull(),
+  estado: (0, import_pg_core.varchar)("estado", { length: 30 }).default("Sin procesar").notNull(),
   sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
   created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow(),
   updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow()
@@ -1149,10 +1166,18 @@ const movimiento_almacen_detalle = (0, import_pg_core.pgTable)("movimiento_almac
   producto_id: (0, import_pg_core.uuid)("producto_id").notNull(),
   presentacion_id: (0, import_pg_core.uuid)("presentacion_id"),
   lote_id: (0, import_pg_core.uuid)("lote_id"),
+  id_tipo_transaccion: (0, import_pg_core.varchar)("id_tipo_transaccion", { length: 10 }).default("1").notNull(),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
   cantidad: (0, import_pg_core.bigint)("cantidad", { mode: "number" }).default(0).notNull(),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
   precio_unitario: (0, import_pg_core.bigint)("precio_unitario", { mode: "number" }).default(0).notNull(),
+  precio_costo: (0, import_pg_core.bigint)("precio_costo", { mode: "number" }).default(0).notNull(),
+  precio_venta: (0, import_pg_core.bigint)("precio_venta", { mode: "number" }).default(0).notNull(),
+  porcentaje_flete: (0, import_pg_core.bigint)("porcentaje_flete", { mode: "number" }).default(0).notNull(),
+  monto_flete: (0, import_pg_core.bigint)("monto_flete", { mode: "number" }).default(0).notNull(),
+  tipo_afectacion_igv_id: (0, import_pg_core.varchar)("tipo_afectacion_igv_id", { length: 5 }).default("10"),
+  codigo_lote: (0, import_pg_core.varchar)("codigo_lote", { length: 100 }),
+  fecha_vencimiento: (0, import_pg_core.date)("fecha_vencimiento"),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
   subtotal: (0, import_pg_core.bigint)("subtotal", { mode: "number" }).default(0).notNull(),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
@@ -1160,6 +1185,7 @@ const movimiento_almacen_detalle = (0, import_pg_core.pgTable)("movimiento_almac
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
   total: (0, import_pg_core.bigint)("total", { mode: "number" }).default(0).notNull(),
   observacion: (0, import_pg_core.varchar)("observacion", { length: 255 }),
+  activo: (0, import_pg_core.boolean)("activo").default(true).notNull(),
   sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
   created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow(),
   updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow()
@@ -1191,13 +1217,18 @@ const recetas_detalles = (0, import_pg_core.pgTable)("recetas_detalles", {
 const lotes = (0, import_pg_core.pgTable)("lotes", {
   id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
   branch_id: (0, import_pg_core.uuid)("branch_id").notNull(),
+  almacen_id: (0, import_pg_core.uuid)("almacen_id"),
   producto_id: (0, import_pg_core.uuid)("producto_id").notNull(),
   id_usuario: (0, import_pg_core.uuid)("id_usuario").notNull(),
+  movimiento_almacen_id: (0, import_pg_core.uuid)("movimiento_almacen_id"),
+  movimiento_almacen_detalle_id: (0, import_pg_core.uuid)("movimiento_almacen_detalle_id"),
   codigo_lote: (0, import_pg_core.varchar)("codigo_lote", { length: 100 }).notNull(),
   fecha_fabricacion: (0, import_pg_core.date)("fecha_fabricacion"),
   fecha_vencimiento: (0, import_pg_core.date)("fecha_vencimiento"),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
   costo_unitario: (0, import_pg_core.bigint)("costo_unitario", { mode: "number" }).default(0).notNull(),
+  cantidad_inicial: (0, import_pg_core.bigint)("cantidad_inicial", { mode: "number" }).default(0).notNull(),
+  cantidad_disponible: (0, import_pg_core.bigint)("cantidad_disponible", { mode: "number" }).default(0).notNull(),
   sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
   created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow(),
   updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow()
@@ -1803,3 +1834,43 @@ const usuarios = (0, import_pg_core.pgTable)(
     };
   }
 );
+const tipo_transaccion_almacen = (0, import_pg_core.pgTable)("tipo_transaccion_almacen", {
+  id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
+  codigo: (0, import_pg_core.varchar)("codigo", { length: 10 }).notNull(),
+  nombre: (0, import_pg_core.varchar)("nombre", { length: 100 }).notNull(),
+  tipo_movimiento: (0, import_pg_core.integer)("tipo_movimiento").notNull(),
+  tipos_comprobante_permitidos: (0, import_pg_core.varchar)("tipos_comprobante_permitidos", { length: 100 }).notNull(),
+  afecta_total: (0, import_pg_core.boolean)("afecta_total").default(true).notNull(),
+  activo: (0, import_pg_core.boolean)("activo").default(true).notNull(),
+  created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow()
+});
+const movimiento_almacen_pagos = (0, import_pg_core.pgTable)("movimiento_almacen_pagos", {
+  id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
+  branch_id: (0, import_pg_core.uuid)("branch_id").notNull(),
+  movimiento_almacen_id: (0, import_pg_core.uuid)("movimiento_almacen_id").notNull(),
+  id_usuario: (0, import_pg_core.uuid)("id_usuario").notNull(),
+  numero_cuota: (0, import_pg_core.integer)("numero_cuota").default(1).notNull(),
+  tipo_pago_id: (0, import_pg_core.varchar)("tipo_pago_id", { length: 5 }).notNull(),
+  metodo_pago_id: (0, import_pg_core.varchar)("metodo_pago_id", { length: 5 }),
+  monto: (0, import_pg_core.bigint)("monto", { mode: "number" }).default(0).notNull(),
+  fecha_programada: (0, import_pg_core.date)("fecha_programada"),
+  fecha_pago: (0, import_pg_core.timestamp)("fecha_pago", { mode: "string" }),
+  estado: (0, import_pg_core.varchar)("estado", { length: 20 }).default("PAGADO").notNull(),
+  sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
+  created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow(),
+  updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow()
+});
+const auditoria_movimiento_stock = (0, import_pg_core.pgTable)("auditoria_movimiento_stock", {
+  id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
+  movimiento_almacen_id: (0, import_pg_core.uuid)("movimiento_almacen_id").notNull(),
+  movimiento_detalle_id: (0, import_pg_core.uuid)("movimiento_detalle_id").notNull(),
+  almacen_id: (0, import_pg_core.uuid)("almacen_id").notNull(),
+  producto_id: (0, import_pg_core.uuid)("producto_id").notNull(),
+  presentacion_id: (0, import_pg_core.uuid)("presentacion_id"),
+  lote_id: (0, import_pg_core.uuid)("lote_id"),
+  cantidad_anterior: (0, import_pg_core.bigint)("cantidad_anterior", { mode: "number" }).default(0).notNull(),
+  cantidad_modificada: (0, import_pg_core.bigint)("cantidad_modificada", { mode: "number" }).default(0).notNull(),
+  cantidad_actual: (0, import_pg_core.bigint)("cantidad_actual", { mode: "number" }).default(0).notNull(),
+  cantidad_grabada: (0, import_pg_core.bigint)("cantidad_grabada", { mode: "number" }).default(0).notNull(),
+  created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow()
+});

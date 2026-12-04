@@ -21,6 +21,7 @@ const tablasFijasRoutes = require('./routes/tablasFijas.routes')
 const proveedoresRoutes = require('./modules/proveedores/proveedores.routes')
 const preventasRoutes = require('./modules/ventas/preventas.routes')
 const stockRoutes = require('./modules/stock/stock.routes')
+const movimientosAlmacenRoutes = require('./modules/movimientosAlmacen/movimientosAlmacen.routes')
 const combosRoutes = require('./modules/combos/combos.routes')
 const notificacionesRoutes = require('./modules/notificaciones/notificaciones.routes')
 
@@ -57,6 +58,7 @@ async function buildApp(opts = {}) {
   await app.register(tablasFijasRoutes, { prefix: '/api' })
   await app.register(proveedoresRoutes, { prefix: '/api/proveedores' })
   await app.register(stockRoutes, { prefix: '/api/stock' })
+  await app.register(movimientosAlmacenRoutes, { prefix: '/api/movalmacen' })
   await app.register(combosRoutes, { prefix: '/api/combos' })
   await app.register(notificacionesRoutes, { prefix: '/api/notificaciones' })
 

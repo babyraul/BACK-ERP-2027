@@ -191,18 +191,26 @@ const cajasService = {
 
     const { factorPrecio } = await getFactores()
 
+    const montoAperturaNum = Number(resumenCierre?.monto_apertura || 0)
+    const esCerrada = turno.estado === 'CERRADA'
+
     const totalesFormateados = pagosMetodos.map((t) => {
       const metodoId = String(t.metodo_pago_id)
+      const esEfectivo = metodoId === '1' || metodoId === '01'
       const montoVentasPagos = mapaPagos[metodoId] || 0
+      const montoSistemaInt = esCerrada
+        ? Number(t.monto_sistema || 0)
+        : esEfectivo
+          ? montoAperturaNum + montoVentasPagos + netMovsEfectivo
+          : montoVentasPagos
       return {
         ...t,
-        monto_sistema: montoVentasPagos / factorPrecio,
+        monto_sistema: montoSistemaInt / factorPrecio,
         monto_declarado: Number(t.monto_declarado || 0) / factorPrecio,
         diferencia: Number(t.diferencia || 0) / factorPrecio
       }
     })
 
-    const montoAperturaNum = Number(resumenCierre?.monto_apertura || 0)
     const totalEfectivoVentasPagos = (mapaPagos['1'] || mapaPagos['01'] || 0) / factorPrecio
     const totalEfectivoNeto =
       (montoAperturaNum + (mapaPagos['1'] || mapaPagos['01'] || 0) + netMovsEfectivo) / factorPrecio
@@ -212,11 +220,38 @@ const cajasService = {
       total_venta: Number(v.total_venta || 0) / factorPrecio
     }))
 
+    const resumenFormateado = resumenCierre
+      ? {
+          ...resumenCierre,
+          total_ventas_brutas: Number(resumenCierre.total_ventas_brutas || 0) / factorPrecio,
+          total_ventas_netas: Number(resumenCierre.total_ventas_netas || 0) / factorPrecio,
+          total_ingresos: Number(resumenCierre.total_ingresos || 0) / factorPrecio,
+          total_egresos: Number(resumenCierre.total_egresos || 0) / factorPrecio,
+          total_ventas_credito: Number(resumenCierre.total_ventas_credito || 0) / factorPrecio,
+          total_ventas_contado: Number(resumenCierre.total_ventas_contado || 0) / factorPrecio,
+          total_facturas: Number(resumenCierre.total_facturas || 0) / factorPrecio,
+          total_boletas: Number(resumenCierre.total_boletas || 0) / factorPrecio,
+          total_vales: Number(resumenCierre.total_vales || 0) / factorPrecio,
+          total_notas_credito: Number(resumenCierre.total_notas_credito || 0) / factorPrecio,
+          total_notas_debito: Number(resumenCierre.total_notas_debito || 0) / factorPrecio,
+          total_anulaciones: Number(resumenCierre.total_anulaciones || 0) / factorPrecio,
+          total_descuentos: Number(resumenCierre.total_descuentos || 0) / factorPrecio,
+          total_impuestos: Number(resumenCierre.total_impuestos || 0) / factorPrecio,
+          total_gravado: Number(resumenCierre.total_gravado || 0) / factorPrecio,
+          total_exonerado: Number(resumenCierre.total_exonerado || 0) / factorPrecio,
+          total_inafecto: Number(resumenCierre.total_inafecto || 0) / factorPrecio,
+          monto_apertura: Number(resumenCierre.monto_apertura || 0) / factorPrecio,
+          monto_sistema: Number(resumenCierre.monto_sistema || 0) / factorPrecio,
+          monto_declarado: Number(resumenCierre.monto_declarado || 0) / factorPrecio,
+          diferencia: Number(resumenCierre.diferencia || 0) / factorPrecio
+        }
+      : null
+
     return {
       ...turno,
       monto_apertura: montoAperturaNum / factorPrecio,
       totales: totalesFormateados,
-      resumen: resumenCierre,
+      resumen: resumenFormateado,
       ventas: ventasFormateadas,
       total_ventas_registradas: ventasTurno.length,
       efectivo_ventas_pagos: totalEfectivoVentasPagos,

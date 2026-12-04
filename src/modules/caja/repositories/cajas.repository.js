@@ -154,12 +154,10 @@ const cajasRepository = {
     return query
   },
 
-  async getTurnoActivo({ branchId, userId, esSuperAdmin = false }) {
+  async getTurnoActivo({ branchId, userId }) {
     const conditions = [eq(schema.caja_turnos.estado, 'ABIERTA')]
-    if (!esSuperAdmin) {
-      if (branchId) conditions.push(eq(schema.caja_turnos.branch_id, branchId))
-      if (userId) conditions.push(eq(schema.caja_turnos.usuario_id, userId))
-    }
+    if (branchId) conditions.push(eq(schema.caja_turnos.branch_id, branchId))
+    if (userId) conditions.push(eq(schema.caja_turnos.usuario_id, userId))
 
     const [turno] = await db
       .select({
@@ -236,6 +234,12 @@ const cajasRepository = {
         serie: schema.ventas.serie,
         correlativo: schema.ventas.correlativo,
         total_venta: schema.ventas.total_venta,
+        descuento: schema.ventas.descuento,
+        igv: schema.ventas.igv,
+        gravadas: schema.ventas.gravadas,
+        exoneradas: schema.ventas.exoneradas,
+        inafectas: schema.ventas.inafectas,
+        facturado: schema.ventas.facturado,
         tipo_comprobante_id: schema.ventas.tipo_comprobante_id,
         tipo_pago_id: schema.ventas.tipo_pago_id,
         estado: schema.ventas.estado,
