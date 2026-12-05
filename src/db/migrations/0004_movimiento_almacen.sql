@@ -103,14 +103,22 @@ ON CONFLICT ("id") DO NOTHING;
 
 INSERT INTO "tipo_transaccion_almacen" ("codigo", "nombre", "tipo_movimiento", "tipos_comprobante_permitidos", "afecta_total")
 VALUES
-  ('1', 'INGRESO NORMAL / COMPRA', 1, '01,03,09,52', true),
-  ('2', 'INGRESO CON AJUSTE DE PRECIO', 1, '01,03,52', true),
-  ('3', 'INGRESO POR TRANSFERENCIA', 1, '09,52', true),
-  ('7', 'BONIFICACIÓN / MUESTRA GRATIS', 1, '01,03,09,52', false),
-  ('4', 'SALIDA / DESPACHO INTERNO', 2, '53', true),
-  ('5', 'SALIDA POR TRANSFERENCIA', 2, '53', true),
-  ('6', 'SALIDA POR MERMA / BAJA', 2, '53', true)
-ON CONFLICT ("codigo") DO NOTHING;
+  ('1', 'COMPRA NACIONAL', 1, '01,03,09,52', true),
+  ('2', 'DEVOLUCIÓN RECIBIDA', 1, '01,03,09,52', true),
+  ('3', 'ENTRADA POR IDENTIFICACIÓN ERRÓNEA', 1, '01,03,09,52', true),
+  ('4', 'SALIDA A PRODUCCIÓN', 2, '53', true),
+  ('5', 'SALIDA POR TRANSFERENCIA ENTRE ALMACENES', 2, '53', true),
+  ('6', 'RETIRO', 2, '53', true),
+  ('8', 'MERMAS', 2, '53', true),
+  ('9', 'DESMEDROS', 2, '53', true),
+  ('10', 'SALIDA POR IDENTIFICACIÓN ERRÓNEA', 2, '53', true),
+  ('11', 'AJUSTE POR DIFERENCIA DE INVENTARIO', 2, '53', true)
+ON CONFLICT ("codigo") DO UPDATE SET
+  "nombre" = EXCLUDED."nombre",
+  "tipos_comprobante_permitidos" = EXCLUDED."tipos_comprobante_permitidos",
+  "afecta_total" = EXCLUDED."afecta_total",
+  "activo" = true;
+UPDATE "tipo_transaccion_almacen" SET "activo" = false WHERE "codigo" = '7';
 
 -- Módulo MOVALMACEN bajo ADMINISTRACION (GESTION LOGISTICA)
 INSERT INTO "modulos" ("codigo", "nombre", "tipo", "padre_id", "ruta", "activo")

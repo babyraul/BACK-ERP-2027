@@ -234,6 +234,7 @@ const movimientosAlmacenRepository = {
           and(
             eq(schema.movimiento_almacen.tipo_comprobante_id, '53'),
             eq(schema.movimiento_almacen.estado, 'Procesado'),
+            sql`${schema.movimiento_almacen.created_at} >= now() - interval '15 days'`,
             !esSuperAdmin && branchId ? eq(schema.movimiento_almacen.branch_id, branchId) : undefined
           )
         )
@@ -251,9 +252,11 @@ const movimientosAlmacenRepository = {
         .where(
           and(
             eq(schema.compra_orden.estado, 'POR_ATENDER'),
+            sql`${schema.compra_orden.created_at} >= now() - interval '15 days'`,
             !esSuperAdmin && branchId ? eq(schema.compra_orden.branch_id, branchId) : undefined
           )
         )
+        .orderBy(desc(schema.compra_orden.created_at))
         .limit(50)
     ])
 
@@ -311,11 +314,23 @@ const movimientosAlmacenRepository = {
       .select({
         id: schema.auditoria_movimiento_stock.id,
         movimiento_detalle_id: schema.auditoria_movimiento_stock.movimiento_detalle_id,
+        almacen_id: schema.auditoria_movimiento_stock.almacen_id,
+        almacen_nombre: schema.almacenes.nombre,
         producto_id: schema.auditoria_movimiento_stock.producto_id,
         producto_nombre: schema.productos.nombre,
+        producto_codigo: schema.productos.codigo_barra,
         presentacion_id: schema.auditoria_movimiento_stock.presentacion_id,
         presentacion_nombre: schema.presentaciones.nombre,
+        multiplica_por: schema.presentaciones.multiplica_por,
         lote_id: schema.auditoria_movimiento_stock.lote_id,
+        codigo_lote: sql`COALESCE(${schema.lotes.codigo_lote}, ${schema.movimiento_almacen_detalle.codigo_lote})`,
+        fecha_vencimiento: sql`COALESCE(${schema.lotes.fecha_vencimiento}, ${schema.movimiento_almacen_detalle.fecha_vencimiento})`,
+        id_tipo_transaccion: schema.movimiento_almacen_detalle.id_tipo_transaccion,
+        tipo_transaccion_nombre: schema.tipo_transaccion_almacen.nombre,
+        cantidad_movimiento: schema.movimiento_almacen_detalle.cantidad,
+        precio_costo: schema.movimiento_almacen_detalle.precio_costo,
+        precio_venta: schema.movimiento_almacen_detalle.precio_venta,
+        total_linea: schema.movimiento_almacen_detalle.total,
         cantidad_anterior: schema.auditoria_movimiento_stock.cantidad_anterior,
         cantidad_modificada: schema.auditoria_movimiento_stock.cantidad_modificada,
         cantidad_actual: schema.auditoria_movimiento_stock.cantidad_actual,
@@ -323,10 +338,84 @@ const movimientosAlmacenRepository = {
         created_at: schema.auditoria_movimiento_stock.created_at
       })
       .from(schema.auditoria_movimiento_stock)
+      .leftJoin(schema.almacenes, eq(schema.auditoria_movimiento_stock.almacen_id, schema.almacenes.id))
       .leftJoin(schema.productos, eq(schema.auditoria_movimiento_stock.producto_id, schema.productos.id))
       .leftJoin(schema.presentaciones, eq(schema.auditoria_movimiento_stock.presentacion_id, schema.presentaciones.id))
+      .leftJoin(
+        schema.movimiento_almacen_detalle,
+        eq(schema.auditoria_movimiento_stock.movimiento_detalle_id, schema.movimiento_almacen_detalle.id)
+      )
+      .leftJoin(
+        schema.tipo_transaccion_almacen,
+        eq(schema.movimiento_almacen_detalle.id_tipo_transaccion, schema.tipo_transaccion_almacen.codigo)
+      )
+      .leftJoin(schema.lotes, eq(schema.auditoria_movimiento_stock.lote_id, schema.lotes.id))
       .where(eq(schema.auditoria_movimiento_stock.movimiento_almacen_id, movimientoId))
       .orderBy(asc(schema.auditoria_movimiento_stock.created_at))
+  },
+
+  async getUsuariosByIds(ids) {
+    const cleanIds = [...new Set((ids || []).filter(Boolean))]
+    if (cleanIds.length === 0) return []
+    return db
+      .select({
+        id: schema.usuarios.id,
+        nombre: schema.usuarios.nombre,
+        usuario: schema.usuarios.usuario
+      })
+      .from(schema.usuarios)
+      .where(inArray(schema.usuarios.id, cleanIds))
+  },
+
+  async getCompraConDetalles(compraId) {
+    const cabRows = await db
+      .select()
+      .from(schema.compra)
+      .where(eq(schema.compra.id, compraId))
+      .limit(1)
+    if (!cabRows[0]) return null
+
+    const detalles = await db
+      .select({
+        det: schema.compra_detalle,
+        precio_venta: schema.presentaciones.precio_venta,
+        tipo_tributo: schema.productos.tipo_tributo
+      })
+      .from(schema.compra_detalle)
+      .leftJoin(schema.presentaciones, eq(schema.compra_detalle.presentacion_id, schema.presentaciones.id))
+      .leftJoin(schema.productos, eq(schema.compra_detalle.producto_id, schema.productos.id))
+      .where(eq(schema.compra_detalle.id_compra, compraId))
+
+    return { compra: cabRows[0], detalles }
+  },
+
+  async getOrdenCompraDetalles(ordenId) {
+    return db
+      .select({
+        det: schema.compra_orden_detalle,
+        precio_venta: schema.presentaciones.precio_venta,
+        tipo_tributo: schema.productos.tipo_tributo
+      })
+      .from(schema.compra_orden_detalle)
+      .leftJoin(schema.presentaciones, eq(schema.compra_orden_detalle.presentacion_id, schema.presentaciones.id))
+      .leftJoin(schema.productos, eq(schema.compra_orden_detalle.producto_id, schema.productos.id))
+      .where(eq(schema.compra_orden_detalle.id_orden_compra, ordenId))
+  },
+
+  async getStockActualPorAlmacen({ almacenId, productoIds }) {
+    if (!almacenId || !productoIds || productoIds.length === 0) return []
+    return db
+      .select({
+        producto_id: schema.stock_actual.producto_id,
+        saldo_actual: schema.stock_actual.saldo_actual
+      })
+      .from(schema.stock_actual)
+      .where(
+        and(
+          eq(schema.stock_actual.almacen_id, almacenId),
+          inArray(schema.stock_actual.producto_id, productoIds)
+        )
+      )
   }
 }
 

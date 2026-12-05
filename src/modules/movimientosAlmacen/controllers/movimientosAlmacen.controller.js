@@ -93,6 +93,21 @@ const movimientosAlmacenController = {
     }
   },
 
+  async createFromCompra(request, reply) {
+    try {
+      const ctx = getContext(request)
+      const data = await service.crearDesdeCompra({
+        compraId: request.params.compraId,
+        userId: ctx.userId,
+        branchId: ctx.branchId,
+        esSuperAdmin: ctx.esSuperAdmin
+      })
+      return reply.code(201).send({ success: true, data })
+    } catch (error) {
+      return handleError(request, reply, error)
+    }
+  },
+
   async updateCabecera(request, reply) {
     try {
       const ctx = getContext(request)
@@ -169,14 +184,11 @@ const movimientosAlmacenController = {
   async procesar(request, reply) {
     try {
       const body = request.body || {}
-      if (!body.id_tipo_pago) {
-        return reply.code(400).send({ success: false, message: 'id_tipo_pago es obligatorio.' })
-      }
       const ctx = getContext(request)
       const data = await procesamientoService.procesarMovimiento({
         id: request.params.id,
         payload: {
-          id_tipo_pago: String(body.id_tipo_pago),
+          id_tipo_pago: String(body.id_tipo_pago || '12'),
           metodo_pago_id: body.metodo_pago_id || null,
           cant_dias: Number(body.cant_dias || 0),
           cant_cuotas: Number(body.cant_cuotas || 0)

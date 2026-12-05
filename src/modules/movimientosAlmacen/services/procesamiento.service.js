@@ -161,31 +161,33 @@ const procesamientoService = {
 
         if (abastecimiento) {
           if (mov.tipo_movimiento === 1) {
-            if (!det.codigo_lote || !det.fecha_vencimiento || det.fecha_vencimiento < hoy) {
-              throw createHttpError('Todo ítem de ingreso en sucursal con abastecimiento requiere lote vigente.', 400)
-            }
-            const [nuevoLote] = await tx
-              .insert(schema.lotes)
-              .values({
-                branch_id: mov.branch_id,
-                almacen_id: mov.id_almacen_destino,
-                producto_id: det.producto_id,
-                id_usuario: userId,
-                movimiento_almacen_id: mov.id,
-                movimiento_almacen_detalle_id: det.id,
-                codigo_lote: det.codigo_lote,
-                fecha_vencimiento: det.fecha_vencimiento,
-                costo_unitario: det.precio_costo || 0,
-                cantidad_inicial: cantAbsBase,
-                cantidad_disponible: cantAbsBase
-              })
-              .returning()
+            if (det.codigo_lote) {
+              if (det.fecha_vencimiento && det.fecha_vencimiento < hoy) {
+                throw createHttpError(`El lote ${det.codigo_lote} tiene fecha de vencimiento expirada.`, 400)
+              }
+              const [nuevoLote] = await tx
+                .insert(schema.lotes)
+                .values({
+                  branch_id: mov.branch_id,
+                  almacen_id: mov.id_almacen_destino,
+                  producto_id: det.producto_id,
+                  id_usuario: userId,
+                  movimiento_almacen_id: mov.id,
+                  movimiento_almacen_detalle_id: det.id,
+                  codigo_lote: det.codigo_lote,
+                  fecha_vencimiento: det.fecha_vencimiento || null,
+                  costo_unitario: det.precio_costo || 0,
+                  cantidad_inicial: cantAbsBase,
+                  cantidad_disponible: cantAbsBase
+                })
+                .returning()
 
-            loteIdFinal = nuevoLote.id
-            await tx
-              .update(schema.movimiento_almacen_detalle)
-              .set({ lote_id: loteIdFinal })
-              .where(eq(schema.movimiento_almacen_detalle.id, det.id))
+              loteIdFinal = nuevoLote.id
+              await tx
+                .update(schema.movimiento_almacen_detalle)
+                .set({ lote_id: loteIdFinal })
+                .where(eq(schema.movimiento_almacen_detalle.id, det.id))
+            }
           } else {
             if (!loteIdFinal) {
               throw createHttpError('Todo ítem de salida en sucursal con abastecimiento requiere un lote.', 400)
@@ -218,32 +220,39 @@ const procesamientoService = {
           }
         }
 
-        // Stock actual con bloqueo FOR UPDATE
-        const saConds = [
-          eq(schema.stock_actual.almacen_id, mov.id_almacen_destino),
-          eq(schema.stock_actual.producto_id, det.producto_id),
-          eq(schema.stock_actual.presentacion_id, det.presentacion_id),
-          loteIdFinal ? eq(schema.stock_actual.lotes_id, loteIdFinal) : isNull(schema.stock_actual.lotes_id)
-        ]
+        // Stock actual a nivel de producto/almacén con bloqueo FOR UPDATE (consistente con Stock y Ventas)
         const saRows = await tx
           .select()
           .from(schema.stock_actual)
-          .where(and(...saConds))
+          .where(
+            and(
+              eq(schema.stock_actual.almacen_id, mov.id_almacen_destino),
+              eq(schema.stock_actual.producto_id, det.producto_id)
+            )
+          )
           .for('update')
-          .limit(1)
 
-        const saldoAnterior = Number(saRows[0]?.saldo_actual || 0)
+        const saldoAnterior = saRows.reduce((acc, r) => acc + Number(r.saldo_actual || 0), 0)
         const saldoNuevo = saldoAnterior + deltaBase
 
         if (mov.tipo_movimiento === 2 && saldoNuevo < 0) {
           throw createHttpError('Stock insuficiente para procesar la salida.', 400)
         }
 
-        if (saRows[0]) {
+        const saTarget = saRows.find(
+          (r) =>
+            r.presentacion_id === det.presentacion_id &&
+            (loteIdFinal ? r.lotes_id === loteIdFinal : r.lotes_id == null)
+        )
+
+        if (saTarget) {
           await tx
             .update(schema.stock_actual)
-            .set({ saldo_actual: saldoNuevo, updated_at: new Date().toISOString() })
-            .where(eq(schema.stock_actual.id, saRows[0].id))
+            .set({
+              saldo_actual: Number(saTarget.saldo_actual || 0) + deltaBase,
+              updated_at: new Date().toISOString()
+            })
+            .where(eq(schema.stock_actual.id, saTarget.id))
         } else {
           await tx.insert(schema.stock_actual).values({
             branch_id: mov.branch_id,
@@ -251,7 +260,7 @@ const procesamientoService = {
             producto_id: det.producto_id,
             presentacion_id: det.presentacion_id,
             lotes_id: loteIdFinal,
-            saldo_actual: saldoNuevo
+            saldo_actual: deltaBase
           })
         }
 
@@ -316,39 +325,41 @@ const procesamientoService = {
         }
       }
 
-      // 9. Generar pagos en movimiento_almacen_pagos
-      if (esCredito) {
-        const cuotas = payload.cant_cuotas
-        const montoCuota = Math.floor(totalFinalInt / cuotas)
-        const resto = totalFinalInt - montoCuota * cuotas
-        const pagosValues = []
-        for (let i = 1; i <= cuotas; i++) {
-          pagosValues.push({
+      // 9. Generar pagos en movimiento_almacen_pagos (solo Ingresos; Egreso nunca registra pagos)
+      if (mov.tipo_movimiento === 1) {
+        if (esCredito) {
+          const cuotas = payload.cant_cuotas
+          const montoCuota = Math.floor(totalFinalInt / cuotas)
+          const resto = totalFinalInt - montoCuota * cuotas
+          const pagosValues = []
+          for (let i = 1; i <= cuotas; i++) {
+            pagosValues.push({
+              branch_id: mov.branch_id,
+              movimiento_almacen_id: mov.id,
+              id_usuario: userId,
+              numero_cuota: i,
+              tipo_pago_id: String(payload.id_tipo_pago),
+              metodo_pago_id: payload.metodo_pago_id || null,
+              monto: i === cuotas ? montoCuota + resto : montoCuota,
+              fecha_programada: addDaysIso(hoy, i * payload.cant_dias),
+              estado: 'PENDIENTE'
+            })
+          }
+          await tx.insert(schema.movimiento_almacen_pagos).values(pagosValues)
+        } else {
+          await tx.insert(schema.movimiento_almacen_pagos).values({
             branch_id: mov.branch_id,
             movimiento_almacen_id: mov.id,
             id_usuario: userId,
-            numero_cuota: i,
+            numero_cuota: 1,
             tipo_pago_id: String(payload.id_tipo_pago),
-            metodo_pago_id: payload.metodo_pago_id || null,
-            monto: i === cuotas ? montoCuota + resto : montoCuota,
-            fecha_programada: addDaysIso(hoy, i * payload.cant_dias),
-            estado: 'PENDIENTE'
+            metodo_pago_id: payload.metodo_pago_id || '1',
+            monto: totalFinalInt,
+            fecha_programada: hoy,
+            fecha_pago: new Date().toISOString(),
+            estado: 'PAGADO'
           })
         }
-        await tx.insert(schema.movimiento_almacen_pagos).values(pagosValues)
-      } else {
-        await tx.insert(schema.movimiento_almacen_pagos).values({
-          branch_id: mov.branch_id,
-          movimiento_almacen_id: mov.id,
-          id_usuario: userId,
-          numero_cuota: 1,
-          tipo_pago_id: String(payload.id_tipo_pago),
-          metodo_pago_id: payload.metodo_pago_id || '1',
-          monto: totalFinalInt,
-          fecha_programada: hoy,
-          fecha_pago: new Date().toISOString(),
-          estado: 'PAGADO'
-        })
       }
 
       // 10. Marcar orden de compra atendida si existe
@@ -390,16 +401,35 @@ const procesamientoService = {
       throw createHttpError('La auditoría solo está disponible para movimientos procesados.', 400)
     }
 
-    const { factorVolumen } = await getFactores()
-    const rows = await repo.getAuditoriaByMovimientoId(id)
+    const { factorPrecio, factorVolumen } = await getFactores()
+    const [rows, usuarios] = await Promise.all([
+      repo.getAuditoriaByMovimientoId(id),
+      repo.getUsuariosByIds([mov.id_usuario, mov.id_usuario_aprobador])
+    ])
     const { toVolumenVisual } = require('../../../utils/factores')
+    const userMap = Object.fromEntries(usuarios.map((u) => [u.id, u.nombre || u.usuario]))
 
     return rows.map((r) => ({
       ...r,
+      cantidad_movimiento: toVolumenVisual(r.cantidad_movimiento || 0, factorVolumen),
+      precio_costo: toPrecioVisual(r.precio_costo || 0, factorPrecio),
+      precio_venta: toPrecioVisual(r.precio_venta || 0, factorPrecio),
+      total_linea: toPrecioVisual(r.total_linea || 0, factorPrecio),
       cantidad_anterior: toVolumenVisual(r.cantidad_anterior, factorVolumen),
       cantidad_modificada: toVolumenVisual(r.cantidad_modificada, factorVolumen),
       cantidad_actual: toVolumenVisual(r.cantidad_actual, factorVolumen),
-      cantidad_grabada: toVolumenVisual(r.cantidad_grabada, factorVolumen)
+      cantidad_grabada: toVolumenVisual(r.cantidad_grabada, factorVolumen),
+      almacen_nombre: r.almacen_nombre || mov.almacen_nombre || '-',
+      proveedor_nombre: mov.proveedor_nombre || '-',
+      proveedor_ruc: mov.proveedor_ruc || null,
+      tipo_comprobante_desc: mov.tipo_comprobante_desc || '-',
+      tipo_movimiento: mov.tipo_movimiento,
+      numero_documento: mov.nro_documento_sunat || mov.numero || '-',
+      fecha_movimiento: mov.fecha_movimiento,
+      fecha_procesamiento: mov.updated_at || r.created_at,
+      usuario_creador_nombre: userMap[mov.id_usuario] || '-',
+      usuario_aprobador_nombre: userMap[mov.id_usuario_aprobador] || '-',
+      observacion: mov.observacion || null
     }))
   }
 }

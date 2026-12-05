@@ -9,7 +9,8 @@ const {
   toPrecioInt,
   toPrecioVisual,
   toVolumenInt,
-  toVolumenVisual
+  toVolumenVisual,
+  calcularStockPresentacion
 } = require('../../../utils/factores')
 
 function createHttpError(message, statusCode = 400) {
@@ -94,19 +95,37 @@ const movimientosAlmacenService = {
       repo.getSucursalById(mov.branch_id)
     ])
 
-    const detalles = detallesRaw.map((d) => mapDetalleVisual(d, factorPrecio, factorVolumen))
+    let detalles = detallesRaw.map((d) => mapDetalleVisual(d, factorPrecio, factorVolumen))
 
     let lotesDisponibles = []
-    if (mov.tipo_movimiento === 2 && sucursal?.abastecimiento && detalles.length > 0) {
+    if (mov.tipo_movimiento === 2 && detalles.length > 0) {
       const prodIds = [...new Set(detalles.map((d) => d.producto_id))]
-      const lotesRaw = await repo.getLotesDisponibles({
+      const stockRows = await repo.getStockActualPorAlmacen({
         almacenId: mov.id_almacen_destino,
         productoIds: prodIds
       })
-      lotesDisponibles = lotesRaw.map((l) => ({
-        ...l,
-        cantidad_disponible: toVolumenVisual(l.cantidad_disponible, factorVolumen)
-      }))
+      const stockMap = {}
+      for (const s of stockRows) {
+        stockMap[s.producto_id] = (stockMap[s.producto_id] || 0) + Number(s.saldo_actual || 0)
+      }
+      detalles = detalles.map((det) => {
+        const saldoBase = toVolumenVisual(stockMap[det.producto_id] || 0, factorVolumen)
+        return {
+          ...det,
+          stock_actual: calcularStockPresentacion(saldoBase, det.multiplica_por || 1)
+        }
+      })
+
+      if (sucursal?.abastecimiento) {
+        const lotesRaw = await repo.getLotesDisponibles({
+          almacenId: mov.id_almacen_destino,
+          productoIds: prodIds
+        })
+        lotesDisponibles = lotesRaw.map((l) => ({
+          ...l,
+          cantidad_disponible: toVolumenVisual(l.cantidad_disponible, factorVolumen)
+        }))
+      }
     }
 
     let productosProveedor = []
@@ -203,7 +222,7 @@ const movimientosAlmacenService = {
             movimiento_almacen_id: created.id,
             producto_id: d.producto_id,
             presentacion_id: d.presentacion_id,
-            id_tipo_transaccion: '3',
+            id_tipo_transaccion: '1',
             cantidad: d.cantidad,
             precio_unitario: d.precio_unitario,
             precio_costo: d.precio_costo,
@@ -217,6 +236,107 @@ const movimientosAlmacenService = {
           }))
         )
       }
+    } else if (payload.tipo_movimiento === 1 && payload.id_orden_compra) {
+      // Si se asocia una Orden de Compra, precargar sus ítems con COMPRA NACIONAL ('1')
+      const detsOrden = await repo.getOrdenCompraDetalles(payload.id_orden_compra)
+      if (detsOrden.length > 0) {
+        await db.insert(schema.movimiento_almacen_detalle).values(
+          detsOrden.map((row) => ({
+            movimiento_almacen_id: created.id,
+            producto_id: row.det.producto_id,
+            presentacion_id: row.det.presentacion_id,
+            id_tipo_transaccion: '1',
+            cantidad: row.det.cantidad,
+            precio_unitario: row.det.precio_unitario || 0,
+            precio_costo: row.det.precio_unitario || 0,
+            precio_venta: row.precio_venta || 0,
+            tipo_afectacion_igv_id: row.tipo_tributo || '10',
+            total: row.det.subtotal || 0
+          }))
+        )
+      }
+    }
+
+    return created
+  },
+
+  async crearDesdeCompra({ compraId, userId, branchId, esSuperAdmin }) {
+    const data = await repo.getCompraConDetalles(compraId)
+    if (!data) throw createHttpError('Compra no encontrada.', 404)
+    const { compra, detalles } = data
+
+    if (!esSuperAdmin && branchId && compra.branch_id && compra.branch_id !== branchId) {
+      throw createHttpError('No tienes acceso a esta compra.', 403)
+    }
+
+    // Verificar si ya existe un movimiento para esta compra
+    const existentes = await db
+      .select()
+      .from(schema.movimiento_almacen)
+      .where(
+        and(
+          eq(schema.movimiento_almacen.id_compra, compraId),
+          sql`${schema.movimiento_almacen.estado} <> 'Anulado'`
+        )
+      )
+      .limit(1)
+
+    if (existentes[0]) {
+      if (existentes[0].estado === 'Procesado') {
+        throw createHttpError('Esta compra ya generó un movimiento de almacén procesado.', 409)
+      }
+      return existentes[0]
+    }
+
+    const almacenes = await repo.getAlmacenesByBranch(compra.branch_id || branchId, esSuperAdmin)
+    const almacenDestino = almacenes[0]
+    if (!almacenDestino) {
+      throw createHttpError('No se encontró un almacén activo para la sucursal.', 400)
+    }
+
+    const nroDocumentoSunat =
+      compra.serie && compra.correlativo ? `${compra.serie.toUpperCase()}-${compra.correlativo}` : null
+
+    const [created] = await db
+      .insert(schema.movimiento_almacen)
+      .values({
+        branch_id: almacenDestino.branch_id,
+        id_almacen_destino: almacenDestino.id,
+        id_usuario: userId,
+        id_proveedor: compra.id_proveedor,
+        id_tipo_transaccion: '1',
+        id_compra: compra.id,
+        id_orden_compra: compra.id_orden_compra || null,
+        numero: `MA-${Date.now().toString().slice(-8)}`,
+        tipo_comprobante_id: compra.tipo_comprobante_id || '01',
+        serie: compra.serie ? compra.serie.toUpperCase() : null,
+        correlativo: compra.correlativo || null,
+        nro_documento_sunat: nroDocumentoSunat,
+        fecha_movimiento: compra.fecha_emision || getTodayIsoDate(),
+        tipo_movimiento: 1,
+        total: compra.total || 0,
+        observacion: `Ingreso generado desde compra ${nroDocumentoSunat || compra.id}`,
+        estado: 'Sin procesar'
+      })
+      .returning()
+
+    if (detalles.length > 0) {
+      await db.insert(schema.movimiento_almacen_detalle).values(
+        detalles.map((row) => ({
+          movimiento_almacen_id: created.id,
+          producto_id: row.det.producto_id,
+          presentacion_id: row.det.presentacion_id,
+          id_tipo_transaccion: '1',
+          cantidad: row.det.cantidad || 0,
+          precio_unitario: row.det.precio_unitario || 0,
+          precio_costo: row.det.precio_unitario || 0,
+          precio_venta: row.precio_venta || 0,
+          tipo_afectacion_igv_id: row.tipo_tributo || '10',
+          subtotal: row.det.subtotal || 0,
+          igv: row.det.igv || 0,
+          total: row.det.total || 0
+        }))
+      )
     }
 
     return created
@@ -349,13 +469,25 @@ const movimientosAlmacenService = {
       })
       .returning()
 
+    let stockActual = null
+    if (mov.tipo_movimiento === 2) {
+      const stockRows = await repo.getStockActualPorAlmacen({
+        almacenId: mov.id_almacen_destino,
+        productoIds: [payload.producto_id]
+      })
+      const saldoInt = stockRows.reduce((acc, s) => acc + Number(s.saldo_actual || 0), 0)
+      const saldoBase = toVolumenVisual(saldoInt, factorVolumen)
+      stockActual = calcularStockPresentacion(saldoBase, pres.multiplica_por || 1)
+    }
+
     return {
       ...mapDetalleVisual(created, factorPrecio, factorVolumen),
       producto_nombre,
       presentacion_nombre: pres.nombre,
       multiplica_por: pres.multiplica_por,
       tipo_transaccion_nombre: tipoTx.nombre,
-      afecta_total: tipoTx.afecta_total
+      afecta_total: tipoTx.afecta_total,
+      ...(stockActual !== null ? { stock_actual: stockActual } : {})
     }
   },
 
@@ -389,14 +521,9 @@ const movimientosAlmacenService = {
       const det = detMap.get(item.id)
       if (!det) throw createHttpError(`Detalle ${item.id} no pertenece al movimiento.`, 404)
 
-      if (mov.tipo_movimiento === 1 && abastecimiento && item.cantidad > 0) {
+      if (mov.tipo_movimiento === 1 && item.fecha_vencimiento && item.fecha_vencimiento < hoy) {
         const loteCode = (item.codigo_lote || '').trim()
-        if (!loteCode) {
-          throw createHttpError(`El producto ${det.producto_nombre || ''} requiere código de lote.`, 400)
-        }
-        if (!item.fecha_vencimiento || item.fecha_vencimiento < hoy) {
-          throw createHttpError(`El lote ${loteCode} requiere fecha de vencimiento vigente (>= ${hoy}).`, 400)
-        }
+        throw createHttpError(`El lote ${loteCode || det.producto_nombre || ''} tiene fecha de vencimiento expirada (< ${hoy}).`, 400)
       }
 
       if (mov.tipo_movimiento === 2 && item.cantidad > 0) {

@@ -17,6 +17,7 @@ async function movimientosAlmacenRoutes(fastify) {
   fastify.get('/:id/auditoria', controller.auditoria)
 
   fastify.post('/', controller.createCabecera)
+  fastify.post('/desde-compra/:compraId', controller.createFromCompra)
   fastify.put('/:id', controller.updateCabecera)
   fastify.patch('/:id', controller.updateCabecera)
   fastify.delete('/:id', controller.anular)
