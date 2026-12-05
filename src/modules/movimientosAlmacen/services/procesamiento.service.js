@@ -73,6 +73,23 @@ const procesamientoService = {
         throw createHttpError('No se puede procesar un movimiento sin ítems.', 400)
       }
 
+      // 2b. Validar caja abierta para Nota de Egreso (53)
+      if (mov.tipo_comprobante_id === '53') {
+        const turnoRows = await tx
+          .select({ id: schema.caja_turnos.id })
+          .from(schema.caja_turnos)
+          .where(
+            and(
+              eq(schema.caja_turnos.branch_id, mov.branch_id),
+              eq(schema.caja_turnos.estado, 'ABIERTA')
+            )
+          )
+          .limit(1)
+        if (!turnoRows[0]) {
+          throw createHttpError('Debe existir una caja abierta para procesar una Nota de Egreso.', 400)
+        }
+      }
+
       // 3. Validar Orden de Compra única
       if (mov.id_orden_compra) {
         const ocAtendida = await tx
