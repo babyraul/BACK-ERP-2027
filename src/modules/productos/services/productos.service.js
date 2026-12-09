@@ -1,6 +1,8 @@
 'use strict'
 
+const { eq, and, sql, gt } = require('drizzle-orm')
 const { db } = require('../../../db')
+const schema = require('../../../db/schema')
 const productosRepository = require('../repositories/productos.repository')
 const {
   getFactores,
@@ -9,6 +11,104 @@ const {
   toVolumenVisual,
   calcularStockPresentacion
 } = require('../../../utils/factores')
+
+function createHttpError(message, statusCode = 400) {
+  const err = new Error(message)
+  err.statusCode = statusCode
+  return err
+}
+
+/**
+ * Normaliza y valida presentaciones según R115, R116, R117, R122, R127 y R135.
+ * - Elimina dualidad 'PRINCIPAL' vs 'UNIDAD' (R127).
+ * - Exige nombres y (unidad_medida_id, multiplica_por) únicos por producto.
+ * - Valida precios no negativos y vigencia de descuentos.
+ */
+function normalizarYValidarPresentaciones(presentacionesInput, unidadBaseId = 'NIU') {
+  if (!Array.isArray(presentacionesInput) || presentacionesInput.length === 0) {
+    throw createHttpError('El producto debe incluir al menos una presentación válida.', 400)
+  }
+
+  const nombresVistos = new Set()
+  const umMultVistos = new Set()
+
+  return presentacionesInput.map((pres) => {
+    const multiplicaPor = Number(pres.multiplica_por ?? 1)
+    if (!Number.isFinite(multiplicaPor) || !Number.isInteger(multiplicaPor) || multiplicaPor < 1) {
+      throw createHttpError('multiplica_por debe ser un entero mayor o igual a 1 (R122).', 400)
+    }
+
+    let nombreNorm = String(pres.nombre || 'UNIDAD').trim().toUpperCase()
+    if (!nombreNorm) nombreNorm = 'UNIDAD'
+
+    // R127: Deprecar 'PRINCIPAL' como nombre literal en presentación base
+    if (nombreNorm === 'PRINCIPAL' && multiplicaPor === 1) {
+      nombreNorm = 'UNIDAD'
+    }
+
+    // R127: Prohibido nombrar 'UNIDAD' o 'PRINCIPAL' a presentaciones derivadas (multiplica_por > 1)
+    if (multiplicaPor > 1 && (nombreNorm === 'UNIDAD' || nombreNorm === 'PRINCIPAL')) {
+      throw createHttpError(
+        `Una presentación derivada (x${multiplicaPor}) no puede llamarse '${nombreNorm}'. Use un nombre descriptivo como 'CAJA x${multiplicaPor}' (R127).`,
+        400
+      )
+    }
+
+    const umId = (pres.unidad_medida_id || unidadBaseId || 'NIU').trim()
+    const activo = pres.activo !== undefined ? Boolean(pres.activo) : true
+
+    if (activo) {
+      if (nombresVistos.has(nombreNorm)) {
+        throw createHttpError(`Presentación duplicada '${nombreNorm}' en el mismo producto (R127).`, 400)
+      }
+      nombresVistos.add(nombreNorm)
+
+      const umMultKey = `${umId}|${multiplicaPor}`
+      if (umMultVistos.has(umMultKey)) {
+        throw createHttpError(
+          `Ya existe una presentación activa con unidad '${umId}' y factor x${multiplicaPor} en este producto (R127).`,
+          400
+        )
+      }
+      umMultVistos.add(umMultKey)
+    }
+
+    // R135: Validación numérica estricta
+    const precios = ['precio_costo', 'precio_venta', 'precio_mayor', 'precio_especial', 'precio_otros', 'descuento_predefinido']
+    for (const campo of precios) {
+      if (pres[campo] !== undefined && pres[campo] !== null) {
+        const v = Number(pres[campo])
+        if (!Number.isFinite(v) || v < 0) {
+          throw createHttpError(`Valor numérico inválido en ${campo} para la presentación '${nombreNorm}' (R135).`, 400)
+        }
+      }
+    }
+
+    // R117: Validación de vigencia de descuento
+    const fIni = pres.fecha_inicio_descuento || null
+    const fFin = pres.fecha_fin_descuento || null
+    if (fIni && fFin && new Date(fFin).getTime() <= new Date(fIni).getTime()) {
+      throw createHttpError(`fecha_fin_descuento debe ser posterior a fecha_inicio_descuento en '${nombreNorm}' (R117).`, 400)
+    }
+    if (Number(pres.descuento_predefinido || 0) > Number(pres.precio_venta || 0) && Number(pres.precio_venta || 0) > 0) {
+      throw createHttpError(`descuento_predefinido no puede superar a precio_venta en '${nombreNorm}' (R117).`, 400)
+    }
+
+    return {
+      ...pres,
+      nombre: nombreNorm,
+      unidad_medida_id: umId,
+      multiplica_por: multiplicaPor,
+      activo,
+      fecha_inicio_descuento: fIni,
+      fecha_fin_descuento: fFin,
+      margen_minimo_porcentaje:
+        pres.margen_minimo_porcentaje !== undefined && pres.margen_minimo_porcentaje !== null
+          ? String(Number(pres.margen_minimo_porcentaje))
+          : '0'
+    }
+  })
+}
 
 /**
  * Servicio de Dominio para Catálogo de Productos, Presentaciones y Factores de Conversión
@@ -347,6 +447,14 @@ const productosService = {
         codigoFinal = await productosRepository.generarCodigoProductoTx(tx)
       }
 
+      // R138: Prohibido combinar maneja_series = true con es_combo = true
+      const esCombo = payload.es_combo !== undefined ? Boolean(payload.es_combo) : false
+      const manejaLotes = payload.maneja_lotes !== undefined ? Boolean(payload.maneja_lotes) : false
+      const manejaSeries = payload.maneja_series !== undefined ? Boolean(payload.maneja_series) : false
+      if (manejaSeries && esCombo) {
+        throw createHttpError('Un producto combo no puede manejar números de serie (R138).', 400)
+      }
+
       const datosProducto = {
         codigo: codigoFinal,
         nombre: payload.nombre.trim(),
@@ -359,9 +467,12 @@ const productosService = {
         es_vendible: payload.es_vendible !== undefined ? payload.es_vendible : true,
         es_insumo: payload.es_insumo !== undefined ? payload.es_insumo : false,
         es_producido: payload.es_producido !== undefined ? payload.es_producido : false,
-        es_combo: payload.es_combo !== undefined ? payload.es_combo : false,
+        es_combo: esCombo,
+        maneja_lotes: manejaLotes,
+        maneja_series: manejaSeries,
+        dias_alerta_vencimiento: Math.max(1, Number(payload.dias_alerta_vencimiento || 30)),
         activo: payload.activo !== undefined ? payload.activo : true,
-        stock_minimo: Number(payload.stock_minimo || 0),
+        stock_minimo: Math.max(0, Number(payload.stock_minimo || 0)),
         categoria: payload.categoria_id || payload.categoria || null,
         sub_categoria: payload.sub_categoria_id || payload.sub_categoria || null,
         tipo_existencia: payload.tipo_existencia_id || payload.tipo_existencia || '01',
@@ -389,18 +500,24 @@ const productosService = {
         ]
       }
 
-      const filasPres = presentacionesInput.map((pres) => ({
+      const presNormalizadas = normalizarYValidarPresentaciones(presentacionesInput, datosProducto.unidad_medida_id)
+
+      const filasPres = presNormalizadas.map((pres) => ({
         producto_uuid: nuevoProd.id,
-        nombre: pres.nombre || 'UNIDAD',
+        nombre: pres.nombre,
         cod_barra: pres.cod_barra || null,
-        unidad_medida_id: pres.unidad_medida_id || payload.unidad_medida_id || 'NIU',
-        multiplica_por: Math.max(1, Number(pres.multiplica_por || 1)),
+        unidad_medida_id: pres.unidad_medida_id,
+        multiplica_por: pres.multiplica_por,
         precio_costo: toPrecioInt(Number(pres.precio_costo || 0), factorPrecio),
         precio_venta: toPrecioInt(Number(pres.precio_venta || 0), factorPrecio),
         precio_mayor: toPrecioInt(Number(pres.precio_mayor || 0), factorPrecio),
         precio_especial: toPrecioInt(Number(pres.precio_especial || 0), factorPrecio),
         precio_otros: toPrecioInt(Number(pres.precio_otros || 0), factorPrecio),
-        activo: pres.activo !== undefined ? pres.activo : true
+        descuento_predefinido: toPrecioInt(Number(pres.descuento_predefinido || 0), factorPrecio),
+        fecha_inicio_descuento: pres.fecha_inicio_descuento,
+        fecha_fin_descuento: pres.fecha_fin_descuento,
+        margen_minimo_porcentaje: pres.margen_minimo_porcentaje,
+        activo: pres.activo
       }))
 
       const presInsertadas = await productosRepository.insertPresentacionesTx(tx, filasPres)
@@ -437,20 +554,62 @@ const productosService = {
     const { factorPrecio } = await getFactores()
 
     return db.transaction(async (tx) => {
+      const nextUnidad = payload.unidad_medida_id || existing.unidad_medida_id
+      const nextEsCombo = payload.es_combo !== undefined ? Boolean(payload.es_combo) : Boolean(existing.es_combo)
+      const nextManejaLotes = payload.maneja_lotes !== undefined ? Boolean(payload.maneja_lotes) : Boolean(existing.maneja_lotes)
+      const nextManejaSeries = payload.maneja_series !== undefined ? Boolean(payload.maneja_series) : Boolean(existing.maneja_series)
+
+      if (nextManejaSeries && nextEsCombo) {
+        throw createHttpError('Un producto combo no puede manejar números de serie (R138).', 400)
+      }
+
+      // R141: Inmutabilidad de flags de control si el producto ya tiene historial o stock > 0
+      const cambioControl =
+        nextUnidad !== existing.unidad_medida_id ||
+        nextEsCombo !== Boolean(existing.es_combo) ||
+        nextManejaLotes !== Boolean(existing.maneja_lotes) ||
+        nextManejaSeries !== Boolean(existing.maneja_series)
+
+      if (cambioControl) {
+        const [tieneStock] = await tx
+          .select({ id: schema.stock_actual.id })
+          .from(schema.stock_actual)
+          .where(and(eq(schema.stock_actual.producto_id, id), gt(schema.stock_actual.saldo_actual, 0)))
+          .limit(1)
+        const [tieneKardex] = await tx
+          .select({ id: schema.stock.id })
+          .from(schema.stock)
+          .where(eq(schema.stock.producto_id, id))
+          .limit(1)
+
+        if (tieneStock || tieneKardex) {
+          throw createHttpError(
+            'No se puede modificar unidad_medida_id, es_combo, maneja_lotes ni maneja_series en un producto con historial o stock vigente (R141).',
+            409
+          )
+        }
+      }
+
       const datosProducto = {
         nombre: payload.nombre !== undefined ? payload.nombre.trim() : existing.nombre,
         descripcion: payload.descripcion !== undefined ? payload.descripcion : existing.descripcion,
         codigo_barra: payload.codigo_barra !== undefined ? payload.codigo_barra : existing.codigo_barra,
         palabra_clave: payload.palabra_clave !== undefined ? payload.palabra_clave : existing.palabra_clave,
         codigo_sunat: payload.codigo_sunat !== undefined ? payload.codigo_sunat : existing.codigo_sunat,
-        unidad_medida_id: payload.unidad_medida_id || existing.unidad_medida_id,
+        unidad_medida_id: nextUnidad,
         es_facturable: payload.es_facturable !== undefined ? payload.es_facturable : existing.es_facturable,
         es_vendible: payload.es_vendible !== undefined ? payload.es_vendible : existing.es_vendible,
         es_insumo: payload.es_insumo !== undefined ? payload.es_insumo : existing.es_insumo,
         es_producido: payload.es_producido !== undefined ? payload.es_producido : existing.es_producido,
-        es_combo: payload.es_combo !== undefined ? payload.es_combo : existing.es_combo,
+        es_combo: nextEsCombo,
+        maneja_lotes: nextManejaLotes,
+        maneja_series: nextManejaSeries,
+        dias_alerta_vencimiento:
+          payload.dias_alerta_vencimiento !== undefined
+            ? Math.max(1, Number(payload.dias_alerta_vencimiento))
+            : existing.dias_alerta_vencimiento || 30,
         activo: payload.activo !== undefined ? payload.activo : existing.activo,
-        stock_minimo: payload.stock_minimo !== undefined ? Number(payload.stock_minimo) : existing.stock_minimo,
+        stock_minimo: payload.stock_minimo !== undefined ? Math.max(0, Number(payload.stock_minimo)) : existing.stock_minimo,
         categoria:
           payload.categoria_id !== undefined
             ? payload.categoria_id
@@ -475,20 +634,42 @@ const productosService = {
 
       let presActualizadas = []
       if (payload.presentaciones && Array.isArray(payload.presentaciones) && payload.presentaciones.length > 0) {
+        const presNormalizadas = normalizarYValidarPresentaciones(payload.presentaciones, datosProducto.unidad_medida_id)
+
+        // R122: Verificar que siga existiendo al menos una presentación base activa si el producto tiene stock > 0
+        const tieneBaseActiva = presNormalizadas.some((p) => p.activo && p.multiplica_por === 1)
+        if (!tieneBaseActiva && !nextEsCombo) {
+          const [tieneStock] = await tx
+            .select({ id: schema.stock_actual.id })
+            .from(schema.stock_actual)
+            .where(and(eq(schema.stock_actual.producto_id, id), gt(schema.stock_actual.saldo_actual, 0)))
+            .limit(1)
+          if (tieneStock) {
+            throw createHttpError(
+              'No se puede inactivar o eliminar la presentación base (x1) de un producto con stock vigente (R122).',
+              409
+            )
+          }
+        }
+
         await productosRepository.deletePresentacionesByProductoIdTx(tx, id)
 
-        const filasPres = payload.presentaciones.map((pres) => ({
+        const filasPres = presNormalizadas.map((pres) => ({
           producto_uuid: id,
-          nombre: pres.nombre || 'UNIDAD',
+          nombre: pres.nombre,
           cod_barra: pres.cod_barra || null,
-          unidad_medida_id: pres.unidad_medida_id || datosProducto.unidad_medida_id || 'NIU',
-          multiplica_por: Math.max(1, Number(pres.multiplica_por || 1)),
+          unidad_medida_id: pres.unidad_medida_id,
+          multiplica_por: pres.multiplica_por,
           precio_costo: toPrecioInt(Number(pres.precio_costo || 0), factorPrecio),
           precio_venta: toPrecioInt(Number(pres.precio_venta || 0), factorPrecio),
           precio_mayor: toPrecioInt(Number(pres.precio_mayor || 0), factorPrecio),
           precio_especial: toPrecioInt(Number(pres.precio_especial || 0), factorPrecio),
           precio_otros: toPrecioInt(Number(pres.precio_otros || 0), factorPrecio),
-          activo: pres.activo !== undefined ? pres.activo : true
+          descuento_predefinido: toPrecioInt(Number(pres.descuento_predefinido || 0), factorPrecio),
+          fecha_inicio_descuento: pres.fecha_inicio_descuento,
+          fecha_fin_descuento: pres.fecha_fin_descuento,
+          margen_minimo_porcentaje: pres.margen_minimo_porcentaje,
+          activo: pres.activo
         }))
 
         const nuevasPres = await productosRepository.insertPresentacionesTx(tx, filasPres)
@@ -509,8 +690,22 @@ const productosService = {
     })
   },
 
-  // 6. Inactivar producto (Soft delete / Baja lógica)
+  // 6. Inactivar producto (Soft delete / Baja lógica — R134 anti-huérfanos en combos)
   async eliminarProducto(id) {
+    const [enComboActivo] = await db
+      .select({ id: schema.combo_detalles.id })
+      .from(schema.combo_detalles)
+      .innerJoin(schema.presentaciones, eq(schema.combo_detalles.presentacion_componente_id, schema.presentaciones.id))
+      .where(and(eq(schema.presentaciones.producto_uuid, id), eq(schema.combo_detalles.activo, true)))
+      .limit(1)
+
+    if (enComboActivo) {
+      throw createHttpError(
+        'No se puede inactivar el producto porque es componente activo de un combo. Desvincule o inactive el combo primero (R134).',
+        409
+      )
+    }
+
     const producto = await productosRepository.deleteProducto(id)
     if (!producto) {
       const error = new Error('Producto no encontrado')
@@ -556,8 +751,11 @@ const productosService = {
     }))
   },
 
-  // 8. Actualización masiva atómica de precios por presentación
-  async actualizarPreciosMasivo(items = [], { empresaId, esSuperAdmin = false } = {}) {
+  // 8. Actualización masiva atómica de precios por presentación (R114 auditoría + R115 control de margen)
+  async actualizarPreciosMasivo(
+    items = [],
+    { empresaId, branchId = null, usuarioId = null, ipOrigen = null, permisos = [], esSuperAdmin = false, motivo = null } = {}
+  ) {
     if (!Array.isArray(items) || items.length === 0) {
       const error = new Error('Debe enviar al menos una presentación para actualizar precios')
       error.statusCode = 400
@@ -592,6 +790,7 @@ const productosService = {
     }
 
     const { factorPrecio } = await getFactores()
+    const puedeVenderBajoCosto = esSuperAdmin || (Array.isArray(permisos) && permisos.includes('productos.vender_bajo_costo'))
 
     return db.transaction(async (tx) => {
       const idsUnicos = Array.from(new Set(items.map((i) => i.presentacion_id)))
@@ -606,8 +805,32 @@ const productosService = {
         throw error
       }
 
+      // Obtener precios actuales para auditoría R114 y validación de margen R115
+      const presActuales = await tx
+        .select({
+          id: schema.presentaciones.id,
+          producto_uuid: schema.presentaciones.producto_uuid,
+          precio_costo: schema.presentaciones.precio_costo,
+          precio_venta: schema.presentaciones.precio_venta
+        })
+        .from(schema.presentaciones)
+        .where(sql`${schema.presentaciones.id} = ANY(${idsUnicos})`)
+      const presMap = new Map(presActuales.map((p) => [p.id, p]))
+
+      // Resolver almacén principal de la sucursal para trazabilidad en auditoria_movimiento_stock
+      let almacenAuditId = null
+      if (branchId) {
+        const [alm] = await tx
+          .select({ id: schema.almacenes.id })
+          .from(schema.almacenes)
+          .where(and(eq(schema.almacenes.branch_id, branchId), eq(schema.almacenes.activo, true)))
+          .limit(1)
+        almacenAuditId = alm?.id || null
+      }
+
       const actualizados = []
       for (const item of items) {
+        const prev = presMap.get(item.presentacion_id)
         const camposUpdate = {}
         for (const campo of CAMPOS_PRECIO) {
           if (item[campo] !== undefined && item[campo] !== null) {
@@ -617,11 +840,37 @@ const productosService = {
 
         if (Object.keys(camposUpdate).length === 0) continue
 
+        // R115: Bloqueo de precio de venta por debajo del costo vigente salvo permiso/override
+        const costoFinal = camposUpdate.precio_costo !== undefined ? camposUpdate.precio_costo : Number(prev?.precio_costo || 0)
+        const ventaFinal = camposUpdate.precio_venta !== undefined ? camposUpdate.precio_venta : Number(prev?.precio_venta || 0)
+        const esBajoCosto = costoFinal > 0 && ventaFinal > 0 && ventaFinal < costoFinal
+        if (esBajoCosto && !puedeVenderBajoCosto) {
+          throw createHttpError(
+            `El precio de venta (${ventaFinal / factorPrecio}) no puede ser menor al costo (${costoFinal / factorPrecio}) sin autorización (R115).`,
+            422
+          )
+        }
+
         const updated = await productosRepository.updatePresentacionPreciosTx(
           tx,
           item.presentacion_id,
           camposUpdate
         )
+
+        // R114: Registro en auditoria_movimiento_stock cuando cambia precio_venta o precio_costo
+        if (almacenAuditId && prev?.producto_uuid && (camposUpdate.precio_venta !== undefined || camposUpdate.precio_costo !== undefined)) {
+          await tx.insert(schema.auditoria_movimiento_stock).values({
+            tipo_evento: esBajoCosto ? 'OVERRIDE_MARGEN' : 'CAMBIO_PRECIO',
+            almacen_id: almacenAuditId,
+            producto_id: prev.producto_uuid,
+            presentacion_id: item.presentacion_id,
+            usuario_id: usuarioId,
+            precio_anterior: Number(prev.precio_venta || 0),
+            precio_nuevo: ventaFinal,
+            motivo: motivo || (esBajoCosto ? 'Override de precio bajo costo' : 'Actualización masiva de precios'),
+            ip_origen: ipOrigen
+          })
+        }
 
         if (updated) {
           actualizados.push({
@@ -641,7 +890,9 @@ const productosService = {
         items: actualizados
       }
     })
-  }
+  },
+
+  normalizarYValidarPresentaciones
 }
 
 module.exports = productosService

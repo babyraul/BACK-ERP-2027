@@ -79,11 +79,22 @@ const productosController = {
   // PUT /api/productos/precios/masivo
   async actualizarPreciosMasivo(request, reply) {
     try {
-      const { items } = request.body || {}
+      const { items, motivo } = request.body || {}
       const empresaId = request.user?.empresa_id || request.user?.branch_id
+      const branchId = request.user?.branch_id || null
+      const usuarioId = request.user?.id || null
+      const permisos = request.user?.permisos || []
       const esSuperAdmin = Boolean(request.user?.es_super_admin)
 
-      const result = await productosService.actualizarPreciosMasivo(items, { empresaId, esSuperAdmin })
+      const result = await productosService.actualizarPreciosMasivo(items, {
+        empresaId,
+        branchId,
+        usuarioId,
+        ipOrigen: request.ip || null,
+        permisos,
+        esSuperAdmin,
+        motivo
+      })
       return reply.code(200).send({
         message: `${result.actualizados} presentaciones actualizadas correctamente`,
         data: result
@@ -150,11 +161,22 @@ const productosController = {
   // PUT /api/productos/precios/masivo
   async actualizarPreciosMasivo(request, reply) {
     try {
-      const { items } = request.body || {}
+      const { items, motivo } = request.body || {}
       const empresaId = request.user?.empresa_id || request.user?.branch_id
+      const branchId = request.user?.branch_id || null
+      const usuarioId = request.user?.id || null
+      const permisos = request.user?.permisos || []
       const esSuperAdmin = Boolean(request.user?.es_super_admin)
 
-      const result = await productosService.actualizarPreciosMasivo(items, { empresaId, esSuperAdmin })
+      const result = await productosService.actualizarPreciosMasivo(items, {
+        empresaId,
+        branchId,
+        usuarioId,
+        ipOrigen: request.ip || null,
+        permisos,
+        esSuperAdmin,
+        motivo
+      })
       return reply.code(200).send({
         message: `${result.actualizados} presentaciones actualizadas correctamente`,
         data: result

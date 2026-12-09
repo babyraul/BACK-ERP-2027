@@ -2,6 +2,7 @@
 
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
+const kardexTributarioService = require('../../stock/services/kardexTributario.service')
 const { eq, and, sql, desc } = require('drizzle-orm')
 const ventasRepository = require('../repositories/ventas.repository')
 const { getFactores, normalizeVolumenInt } = require('../../../utils/factores')
@@ -192,24 +193,57 @@ const anularVentaService = {
               })
             }
 
-            await tx.insert(schema.stock).values({
-              producto_id: det.producto_id,
-              presentacion_id: det.presentacion_id,
-              lotes_id: null,
-              cantidad: cantInt,
-              multiplica_por: multiplicaPor,
-              cantidad_base: cantidadBaseInt,
-              saldo: nuevoSaldoBaseTotalInt,
-              documento_id: venta.id,
-              documento: numeroComprobante,
-              tipo_mov: 1,
-              concepto: motivo
-                ? `ANULACIÓN VENTA - ${numeroComprobante} (${motivo})`
-                : `ANULACIÓN VENTA - ${numeroComprobante}`,
-              usuario_id: userIdOperador,
-              branch_id: venta.branch_id,
-              almacen_id: almacen.id
-            })
+            const [stockAnulOp] = await tx
+              .insert(schema.stock)
+              .values({
+                producto_id: det.producto_id,
+                presentacion_id: det.presentacion_id,
+                lotes_id: null,
+                cantidad: cantInt,
+                multiplica_por: multiplicaPor,
+                cantidad_base: cantidadBaseInt,
+                saldo: nuevoSaldoBaseTotalInt,
+                documento_id: venta.id,
+                documento: numeroComprobante,
+                tipo_mov: 1,
+                concepto: motivo
+                  ? `ANULACIÓN VENTA - ${numeroComprobante} (${motivo})`
+                  : `ANULACIÓN VENTA - ${numeroComprobante}`,
+                usuario_id: userIdOperador,
+                branch_id: venta.branch_id,
+                almacen_id: almacen.id
+              })
+              .returning({ id: schema.stock.id })
+
+            // R98 / R110: Encolar reingreso tributario al costo histórico (Tabla 12 = 05)
+            const [sucAnul] = await tx
+              .select({ empresa_id: schema.sucursales.empresa_id })
+              .from(schema.sucursales)
+              .where(eq(schema.sucursales.id, venta.branch_id))
+              .limit(1)
+            if (sucAnul?.empresa_id) {
+              await kardexTributarioService.encolarEventoTx(tx, {
+                empresaId: sucAnul.empresa_id,
+                branchId: venta.branch_id,
+                almacenId: almacen.id,
+                productoId: det.producto_id,
+                presentacionId: det.presentacion_id,
+                multiplicaPor,
+                stockOperativoId: stockAnulOp?.id || null,
+                documentoId: venta.id,
+                tipoOrigen: 'ANULACION_VENTA',
+                fechaDocumento: new Date().toISOString(),
+                tipoComprobanteId: venta.tipo_comprobante_id,
+                serieDocumento: venta.serie,
+                numeroDocumento: String(venta.correlativo || ''),
+                codigoOperacionSunat: '05',
+                tipoMov: 1,
+                cantidadPresentacion: cantInt,
+                cantidadBase: cantidadBaseInt,
+                concepto: `ANULACIÓN VENTA - ${numeroComprobante}`,
+                usuarioId: userIdOperador
+              })
+            }
           }
         }
       }

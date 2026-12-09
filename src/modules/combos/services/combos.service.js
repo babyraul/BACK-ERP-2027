@@ -317,8 +317,23 @@ const combosService = {
         const cantidad = Math.max(1, parseInt(item.cantidad || item.Cantidad, 10) || 1)
 
         const presInfo = await combosRepository.getPresentacionComponente(presComponenteId, tx)
-        const costoUnit = Number(presInfo?.precio_costo || 0) / factorPrecio
-        const ventaUnit = Number(presInfo?.precio_venta || 0) / factorPrecio
+        if (!presInfo) {
+          const error = new Error(`La presentación componente ${presComponenteId} no existe.`)
+          error.statusCode = 404
+          throw error
+        }
+        if (presInfo.es_combo) {
+          const error = new Error('No se permite incluir un combo como componente dentro de otro combo (R123).')
+          error.statusCode = 400
+          throw error
+        }
+        if (presInfo.maneja_series) {
+          const error = new Error('No se permite incluir un producto con números de serie dentro de un combo (R138).')
+          error.statusCode = 400
+          throw error
+        }
+        const costoUnit = Number(presInfo.precio_costo || 0) / factorPrecio
+        const ventaUnit = Number(presInfo.precio_venta || 0) / factorPrecio
 
         let tipoAjuste = 'MARGEN'
         let valorAjuste = 0
@@ -494,8 +509,23 @@ const combosService = {
           const cantidad = Math.max(1, parseInt(item.cantidad || item.Cantidad, 10) || 1)
 
           const presInfo = await combosRepository.getPresentacionComponente(presComponenteId, tx)
-          const costoUnit = Number(presInfo?.precio_costo || 0) / factorPrecio
-          const ventaUnit = Number(presInfo?.precio_venta || 0) / factorPrecio
+          if (!presInfo) {
+            const error = new Error(`La presentación componente ${presComponenteId} no existe.`)
+            error.statusCode = 404
+            throw error
+          }
+          if (presInfo.es_combo) {
+            const error = new Error('No se permite incluir un combo como componente dentro de otro combo (R123).')
+            error.statusCode = 400
+            throw error
+          }
+          if (presInfo.maneja_series) {
+            const error = new Error('No se permite incluir un producto con números de serie dentro de un combo (R138).')
+            error.statusCode = 400
+            throw error
+          }
+          const costoUnit = Number(presInfo.precio_costo || 0) / factorPrecio
+          const ventaUnit = Number(presInfo.precio_venta || 0) / factorPrecio
 
           let tipoAjuste = 'MARGEN'
           let valorAjuste = 0

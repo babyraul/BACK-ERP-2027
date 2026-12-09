@@ -189,7 +189,11 @@ const stockRepository = {
     }
 
     const [productoValido] = await tx
-      .select({ id: schema.productos.id })
+      .select({
+        id: schema.productos.id,
+        maneja_lotes: schema.productos.maneja_lotes,
+        maneja_series: schema.productos.maneja_series
+      })
       .from(schema.productos)
       .where(and(...prodConds))
       .limit(1)

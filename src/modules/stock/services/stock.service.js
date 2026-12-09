@@ -278,7 +278,10 @@ const stockService = {
     branchId,
     usuarioId,
     empresaId,
-    esSuperAdmin
+    esSuperAdmin,
+    loteId = null,
+    idempotencyKey = null,
+    ipOrigen = null
   }) {
     if (!branchId) {
       const error = new Error('El usuario no cuenta con una sucursal activa en su sesión.')
@@ -307,7 +310,14 @@ const stockService = {
       const targetAlmacenId = await stockRepository.getOrResolveAlmacenTx(tx, { almacenId, branchId })
 
       // 2. Validar que producto pertenezca a la empresa
-      await stockRepository.validarProductoEmpresaTx(tx, { productoId, empresaId, esSuperAdmin })
+      const prodRow = await stockRepository.validarProductoEmpresaTx(tx, { productoId, empresaId, esSuperAdmin })
+
+      // R136: Productos con maneja_lotes = true exigen lote_id en ajustes manuales
+      if (prodRow?.maneja_lotes && !loteId) {
+        const error = new Error('Este producto maneja lotes; debe especificar lote_id para registrar el ajuste (R136).')
+        error.statusCode = 400
+        throw error
+      }
 
       // 3. Validar que la presentación pertenezca al producto
       const pres = await stockRepository.validarPresentacionProductoTx(tx, { presentacionId, productoId })
@@ -330,10 +340,21 @@ const stockService = {
         (acc, r) => acc + normalizeVolumenInt(r.saldo_actual, factorVolumen),
         0
       )
-      const stockExistente = stockProductoRows.find((r) => r.presentacion_id === presentacionId)
+      const stockExistente = stockProductoRows.find(
+        (r) => r.presentacion_id === presentacionId && (r.lotes_id || null) === (loteId || null)
+      )
 
       const deltaInt = tipoMovNum === 1 ? cantidadBaseInt : -cantidadBaseInt
       const nuevoSaldoBaseTotalInt = saldoBaseAnteriorInt + deltaInt
+
+      // R120: Prohibir saldo físico negativo en salidas manuales
+      if (tipoMovNum === 2 && nuevoSaldoBaseTotalInt < 0) {
+        const error = new Error(
+          `Stock insuficiente para realizar la salida. Disponible: ${toVolumenVisual(saldoBaseAnteriorInt, factorVolumen)} unidades base (R120).`
+        )
+        error.statusCode = 409
+        throw error
+      }
 
       if (stockExistente) {
         const saldoFilaActualInt = normalizeVolumenInt(stockExistente.saldo_actual, factorVolumen)
@@ -348,6 +369,7 @@ const stockService = {
           almacenId: targetAlmacenId,
           productoId,
           presentacionId,
+          lotesId: loteId,
           saldoActual: deltaInt
         })
       }
@@ -361,6 +383,7 @@ const stockService = {
       const movimiento = await kardexRepository.insertMovimientoTx(tx, {
         productoId,
         presentacionId,
+        lotesId: loteId,
         cantidad: cantInt,
         multiplicaPor,
         cantidadBase: cantidadBaseInt,
@@ -370,7 +393,25 @@ const stockService = {
         concepto: conceptoRef,
         usuarioId,
         branchId,
-        almacenId: targetAlmacenId
+        almacenId: targetAlmacenId,
+        idempotencyKey
+      })
+
+      // R114: Registro en auditoria_movimiento_stock (AJUSTE_MANUAL)
+      const schema = require('../../../db/schema')
+      await tx.insert(schema.auditoria_movimiento_stock).values({
+        tipo_evento: 'AJUSTE_MANUAL',
+        almacen_id: targetAlmacenId,
+        producto_id: productoId,
+        presentacion_id: presentacionId,
+        lote_id: loteId,
+        usuario_id: usuarioId || null,
+        cantidad_anterior: saldoBaseAnteriorInt,
+        cantidad_modificada: deltaInt,
+        cantidad_actual: nuevoSaldoBaseTotalInt,
+        cantidad_grabada: cantidadBaseInt,
+        motivo: conceptoRef,
+        ip_origen: ipOrigen
       })
 
       return {

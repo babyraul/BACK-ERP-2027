@@ -2,6 +2,7 @@
 
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
+const kardexTributarioService = require('../../stock/services/kardexTributario.service')
 const { eq, and, sql, inArray, desc } = require('drizzle-orm')
 const ventasRepository = require('../repositories/ventas.repository')
 const { calcularTotalesVenta } = require('../../../utils/Operaciones')
@@ -549,22 +550,50 @@ const registrarVentaService = {
               })
             }
 
-            await tx.insert(schema.stock).values({
-              producto_id: item.producto_id,
-              presentacion_id: presId,
-              lotes_id: null,
-              cantidad: cantInt,
-              multiplica_por: multiplicaPor,
-              cantidad_base: cantidadBaseInt,
-              saldo: nuevoSaldoBaseTotalInt,
-              documento_id: nuevaVenta.id,
-              documento: numeroComprobante,
-              tipo_mov: 2,
-              concepto: `VENTA - ${numeroComprobante}`,
-              usuario_id: usuarioId,
-              branch_id: branchId,
-              almacen_id: almacen.id
-            })
+            const [stockVentaOp] = await tx
+              .insert(schema.stock)
+              .values({
+                producto_id: item.producto_id,
+                presentacion_id: presId,
+                lotes_id: null,
+                cantidad: cantInt,
+                multiplica_por: multiplicaPor,
+                cantidad_base: cantidadBaseInt,
+                saldo: nuevoSaldoBaseTotalInt,
+                documento_id: nuevaVenta.id,
+                documento: numeroComprobante,
+                tipo_mov: 2,
+                concepto: `VENTA - ${numeroComprobante}`,
+                usuario_id: usuarioId,
+                branch_id: branchId,
+                almacen_id: almacen.id
+              })
+              .returning({ id: schema.stock.id })
+
+            // R98 / R109: Encolar salida tributaria en outbox (excluye automáticamente Vales VL)
+            if (empresaId) {
+              await kardexTributarioService.encolarEventoTx(tx, {
+                empresaId,
+                branchId,
+                almacenId: almacen.id,
+                productoId: item.producto_id,
+                presentacionId: presId,
+                multiplicaPor,
+                stockOperativoId: stockVentaOp?.id || null,
+                documentoId: nuevaVenta.id,
+                tipoOrigen: 'VENTA',
+                fechaDocumento: nuevaVenta.fecha_emision || new Date().toISOString(),
+                tipoComprobanteId: nuevaVenta.tipo_comprobante_id,
+                serieDocumento: nuevaVenta.serie,
+                numeroDocumento: String(nuevaVenta.correlativo || ''),
+                codigoOperacionSunat: '01',
+                tipoMov: 2,
+                cantidadPresentacion: cantInt,
+                cantidadBase: cantidadBaseInt,
+                concepto: `VENTA - ${numeroComprobante}`,
+                usuarioId
+              })
+            }
           }
         }
       }

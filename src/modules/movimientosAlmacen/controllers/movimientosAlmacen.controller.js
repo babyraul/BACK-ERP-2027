@@ -196,6 +196,62 @@ const movimientosAlmacenController = {
         userId: ctx.userId,
         branchId: ctx.branchId,
         empresaId: ctx.empresaId,
+        esSuperAdmin: ctx.esSuperAdmin,
+        idempotencyKey: request.idempotencyKey || null,
+        ipOrigen: request.ip || null
+      })
+      return reply.code(200).send({ success: true, data })
+    } catch (error) {
+      return handleError(request, reply, error)
+    }
+  },
+
+  async despachar(request, reply) {
+    try {
+      const ctx = getContext(request)
+      const data = await procesamientoService.despacharTransferencia({
+        id: request.params.id,
+        userId: ctx.userId,
+        branchId: ctx.branchId,
+        empresaId: ctx.empresaId,
+        esSuperAdmin: ctx.esSuperAdmin,
+        idempotencyKey: request.idempotencyKey || null,
+        ipOrigen: request.ip || null
+      })
+      return reply.code(200).send({ success: true, data })
+    } catch (error) {
+      return handleError(request, reply, error)
+    }
+  },
+
+  async recepcionar(request, reply) {
+    try {
+      const body = request.body || {}
+      const ctx = getContext(request)
+      const data = await procesamientoService.recepcionarTransferencia({
+        id: request.params.id,
+        itemsRecibidos: body.items || [],
+        motivoFaltante: body.motivo_faltante || null,
+        userId: ctx.userId,
+        branchId: ctx.branchId,
+        esSuperAdmin: ctx.esSuperAdmin,
+        ipOrigen: request.ip || null
+      })
+      return reply.code(200).send({ success: true, data })
+    } catch (error) {
+      return handleError(request, reply, error)
+    }
+  },
+
+  async revertirTransito(request, reply) {
+    try {
+      const body = request.body || {}
+      const ctx = getContext(request)
+      const data = await procesamientoService.revertirTransito({
+        id: request.params.id,
+        motivo: body.motivo,
+        userId: ctx.userId,
+        branchId: ctx.branchId,
         esSuperAdmin: ctx.esSuperAdmin
       })
       return reply.code(200).send({ success: true, data })

@@ -3,15 +3,15 @@
 const notificacionesService = require('../services/notificaciones.service')
 
 /**
- * Controlador HTTP para Notificaciones In-App
+ * Controlador HTTP para Motor de Notificaciones Enterprise (R142 - R148)
  */
 const notificacionesController = {
   // GET /api/notificaciones
   async listar(request, reply) {
     try {
-      const { leido, tipo, limit, offset } = request.query || {}
+      const { leido, tipo, categoria, severidad, estado, limit, offset } = request.query || {}
       const userId = request.user?.id
-      const branchId = request.user?.branch_id
+      const branchId = request.user?.active_acceso?.branch_id || request.user?.branch_id
 
       const safeLimit = limit !== undefined ? Math.min(Math.max(1, Number(limit) || 50), 200) : 50
       const safeOffset = offset !== undefined ? Math.max(0, Number(offset) || 0) : 0
@@ -21,6 +21,9 @@ const notificacionesController = {
         branchId,
         leido,
         tipo,
+        categoria,
+        severidad,
+        estado: estado || 'ACTIVA',
         limit: safeLimit,
         offset: safeOffset
       })
@@ -37,7 +40,7 @@ const notificacionesController = {
   async resumen(request, reply) {
     try {
       const userId = request.user?.id
-      const branchId = request.user?.branch_id
+      const branchId = request.user?.active_acceso?.branch_id || request.user?.branch_id
 
       const data = await notificacionesService.obtenerResumen({ userId, branchId })
       return reply.code(200).send({ success: true, data })
@@ -53,7 +56,7 @@ const notificacionesController = {
     try {
       const { id } = request.params
       const userId = request.user?.id
-      const branchId = request.user?.branch_id
+      const branchId = request.user?.active_acceso?.branch_id || request.user?.branch_id
 
       const data = await notificacionesService.marcarLeida(id, { userId, branchId })
       return reply.code(200).send({ success: true, data })
@@ -68,9 +71,28 @@ const notificacionesController = {
   async marcarTodasLeidas(request, reply) {
     try {
       const userId = request.user?.id
-      const branchId = request.user?.branch_id
+      const branchId = request.user?.active_acceso?.branch_id || request.user?.branch_id
 
       const data = await notificacionesService.marcarTodasLeidas({ userId, branchId })
+      return reply.code(200).send({ success: true, data })
+    } catch (error) {
+      request.log.error(error)
+      const statusCode = error.statusCode || 500
+      return reply.code(statusCode).send({ success: false, message: error.message })
+    }
+  },
+
+  // POST /api/notificaciones/evaluar-inventario (Ejecución manual bajo demanda, R146)
+  async evaluarInventario(request, reply) {
+    try {
+      const branchId = request.user?.es_super_admin
+        ? request.body?.branch_id || null
+        : request.user?.active_acceso?.branch_id || request.user?.branch_id
+
+      const data = await notificacionesService.ejecutarEvaluacionInventario({
+        branchId,
+        logger: request.log
+      })
       return reply.code(200).send({ success: true, data })
     } catch (error) {
       request.log.error(error)

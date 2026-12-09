@@ -112,6 +112,7 @@ const stockController = {
         producto_id,
         presentacion_id,
         almacen_id,
+        lote_id,
         tipo_mov,
         cantidad,
         documento,
@@ -127,6 +128,7 @@ const stockController = {
         productoId: producto_id,
         presentacionId: presentacion_id,
         almacenId: almacen_id,
+        loteId: lote_id || null,
         tipoMov: tipo_mov,
         cantidad,
         documento,
@@ -134,7 +136,9 @@ const stockController = {
         branchId,
         usuarioId,
         empresaId,
-        esSuperAdmin
+        esSuperAdmin,
+        idempotencyKey: request.idempotencyKey || null,
+        ipOrigen: request.ip || null
       })
 
       return reply.code(201).send({

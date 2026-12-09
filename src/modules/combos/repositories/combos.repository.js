@@ -192,10 +192,14 @@ const combosRepository = {
     const [pres] = await tx
       .select({
         id: schema.presentaciones.id,
+        producto_uuid: schema.presentaciones.producto_uuid,
         precio_costo: schema.presentaciones.precio_costo,
-        precio_venta: schema.presentaciones.precio_venta
+        precio_venta: schema.presentaciones.precio_venta,
+        es_combo: schema.productos.es_combo,
+        maneja_series: schema.productos.maneja_series
       })
       .from(schema.presentaciones)
+      .leftJoin(schema.productos, eq(schema.presentaciones.producto_uuid, schema.productos.id))
       .where(eq(schema.presentaciones.id, presId))
       .limit(1)
     return pres || null

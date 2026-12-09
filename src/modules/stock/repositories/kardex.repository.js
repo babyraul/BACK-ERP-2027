@@ -88,7 +88,8 @@ const kardexRepository = {
     concepto,
     usuarioId,
     branchId,
-    almacenId
+    almacenId,
+    idempotencyKey = null
   }) {
     const [movimiento] = await tx
       .insert(schema.stock)
@@ -106,7 +107,8 @@ const kardexRepository = {
         concepto,
         usuario_id: usuarioId,
         branch_id: branchId,
-        almacen_id: almacenId
+        almacen_id: almacenId,
+        idempotency_key: idempotencyKey
       })
       .returning()
 

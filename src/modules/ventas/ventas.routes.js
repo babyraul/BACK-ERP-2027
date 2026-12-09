@@ -1,6 +1,7 @@
 'use strict'
 
 const ventasController = require('./controllers/ventas.controller')
+const { createIdempotencyHook, registerIdempotencyOnSend } = require('../../core/idempotency.hook')
 
 /**
  * Rutas Transaccionales para Ventas Finales y Facturación
@@ -11,6 +12,8 @@ const ventasController = require('./controllers/ventas.controller')
 async function ventasRoutes(fastify) {
   // PreHandler RBAC global para todo el módulo de ventas
   fastify.addHook('preHandler', fastify.authorize)
+  registerIdempotencyOnSend(fastify)
+  const idempotency = createIdempotencyHook({ required: false })
 
   // 1. Listar ventas con filtros y paginación defensiva
   fastify.get('/', ventasController.listar)
@@ -19,10 +22,11 @@ async function ventasRoutes(fastify) {
   fastify.get('/:id', ventasController.obtenerPorId)
 
   // 3. Transacción final de Venta (Cobro de Preventa + Generación Comprobante)
-  fastify.post('/', ventasController.crear)
+  fastify.post('/', { preHandler: [idempotency] }, ventasController.crear)
 
   // 4. Anular venta emitida (Baja lógica / Inactivación y restitución de stock)
   fastify.post('/:id/anular', {
+    preHandler: [idempotency],
     config: { permission: ['ventas.anular', 'facturacion.eliminar', 'listventas.eliminar', 'vender.eliminar'] }
   }, ventasController.anular)
 }
