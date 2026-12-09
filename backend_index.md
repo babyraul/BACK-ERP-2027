@@ -17,7 +17,7 @@
    - [2.5 Sucursales (`/api/sucursales`)](#25-sucursales-apisucursales)
    - [2.6 Almacenes (`/api/almacenes`)](#26-almacenes-apialmacenes)
    - [2.7 Cajas, Turnos y Conciliación (`/api/cajas`)](#27-cajas-turnos-y-conciliación-apicajas)
-   - [2.8 Tipos de Comprobante (`/api/tipos-comprobante`)](#28-tipos-de-comprobante-apitipos-comprobante)
+   - [2.8 Catálogos Fijos SUNAT y Maestros (`/api/tipos-*`, `/api/categorias`, `/api/subcategorias`)](#28-catálogos-fijos-sunat-y-maestros-apitipos--apicategorias-apisubcategorias)
    - [2.9 Módulos del Sistema y Backfill (`/api/modulos`)](#29-módulos-del-sistema-y-backfill-apimodulos)
    - [2.10 Roles y Permisos Granulares (`/api/roles`)](#210-roles-y-permisos-granulares-apiroles)
    - [2.11 Permisos del Sistema (`/api/permisos`)](#211-permisos-del-sistema-apipermisos)
@@ -26,10 +26,12 @@
    - [2.14 Proveedores (`/api/proveedores`)](#214-proveedores-apiproveedores)
    - [2.15 Control de Stock y Kárdex (`/api/stock`)](#215-control-de-stock-y-kárdex-apistock)
    - [2.16 Combos Promocionales (`/api/combos`)](#216-combos-promocionales-apicombos)
-   - [2.17 Pre-Ventas (`/api/preventas`)](#217-pre-ventas-apipreventas)
-   - [2.18 Ventas y Facturación (`/api/ventas`)](#218-ventas-y-facturación-apiventas)
+   - [2.17 Pre-Ventas (`/api/preventas`)](#217-pre-ventas-apipreventas-alias-apigespreventas)
+   - [2.18 Ventas y Facturación (`/api/ventas`)](#218-ventas-y-facturación-apiventas-alias-apilistventas-apivender)
    - [2.19 Sincronización Servidor-a-Servidor (`/api/sync`)](#219-sincronización-servidor-a-servidor-apisync)
    - [2.20 Utilidades y Consulta RUC/DNI (`/api/utils`)](#220-utilidades-y-consulta-rucdni-apiutils)
+   - [2.21 Movimientos de Almacén (`/api/movalmacen`)](#221-movimientos-de-almacén-apimovalmacen)
+   - [2.22 Notificaciones In-App (`/api/notificaciones`)](#222-notificaciones-in-app-apinotificaciones)
 3. [Ubicación de Módulos, Controladores, Servicios y Repositorios](#3-ubicación-de-módulos-controladores-servicios-y-repositorios)
    - [3.1 Capa de Módulos de Dominio (`src/modules/`)](#31-capa-de-módulos-de-dominio-srcmodules)
    - [3.2 Regla de Negocio Crítica: Inactivación Visual (No Physical Delete)](#32-regla-de-negocio-crítica-inactivación-visual-no-physical-delete)
@@ -66,18 +68,10 @@ BACK/
 │
 ├── tests/                       # Pruebas automatizadas con Vitest
 │   └── unit/
-│       ├── auth.routes.test.js       # Pruebas de endpoints /api/auth
 │       ├── auth_service.test.js      # Pruebas del servicio de autenticación y árbol
-│       ├── cajas.routes.test.js      # Pruebas de cajas, turnos y arqueos
-│       ├── combos.routes.test.js     # Pruebas de combos promocionales
-│       ├── movimientosAlmacen.routes.test.js # Pruebas de movimientos de almacén (/api/movalmacen)
-│       ├── preventas.routes.test.js  # Pruebas de pre-ventas
-│       ├── productos.routes.test.js  # Pruebas de catálogo de productos
 │       ├── rbac.permissions.test.js  # Pruebas de autorización RBAC dinámica
 │       ├── rls.isolation.test.js     # Pruebas de aislamiento multi-tenant (RLS)
-│       ├── stock.routes.test.js      # Pruebas de stock y kárdex
-│       ├── usuarios.security.test.js # Pruebas de jerarquía de niveles en usuarios
-│       └── ventas.routes.test.js     # Pruebas de ventas y facturación
+│       └── usuarios.security.test.js # Pruebas de jerarquía de niveles en usuarios
 │
 └── src/                         # Código fuente del servidor
     ├── app.js                   # Factoría Fastify y registro central de plugins/rutas
@@ -89,7 +83,7 @@ BACK/
     │
     ├── db/                      # Capa de persistencia y esquemas ORM
     │   ├── index.js             # Inicialización de Drizzle con cliente Postgres y esquemas
-    │   ├── schema.js            # Definición completa de 90 tablas Drizzle (PG)
+    │   ├── schema.js            # Definición completa de 94 tablas Drizzle (PG)
     │   ├── relations.js         # Relaciones entre tablas Drizzle
     │   └── migrations/          # Archivos de migración generados por drizzle-kit
     │
@@ -160,6 +154,25 @@ BACK/
         │   └── repositories/
         │       ├── empresas.repository.js, sucursales.repository.js, roles.repository.js
         │       ├── modulos.repository.js, usuarios.repository.js
+        │
+        ├── movimientosAlmacen/  # Dominio de Movimientos de Almacén (Ingresos/Salidas/Compras)
+        │   ├── movimientosAlmacen.routes.js
+        │   ├── controllers/
+        │   │   └── movimientosAlmacen.controller.js
+        │   ├── services/
+        │   │   ├── movimientosAlmacen.service.js
+        │   │   └── procesamiento.service.js   # Caso de uso: Procesamiento atómico, stock y auditoría
+        │   └── repositories/
+        │       └── movimientosAlmacen.repository.js
+        │
+        ├── notificaciones/      # Dominio de Notificaciones In-App
+        │   ├── notificaciones.routes.js
+        │   ├── controllers/
+        │   │   └── notificaciones.controller.js
+        │   ├── services/
+        │   │   └── notificaciones.service.js
+        │   └── repositories/
+        │       └── notificaciones.repository.js
         │
         ├── productos/           # Dominio de Catálogo de Productos y Presentaciones
         │   ├── productos.routes.js
@@ -390,6 +403,8 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 | Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/api/productos` | Bearer JWT | `productos.ver` | Lista productos con sus presentaciones y stocks por sede en tiempo real. |
+| `GET` | `/api/productos/precios` | Bearer JWT | `productos.ver` | Lista precios por presentación para edición masiva. |
+| `PUT` | `/api/productos/precios/masivo` | Bearer JWT | `productos.editar` | Actualización masiva atómica de precios (`precio_costo`, `precio_venta`, `precio_mayor`, `precio_especial`, `precio_otros`, `descuento_predefinido`) por presentación. |
 | `GET` | `/api/productos/:id` | Bearer JWT | `productos.ver` | Detalle completo de producto y desglose de presentaciones comerciales. |
 | `GET` | `/api/productos/:id/kardex` | Bearer JWT | `productos.ver` | Consulta kárdex histórico de movimientos del producto. |
 | `POST` | `/api/productos` | Bearer JWT | `productos.crear` | Crea producto y presentaciones en transacción atómica con validación de código de barras. |
@@ -483,6 +498,38 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 
 ---
 
+### 2.21 Movimientos de Almacén (`/api/movalmacen`)
+*Módulo: `src/modules/movimientosAlmacen/movimientosAlmacen.routes.js`*
+
+| Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/movalmacen` | Bearer JWT | `movalmacen.ver` | Lista movimientos de almacén con filtros por rango de fechas, almacén y estado. |
+| `GET` | `/api/movalmacen/catalogos` | Bearer JWT | `movalmacen.ver` | Obtiene catálogos auxiliares requeridos para el registro de movimientos (almacenes, tipos, etc.). |
+| `GET` | `/api/movalmacen/:id` | Bearer JWT | `movalmacen.ver` | Obtiene la cabecera y el detalle completo de ítems de un movimiento de almacén. |
+| `GET` | `/api/movalmacen/:id/auditoria` | Bearer JWT | `movalmacen.ver` | Consulta la trazabilidad y auditoría del procesamiento del movimiento. |
+| `POST` | `/api/movalmacen` | Bearer JWT | `movalmacen.crear` | Crea la cabecera de un nuevo movimiento de almacén (`tipo_movimiento` 1=Entrada / 2=Salida). |
+| `POST` | `/api/movalmacen/desde-compra/:compraId` | Bearer JWT | `movalmacen.crear` | Genera automáticamente un movimiento de almacén a partir de una compra registrada. |
+| `PUT` / `PATCH` | `/api/movalmacen/:id` | Bearer JWT | `movalmacen.editar` | Actualiza datos de la cabecera de un movimiento pendiente. |
+| `DELETE` | `/api/movalmacen/:id` | Bearer JWT | `movalmacen.eliminar` | **Inactivación visual:** Cambia `estado = 'Anulado'` (impide anular movimientos ya procesados o anulados). |
+| `POST` | `/api/movalmacen/:id/detalles` | Bearer JWT | `movalmacen.crear` | Agrega un ítem de detalle (producto, presentación, cantidad, tipo de transacción) al movimiento. |
+| `PUT` | `/api/movalmacen/:id/detalles/bulk` | Bearer JWT | `movalmacen.editar` | Actualización masiva en lote de ítems de detalle del movimiento. |
+| `DELETE` | `/api/movalmacen/:id/detalles/:detId` | Bearer JWT | `movalmacen.eliminar` | Elimina un ítem de detalle de un movimiento aún no procesado. |
+| `POST` | `/api/movalmacen/:id/procesar` | Bearer JWT | `movalmacen.procesar` | **Procesamiento Atómico:** Ejecuta el impacto definitivo en stock/Kárdex y registra condiciones de pago/cuotas si aplica. |
+
+---
+
+### 2.22 Notificaciones In-App (`/api/notificaciones`)
+*Módulo: `src/modules/notificaciones/notificaciones.routes.js`*
+
+| Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/notificaciones` | Bearer JWT | Autenticado | Lista las notificaciones del usuario y sede activos (soporta filtros `leido`, `tipo`, `limit`, `offset`). |
+| `GET` | `/api/notificaciones/resumen` | Bearer JWT | Autenticado | Retorna el conteo resumido de notificaciones no leídas del usuario actual. |
+| `POST` | `/api/notificaciones/marcar-todas-leidas` | Bearer JWT | Autenticado | Marca todas las notificaciones del usuario en la sede actual como leídas. |
+| `POST` | `/api/notificaciones/:id/marcar-leida` | Bearer JWT | Autenticado | Marca una notificación específica del usuario como leída. |
+
+---
+
 ## 3. Ubicación de Módulos, Controladores, Servicios y Repositorios
 
 El backend implementa el patrón **Vertical Slice Architecture** por dominios delimitados:
@@ -505,8 +552,21 @@ Cada módulo encapsula sus responsabilidades sin acoplamientos horizontales ríg
 > - En entidades con columna `activo`: `UPDATE ... SET activo = false, updated_at = NOW()`.
 > - En `clientes`: `UPDATE ... SET estado_credito = 'INACTIVO', updated_at = NOW()`.
 > - En `ventas` y `pre_ventas`: `UPDATE ... SET estado = 'ANULADO', updated_at = NOW()`.
+> - En `movimiento_almacen`: `UPDATE ... SET estado = 'Anulado', updated_at = NOW()`.
 >
 > *Excepción técnica:* Las tablas pivote o de detalle reemplazadas en bloque al editar una entidad padre (`rol_permisos`, `empresa_modulos`, `empresa_configuraciones`, `presentaciones`, `combo_detalles`, `detalle_pre_ventas`, `combo_detalle_pre_ventas`) utilizan reemplazo físico (`tx.delete`) dentro de la transacción de actualización.
+
+### 3.3 Capa de Modelos y Base de Datos (`src/db/`)
+- **`index.js`**: Inicializa el pool de conexión `postgres.js` (`max: 10`) y la instancia `db` de Drizzle ORM con `schema` y `relations`.
+- **`schema.js`**: Definición declarativa de las **94 tablas** PostgreSQL del ERP.
+- **`relations.js`**: Relaciones Drizzle ORM para consultas relacionales y joins tipados.
+- **`migrations/`**: Historial de migraciones SQL gestionadas por `drizzle-kit`.
+
+### 3.4 Capa de Plugins Fastify (`src/plugins/`)
+- **`auth.js`**: Registra `@fastify/jwt` y decora `fastify.authenticate`, `fastify.authenticateApiKey` (para `/api/sync`) y `fastify.authorize` (validación RBAC $O(1)$ e inyección de `empresa_id`, `branch_id` y `rol_nivel`).
+- **`cors.js`**: Configura `@fastify/cors` con orígenes dinámicos desde `CORS_ORIGINS`.
+- **`db.js`**: Registra el pool de conexión a PostgreSQL 18 y verifica disponibilidad en el arranque.
+- **`sensible.js`**: Integra `@fastify/sensible` para helpers estándar de respuestas y errores HTTP.
 
 ---
 
