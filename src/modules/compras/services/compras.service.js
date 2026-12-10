@@ -1,16 +1,23 @@
 'use strict'
 
-const { eq, sql } = require('drizzle-orm')
+const { eq, sql, inArray } = require('drizzle-orm')
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const repo = require('../repositories/compras.repository')
 const cuentasPorPagarService = require('../../cuentasPorPagar/services/cuentasPorPagar.service')
-const { getFactores, toPrecioInt, toPrecioVisual } = require('../../../utils/factores')
+const { calcularTotalesVenta, getGrupoAfectacion } = require('../../../utils/Operaciones')
+const {
+  getFactores,
+  toPrecioInt,
+  toPrecioVisual,
+  toVolumenInt,
+  toVolumenVisual,
+} = require('../../../utils/factores')
 
-const AFECTACIONES_GRATUITAS = new Set(['11', '12', '13', '14', '15', '16', '21', '31', '32', '33', '34', '35', '36'])
-const AFECTACIONES_GRAVADAS = new Set(['10'])
 const TIPOS_ORIGEN_VALIDOS = new Set(['MANUAL', 'XML', 'OCR', 'SIRE'])
-const IGV_RATE = 0.18
+
+const isUUID = (str) =>
+  Boolean(str && typeof str === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str))
 
 function createError(statusCode, message, code = 'COMPRAS_ERROR') {
   const err = new Error(message)
@@ -39,27 +46,26 @@ function validarMonedaYTipoCambio({ idMoneda = 'PEN', tipoCambio = 1 }) {
 }
 
 /**
- * R73 / R87 / R88: Calcula líneas, excluye bonificaciones de totales/CxP y aplica tolerancia de redondeo (±0.05 por defecto).
+ * R73 / R87 / R88: Calcula líneas y bases fiscales mediante la utilidad global Operaciones.js,
+ * excluye bonificaciones de totales/CxP y aplica tolerancia de redondeo (±0.05 por defecto).
  */
 function calcularTotalesCompra({
   items = [],
   totalDeclaradoInt = null,
-  toleranciaRedondeoInt = 50, // 0.05 * 1000
-  factorPrecio = 1000,
-  factorCantidad = 1000,
+  toleranciaRedondeoInt = 5, // 0.05 * 100
+  factorPrecio = 100,
+  factorVolumen = 1000000,
+  factorCantidad,
 }) {
   if (!Array.isArray(items) || items.length === 0) {
     throw createError(400, 'La compra debe incluir al menos un ítem de detalle', 'COMPRA_SIN_ITEMS')
   }
 
-  let subtotalSum = 0
-  let igvSum = 0
-  let totalLineasSum = 0
-  const lineasNormalizadas = []
+  const volFactor = factorCantidad ?? factorVolumen
 
-  for (const item of items) {
+  const itemsParaOperaciones = items.map((item) => {
     const cantidadNum = Number(item.cantidad)
-    const precioUnitNum = Number(item.precio_unitario ?? 0)
+    const precioUnitNum = Number(item.precio_unitario ?? item.precio ?? 0)
 
     if (!Number.isFinite(cantidadNum) || cantidadNum <= 0) {
       throw createError(400, 'La cantidad de cada ítem debe ser mayor a 0 (R73)', 'COMPRA_CANTIDAD_INVALIDA')
@@ -68,45 +74,43 @@ function calcularTotalesCompra({
       throw createError(400, 'El precio unitario no puede ser negativo (R73)', 'COMPRA_PRECIO_INVALIDO')
     }
 
-    const afectacion = String(item.tipo_afectacion_igv_id || '10')
-    const esBonificacion = Boolean(item.es_bonificacion) || AFECTACIONES_GRATUITAS.has(afectacion)
+    const afectacion = String(
+      item.tipo_afectacion_igv_id || item.tipo_afectacion_igv || item.tipo_tributo_id || item.tipo_tributo || '10'
+    ).trim()
+    const grupo = getGrupoAfectacion(afectacion)
+    const esGratuitoFiscal =
+      grupo === 'GRAVADA_GRATUITA' || grupo === 'EXONERADA_GRATUITA' || grupo === 'INAFECTA_GRATUITA'
+    const esBonificacion = Boolean(item.es_bonificacion || item.gratuito || item.es_gratuito) || esGratuitoFiscal
 
-    const cantidadInt = Math.round(cantidadNum * factorCantidad)
-    const precioUnitInt = esBonificacion ? 0 : toPrecioInt(precioUnitNum, factorPrecio)
+    return {
+      ...item,
+      cantidad: cantidadNum,
+      precio_unitario: precioUnitNum,
+      descuento: esBonificacion ? 0 : Number(item.descuento || 0),
+      tipo_afectacion_igv: afectacion,
+      tipo_afectacion_igv_id: afectacion,
+      gratuito: esBonificacion,
+      es_bonificacion: esBonificacion,
+    }
+  })
 
-    let lineaTotalInt = 0
-    let lineaSubtotalInt = 0
-    let lineaIgvInt = 0
+  // Calcular bases fiscales centralizadas mediante Operaciones.js (homologado con ventas.service)
+  const totalesCalc = calcularTotalesVenta(itemsParaOperaciones)
+
+  const lineasNormalizadas = totalesCalc.itemsProcesados.map((procItem) => {
+    const esBonificacion = Boolean(procItem.es_bonificacion)
+    const cantidadInt = toVolumenInt(procItem.cantVisual, volFactor)
+    const precioUnitInt = esBonificacion ? 0 : toPrecioInt(procItem.precioVisual, factorPrecio)
 
     // R87: Bonificaciones / ítems gratuitos nunca suman a subtotal, igv, total ni CxP
-    if (!esBonificacion) {
-      const bruto = Math.round(cantidadNum * precioUnitInt)
-      if (item.total !== undefined && item.total !== null) {
-        lineaTotalInt = toPrecioInt(item.total, factorPrecio)
-      } else {
-        lineaTotalInt = bruto
-      }
+    const lineaSubtotalInt = esBonificacion ? 0 : toPrecioInt(procItem.itemSubtotalVisual, factorPrecio)
+    const lineaIgvInt = esBonificacion ? 0 : toPrecioInt(procItem.itemIgvVisual, factorPrecio)
+    const lineaTotalInt = esBonificacion ? 0 : toPrecioInt(procItem.itemTotalVisual, factorPrecio)
 
-      if (item.subtotal !== undefined && item.igv !== undefined) {
-        lineaSubtotalInt = toPrecioInt(item.subtotal, factorPrecio)
-        lineaIgvInt = toPrecioInt(item.igv, factorPrecio)
-      } else if (AFECTACIONES_GRAVADAS.has(afectacion)) {
-        lineaSubtotalInt = Math.round(lineaTotalInt / (1 + IGV_RATE))
-        lineaIgvInt = lineaTotalInt - lineaSubtotalInt
-      } else {
-        lineaSubtotalInt = lineaTotalInt
-        lineaIgvInt = 0
-      }
-
-      subtotalSum += lineaSubtotalInt
-      igvSum += lineaIgvInt
-      totalLineasSum += lineaTotalInt
-    }
-
-    lineasNormalizadas.push({
-      producto_id: item.producto_id,
-      presentacion_id: item.presentacion_id || null,
-      tipo_afectacion_igv_id: afectacion,
+    return {
+      producto_id: procItem.producto_id,
+      presentacion_id: procItem.presentacion_id || null,
+      tipo_afectacion_igv_id: procItem.tipo_afectacion_igv_id,
       es_bonificacion: esBonificacion,
       cantidad: cantidadInt,
       cantidad_recibida: 0,
@@ -114,21 +118,25 @@ function calcularTotalesCompra({
       subtotal: lineaSubtotalInt,
       igv: lineaIgvInt,
       total: lineaTotalInt,
-      descripcion_proveedor: item.descripcion_proveedor ? String(item.descripcion_proveedor).slice(0, 255) : null,
-      codigo_sku_proveedor: item.codigo_sku_proveedor ? String(item.codigo_sku_proveedor).slice(0, 100) : null,
-    })
-  }
+      descripcion_proveedor: procItem.descripcion_proveedor ? String(procItem.descripcion_proveedor).slice(0, 255) : null,
+      codigo_sku_proveedor: procItem.codigo_sku_proveedor ? String(procItem.codigo_sku_proveedor).slice(0, 100) : null,
+    }
+  })
+
+  const subtotalInt = toPrecioInt(totalesCalc.subtotal, factorPrecio)
+  const igvInt = toPrecioInt(totalesCalc.igv, factorPrecio)
+  const totalCalculadoInt = toPrecioInt(totalesCalc.total, factorPrecio)
 
   let ajusteRedondeoInt = 0
-  let totalFinalInt = totalLineasSum
+  let totalFinalInt = totalCalculadoInt
 
-  // R88: Tolerancia de redondeo XML/SUNAT vs cálculo línea por línea
+  // R88: Tolerancia de redondeo XML/SUNAT vs cálculo fiscal Operaciones.js
   if (totalDeclaradoInt !== null && totalDeclaradoInt !== undefined) {
-    ajusteRedondeoInt = totalDeclaradoInt - totalLineasSum
+    ajusteRedondeoInt = totalDeclaradoInt - totalCalculadoInt
     if (Math.abs(ajusteRedondeoInt) > toleranciaRedondeoInt) {
       throw createError(
         400,
-        `Diferencia entre suma de líneas (${toPrecioVisual(totalLineasSum, factorPrecio)}) y total declarado (${toPrecioVisual(totalDeclaradoInt, factorPrecio)}) excede la tolerancia de redondeo permitida (R88)`,
+        `Diferencia entre suma calculada (${toPrecioVisual(totalCalculadoInt, factorPrecio)}) y total declarado (${toPrecioVisual(totalDeclaradoInt, factorPrecio)}) excede la tolerancia de redondeo permitida (R88)`,
         'COMPRA_REDONDEO_EXCEDIDO'
       )
     }
@@ -137,8 +145,13 @@ function calcularTotalesCompra({
 
   return {
     lineas: lineasNormalizadas,
-    subtotal: subtotalSum,
-    igv: igvSum,
+    subtotal: subtotalInt,
+    gravadas: toPrecioInt(totalesCalc.gravado, factorPrecio),
+    exoneradas: toPrecioInt(totalesCalc.exonerado, factorPrecio),
+    inafectas: toPrecioInt(totalesCalc.inafecto, factorPrecio),
+    gratuitas: toPrecioInt(totalesCalc.gratuito, factorPrecio),
+    icbper: toPrecioInt(totalesCalc.icbper, factorPrecio),
+    igv: igvInt,
     ajuste_redondeo: ajusteRedondeoInt,
     total: totalFinalInt,
   }
@@ -276,7 +289,7 @@ function validarBloqueoCicloVida(compra, cxp) {
   }
 }
 
-function formatearCompraVisual(c, factorPrecio, factorCantidad = 1000) {
+function formatearCompraVisual(c, factorPrecio = 100, factorVolumen = 1000000) {
   if (!c) return null
   return {
     ...c,
@@ -290,8 +303,8 @@ function formatearCompraVisual(c, factorPrecio, factorCantidad = 1000) {
     detalles: Array.isArray(c.detalles)
       ? c.detalles.map((d) => ({
           ...d,
-          cantidad: Number(d.cantidad) / factorCantidad,
-          cantidad_recibida: Number(d.cantidad_recibida) / factorCantidad,
+          cantidad: toVolumenVisual(d.cantidad, factorVolumen),
+          cantidad_recibida: toVolumenVisual(d.cantidad_recibida, factorVolumen),
           precio_unitario: toPrecioVisual(d.precio_unitario, factorPrecio),
           subtotal: toPrecioVisual(d.subtotal, factorPrecio),
           igv: toPrecioVisual(d.igv, factorPrecio),
@@ -301,15 +314,44 @@ function formatearCompraVisual(c, factorPrecio, factorCantidad = 1000) {
   }
 }
 
+async function enriquecerItemsConAfectacionProducto(items = []) {
+  const prodIdsFaltantes = [
+    ...new Set(
+      items
+        .filter((i) => !i.tipo_afectacion_igv_id && !i.tipo_afectacion_igv && isUUID(i.producto_id))
+        .map((i) => i.producto_id)
+    ),
+  ]
+  if (prodIdsFaltantes.length === 0) return items
+
+  const prodsDb = await db
+    .select({
+      id: schema.productos.id,
+      tipo_tributo: schema.productos.tipo_tributo,
+    })
+    .from(schema.productos)
+    .where(inArray(schema.productos.id, prodIdsFaltantes))
+
+  const prodsMap = {}
+  for (const p of prodsDb) {
+    prodsMap[p.id] = p.tipo_tributo
+  }
+
+  return items.map((item) => ({
+    ...item,
+    tipo_afectacion_igv_id: item.tipo_afectacion_igv_id || item.tipo_afectacion_igv || prodsMap[item.producto_id] || '10',
+  }))
+}
+
 class ComprasService {
   async listarCompras(filtros) {
-    const { precio: factorPrecio } = await getFactores()
+    const { factorPrecio, factorVolumen } = await getFactores()
     const rows = await repo.listarCompras(filtros)
-    return rows.map((r) => formatearCompraVisual(r, factorPrecio))
+    return rows.map((r) => formatearCompraVisual(r, factorPrecio, factorVolumen))
   }
 
   async obtenerCompraPorId({ branchId, compraId }) {
-    const { precio: factorPrecio, cantidad: factorCantidad } = await getFactores()
+    const { factorPrecio, factorVolumen } = await getFactores()
     const compra = await repo.obtenerCompraPorId(db, compraId, branchId)
     if (!compra) throw createError(404, 'Compra no encontrada', 'COMPRA_NOT_FOUND')
 
@@ -319,7 +361,7 @@ class ComprasService {
     ])
 
     return {
-      ...formatearCompraVisual({ ...compra, detalles }, factorPrecio, factorCantidad),
+      ...formatearCompraVisual({ ...compra, detalles }, factorPrecio, factorVolumen),
       movimientos_almacen: movimientos,
     }
   }
@@ -374,19 +416,20 @@ class ComprasService {
     }
 
     const { idMoneda: monedaNorm, tipoCambioNum } = validarMonedaYTipoCambio({ idMoneda, tipoCambio })
-    const { precio: factorPrecio, cantidad: factorCantidad } = await getFactores()
+    const { factorPrecio, factorVolumen } = await getFactores()
 
     const serieNorm = String(serie).trim().toUpperCase()
     const correlativoNorm = String(correlativo).trim()
     const fechaEmisionNorm = fechaEmision || new Date().toISOString().slice(0, 10)
     const periodo = fechaEmisionNorm.replace(/-/g, '').slice(0, 6)
 
+    const itemsConAfectacion = await enriquecerItemsConAfectacionProducto(items)
     const calculo = calcularTotalesCompra({
-      items,
+      items: itemsConAfectacion,
       totalDeclaradoInt: totalDeclarado !== null && totalDeclarado !== undefined ? toPrecioInt(totalDeclarado, factorPrecio) : null,
       toleranciaRedondeoInt: toPrecioInt(toleranciaRedondeo, factorPrecio),
       factorPrecio,
-      factorCantidad,
+      factorVolumen,
     })
 
     const fleteInt = montoFlete ? toPrecioInt(montoFlete, factorPrecio) : 0
@@ -601,7 +644,7 @@ class ComprasService {
     })
 
     return {
-      compra: formatearCompraVisual({ ...resultado.compra, detalles: resultado.detalles }, factorPrecio, factorCantidad),
+      compra: formatearCompraVisual({ ...resultado.compra, detalles: resultado.detalles }, factorPrecio, factorVolumen),
       cuenta_por_pagar_id: resultado.cxp?.id || null,
       alerta_sire: resultado.alertaSire,
     }
@@ -614,7 +657,7 @@ class ComprasService {
     if (!motivo || !String(motivo).trim()) {
       throw createError(400, 'Debe indicar el motivo de anulación de la compra (R74)', 'COMPRA_MOTIVO_REQUERIDO')
     }
-    const { precio: factorPrecio } = await getFactores()
+    const { factorPrecio, factorVolumen } = await getFactores()
 
     const anulada = await db.transaction(async (tx) => {
       const compra = await repo.obtenerCompraForUpdate(tx, compraId, branchId)
@@ -675,7 +718,7 @@ class ComprasService {
       return updated
     })
 
-    return formatearCompraVisual(anulada, factorPrecio)
+    return formatearCompraVisual(anulada, factorPrecio, factorVolumen)
   }
 
   /**
@@ -701,13 +744,14 @@ class ComprasService {
       throw createError(400, 'serie y correlativo de la Nota de Crédito son obligatorios', 'NC_DOCUMENTO_REQUERIDO')
     }
 
-    const { precio: factorPrecio, cantidad: factorCantidad } = await getFactores()
+    const { factorPrecio, factorVolumen } = await getFactores()
+    const itemsConAfectacion = await enriquecerItemsConAfectacionProducto(items)
     const calculo = calcularTotalesCompra({
-      items,
+      items: itemsConAfectacion,
       totalDeclaradoInt: totalDeclarado !== null && totalDeclarado !== undefined ? toPrecioInt(totalDeclarado, factorPrecio) : null,
       toleranciaRedondeoInt: toPrecioInt(0.05, factorPrecio),
       factorPrecio,
-      factorCantidad,
+      factorVolumen,
     })
 
     const resultado = await db.transaction(async (tx) => {
@@ -799,7 +843,7 @@ class ComprasService {
       return nc
     })
 
-    return formatearCompraVisual(resultado, factorPrecio)
+    return formatearCompraVisual(resultado, factorPrecio, factorVolumen)
   }
 
   /**
@@ -810,7 +854,7 @@ class ComprasService {
     if (!almacenDestinoId) {
       throw createError(400, 'id_almacen_destino es obligatorio para recepcionar la compra (R67)', 'COMPRA_ALMACEN_REQUERIDO')
     }
-    const { precio: factorPrecio, cantidad: factorCantidad } = await getFactores()
+    const { factorPrecio, factorVolumen } = await getFactores()
 
     const resultado = await db.transaction(async (tx) => {
       const compra = await repo.obtenerCompraForUpdate(tx, compraId, branchId)
@@ -828,7 +872,7 @@ class ComprasService {
             .filter((d) => Number(d.cantidad) > Number(d.cantidad_recibida))
             .map((d) => ({
               compra_detalle_id: d.id,
-              cantidad: (Number(d.cantidad) - Number(d.cantidad_recibida)) / factorCantidad,
+              cantidad: (Number(d.cantidad) - Number(d.cantidad_recibida)) / factorVolumen,
             }))
 
       if (solicitudes.length === 0) {
@@ -844,7 +888,7 @@ class ComprasService {
         if (!det) {
           throw createError(400, `Detalle de compra ${sol.compra_detalle_id} no pertenece a esta compra`, 'COMPRA_DETALLE_INVALIDO')
         }
-        const cantRecibirInt = Math.round(Number(sol.cantidad) * factorCantidad)
+        const cantRecibirInt = toVolumenInt(sol.cantidad, factorVolumen)
         if (cantRecibirInt <= 0) {
           throw createError(400, 'La cantidad a recepcionar debe ser mayor a 0 (R67)', 'COMPRA_CANTIDAD_INVALIDA')
         }
@@ -852,13 +896,13 @@ class ComprasService {
         if (!permitirExcedente && cantRecibirInt > pendienteInt) {
           throw createError(
             409,
-            `La cantidad a recepcionar excede el saldo pendiente del ítem (${pendienteInt / factorCantidad}) (R67)`,
+            `La cantidad a recepcionar excede el saldo pendiente del ítem (${pendienteInt / factorVolumen}) (R67)`,
             'COMPRA_EXCEDE_PENDIENTE'
           )
         }
 
         const precioUnitPenInt = det.es_bonificacion ? 0 : Math.round(Number(det.precio_unitario) * tcFactor)
-        const totalPenInt = det.es_bonificacion ? 0 : Math.round((cantRecibirInt / factorCantidad) * precioUnitPenInt)
+        const totalPenInt = det.es_bonificacion ? 0 : Math.round((cantRecibirInt / factorVolumen) * precioUnitPenInt)
 
         lineasParaIngreso.push({
           det,
@@ -901,7 +945,7 @@ class ComprasService {
         .returning()
 
       for (const l of lineasConFlete) {
-        const cantNum = l.cantidad / factorCantidad
+        const cantNum = l.cantidad / factorVolumen
         const fleteUnitPen = cantNum > 0 ? Math.round(l.flete_asignado / cantNum) : 0
         const precioCostoPen = l.es_bonificacion ? 0 : l.precio_unitario_pen + fleteUnitPen
 
@@ -1023,7 +1067,7 @@ class ComprasService {
    * R41 / R69: Importación / sincronización de registros SIRE SUNAT y conciliación automática.
    */
   async listarSire(filtros) {
-    const { precio: factorPrecio } = await getFactores()
+    const { factorPrecio } = await getFactores()
     const rows = await repo.listarSire(filtros)
     return rows.map((r) => ({
       ...r,
@@ -1041,7 +1085,7 @@ class ComprasService {
       throw createError(400, 'Debe enviar al menos un registro SIRE', 'SIRE_SIN_REGISTROS')
     }
 
-    const { precio: factorPrecio } = await getFactores()
+    const { factorPrecio } = await getFactores()
     const toleranciaInt = toPrecioInt(0.05, factorPrecio)
 
     return db.transaction(async (tx) => {
@@ -1131,7 +1175,7 @@ class ComprasService {
   }
 
   async conciliarSireConCompra({ branchId, sireId, compraId, forzar = false }, user, ipOrigen) {
-    const { precio: factorPrecio } = await getFactores()
+    const { factorPrecio } = await getFactores()
     const toleranciaInt = toPrecioInt(0.05, factorPrecio)
 
     return db.transaction(async (tx) => {

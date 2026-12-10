@@ -8,144 +8,22 @@ const schema = require('../../../db/schema')
 const repo = require('../repositories/kardexTributario.repository')
 const notificacionesService = require('../../notificaciones/services/notificaciones.service')
 const { getFactores, toVolumenVisual } = require('../../../utils/factores')
+const {
+  FACTOR_COSTO,
+  FACTOR_PRECIO_CENTIMOS,
+  calcularCostoUnitarioBase,
+  calcularCostoTotalDesdeUnitario,
+  calcularEntradaPromedio,
+  calcularSalidaPromedio,
+  calcularConsumoCapasFifo
+} = require('../../../utils/Operaciones')
 
-const FACTOR_COSTO = 10000 // 4 decimales para costo unitario base (R100)
-const FACTOR_PRECIO_CENTIMOS = 100 // 2 decimales (céntimos) para totales PEN (R100)
 const TIPOS_COMPROBANTE_TRIBUTARIOS = new Set(['01', '03', '07', '08', '09', '00'])
 
 function createHttpError(message, statusCode = 400) {
   const err = new Error(message)
   err.statusCode = statusCode
   return err
-}
-
-/**
- * R100 / R102: Algoritmo puro de Entrada bajo Promedio Ponderado Móvil.
- * - `saldoCantAnterior` y `entradaCantBase` escalados por `factorVolumen` (x1,000,000)
- * - `saldoTotalAnterior` y `entradaCostoTotal` en céntimos (x100)
- * - Retorna `nuevoCostoPromedio` en escala `x10,000` (4 decimales)
- */
-function calcularEntradaPromedio({
-  saldoCantAnterior,
-  saldoTotalAnterior,
-  entradaCantBase,
-  entradaCostoTotal,
-  factorVolumen = 1000000
-}) {
-  const nuevoSaldoCant = Number(saldoCantAnterior) + Number(entradaCantBase)
-  const nuevoSaldoTotal = Number(saldoTotalAnterior) + Number(entradaCostoTotal)
-  const unidadesReales = nuevoSaldoCant / factorVolumen
-
-  const nuevoCostoPromedio =
-    unidadesReales > 0
-      ? Math.round((nuevoSaldoTotal / FACTOR_PRECIO_CENTIMOS / unidadesReales) * FACTOR_COSTO)
-      : 0
-
-  const costoUnitEntrada =
-    entradaCantBase > 0
-      ? Math.round((entradaCostoTotal / FACTOR_PRECIO_CENTIMOS / (entradaCantBase / factorVolumen)) * FACTOR_COSTO)
-      : 0
-
-  return {
-    costoUnitEntrada,
-    nuevoSaldoCant,
-    nuevoSaldoTotal,
-    nuevoCostoPromedio
-  }
-}
-
-/**
- * R100 / R102: Algoritmo puro de Salida bajo Promedio Ponderado Móvil.
- * - Garantiza ajuste de céntimo residual exacto cuando el saldo llega a 0.
- */
-function calcularSalidaPromedio({
-  saldoCantAnterior,
-  saldoTotalAnterior,
-  costoPromedioActual,
-  salidaCantBase,
-  factorVolumen = 1000000
-}) {
-  if (Number(salidaCantBase) > Number(saldoCantAnterior)) {
-    throw createHttpError('Saldo tributario insuficiente para valorar salida bajo Promedio Ponderado (R102).', 409)
-  }
-
-  const nuevoSaldoCant = Number(saldoCantAnterior) - Number(salidaCantBase)
-  let salidaCostoTotal
-  let nuevoSaldoTotal
-  let nuevoCostoPromedio
-
-  if (nuevoSaldoCant === 0) {
-    // R100: Absorber céntimo residual al liquidar stock a 0 exacto
-    salidaCostoTotal = Number(saldoTotalAnterior)
-    nuevoSaldoTotal = 0
-    nuevoCostoPromedio = 0
-  } else {
-    const unidadesSalida = Number(salidaCantBase) / factorVolumen
-    salidaCostoTotal = Math.round((unidadesSalida * Number(costoPromedioActual) / FACTOR_COSTO) * FACTOR_PRECIO_CENTIMOS)
-    if (salidaCostoTotal > Number(saldoTotalAnterior)) {
-      salidaCostoTotal = Number(saldoTotalAnterior)
-    }
-    nuevoSaldoTotal = Number(saldoTotalAnterior) - salidaCostoTotal
-    nuevoCostoPromedio = Number(costoPromedioActual)
-  }
-
-  return {
-    salidaCostoUnit: Number(costoPromedioActual),
-    salidaCostoTotal,
-    nuevoSaldoCant,
-    nuevoSaldoTotal,
-    nuevoCostoPromedio
-  }
-}
-
-/**
- * R103: Algoritmo puro de consumo de capas PEPS/FIFO en orden cronológico estricto.
- */
-function calcularConsumoCapasFifo({ capasActivas = [], salidaCantBase, factorVolumen = 1000000 }) {
-  let restante = Number(salidaCantBase)
-  const consumos = []
-  let costoTotalSalida = 0
-
-  for (const capa of capasActivas) {
-    if (restante <= 0) break
-    const disp = Number(capa.cantidad_disponible_base || 0)
-    if (disp <= 0) continue
-
-    const tomar = Math.min(disp, restante)
-    const agotaCapa = tomar === disp
-    const costoPorcion = agotaCapa
-      ? Number(capa.costo_total_disponible || 0)
-      : Math.round(((tomar / factorVolumen) * (Number(capa.costo_unitario_base || 0) / FACTOR_COSTO)) * FACTOR_PRECIO_CENTIMOS)
-
-    consumos.push({
-      capa_id: capa.id,
-      cantidad_consumida_base: tomar,
-      costo_unitario_base: Number(capa.costo_unitario_base || 0),
-      costo_total: costoPorcion,
-      nueva_cantidad_disponible: disp - tomar,
-      nuevo_costo_total_disponible: Math.max(0, Number(capa.costo_total_disponible || 0) - costoPorcion),
-      nuevo_estado: agotaCapa ? 'AGOTADA' : 'ACTIVA'
-    })
-
-    costoTotalSalida += costoPorcion
-    restante -= tomar
-  }
-
-  if (restante > 0) {
-    throw createHttpError('Capas PEPS/FIFO insuficientes para cubrir la salida tributaria (R103).', 409)
-  }
-
-  const unidadesSalida = Number(salidaCantBase) / factorVolumen
-  const costoUnitPonderadoSalida =
-    unidadesSalida > 0
-      ? Math.round((costoTotalSalida / FACTOR_PRECIO_CENTIMOS / unidadesSalida) * FACTOR_COSTO)
-      : 0
-
-  return {
-    consumos,
-    salidaCostoUnit: costoUnitPonderadoSalida,
-    salidaCostoTotal: costoTotalSalida
-  }
 }
 
 /**
@@ -391,9 +269,7 @@ const kardexTributarioService = {
           })
           if (origen) {
             kardexOrigenId = origen.id
-            entradaCostoTotal = Math.round(
-              ((cantBase / factorVolumen) * (Number(origen.costo_unitario_base || 0) / FACTOR_COSTO)) * FACTOR_PRECIO_CENTIMOS
-            )
+            entradaCostoTotal = calcularCostoTotalDesdeUnitario(cantBase, origen.costo_unitario_base, { factorVolumen })
           }
         }
 
@@ -428,10 +304,7 @@ const kardexTributarioService = {
           costoTotal = resFifo.salidaCostoTotal
           nuevoSaldoCant = Number(saldoRow.saldo_fisico_tributario) - cantBase
           nuevoSaldoTotal = Math.max(0, Number(saldoRow.costo_total_actual) - costoTotal)
-          nuevoCostoProm =
-            nuevoSaldoCant > 0
-              ? Math.round((nuevoSaldoTotal / FACTOR_PRECIO_CENTIMOS / (nuevoSaldoCant / factorVolumen)) * FACTOR_COSTO)
-              : 0
+          nuevoCostoProm = calcularCostoUnitarioBase(nuevoSaldoTotal, nuevoSaldoCant, { factorVolumen })
         } else {
           const resProm = calcularSalidaPromedio({
             saldoCantAnterior: saldoRow.saldo_fisico_tributario,

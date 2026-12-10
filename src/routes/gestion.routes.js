@@ -35,15 +35,9 @@ async function gestionRoutes(fastify) {
   const rolesRoutes = require('../modules/manager/roles.routes')
   fastify.register(rolesRoutes, { prefix: '/roles' })
 
-  // Permisos (lectura para roles, creación y mantenimiento para super admin / roles.editar)
-  fastify.register(buildCrudRoutes(schema.permisos, {
-    permissionOverride: {
-      read: 'roles.ver',
-      create: 'roles.editar',
-      update: 'roles.editar',
-      delete: 'roles.eliminar'
-    }
-  }), { prefix: '/permisos' })
+  // Catálogo y Gestión de Permisos Especiales (R10B)
+  const permisosRoutes = require('../modules/manager/permisos.routes')
+  fastify.register(permisosRoutes, { prefix: '/permisos' })
 
   // Catálogo Maestro de Configuraciones / Flags de Empresa
   fastify.register(buildCrudRoutes(schema.configuraciones, {

@@ -55,7 +55,7 @@ async function login(fastify, usuario, password) {
     active_acceso = accesosList.find(a => a.es_predeterminado) || accesosList[0]
   }
 
-  const permisos = await getUserPermissions(user.es_super_admin, active_acceso?.rol_id)
+  const permisos = await getUserPermissions(user.es_super_admin, active_acceso?.rol_id, active_acceso?.id)
   const configuraciones = active_acceso?.empresa_id
     ? await empresasRepository.getConfiguracionesCodigosByEmpresaId(active_acceso.empresa_id)
     : []
@@ -144,16 +144,36 @@ async function getMe(fastify, userId) {
   return safeUser
 }
 
-async function getUserPermissions(esSuperAdmin, rolId) {
+async function getUserPermissions(esSuperAdmin, rolId, accesoId = null) {
   if (esSuperAdmin) return ['*']
-  if (!rolId) return []
+  if (!rolId && !accesoId) return []
   const { sql } = require('drizzle-orm')
-  const rows = await db.execute(sql`
-    SELECT p.codigo
-    FROM permisos p
-    INNER JOIN rol_permisos rp ON rp.permiso_id = p.id
-    WHERE rp.rol_id = ${rolId}
-  `)
+  const rows = accesoId
+    ? await db.execute(sql`
+        SELECT codigo FROM (
+          SELECT p.codigo
+          FROM permisos p
+          INNER JOIN rol_permisos rp ON rp.permiso_id = p.id
+          WHERE rp.rol_id = ${rolId}
+          UNION
+          SELECT p.codigo
+          FROM permisos p
+          INNER JOIN usuario_permisos up ON up.permiso_id = p.id
+          WHERE up.acceso_id = ${accesoId} AND up.permitido = true
+        ) AS efectivos
+        WHERE codigo NOT IN (
+          SELECT p2.codigo
+          FROM permisos p2
+          INNER JOIN usuario_permisos up2 ON up2.permiso_id = p2.id
+          WHERE up2.acceso_id = ${accesoId} AND up2.permitido = false
+        )
+      `)
+    : await db.execute(sql`
+        SELECT p.codigo
+        FROM permisos p
+        INNER JOIN rol_permisos rp ON rp.permiso_id = p.id
+        WHERE rp.rol_id = ${rolId}
+      `)
   return rows.map(r => r.codigo)
 }
 
@@ -285,7 +305,7 @@ async function switchBranch(fastify, userId, branchId) {
   }
 
   // 3. Extraer permisos exactos para esa sucursal
-  const permisos = await getUserPermissions(user.es_super_admin, active_acceso?.rol_id)
+  const permisos = await getUserPermissions(user.es_super_admin, active_acceso?.rol_id, active_acceso?.id)
   const configuraciones = active_acceso?.empresa_id
     ? await empresasRepository.getConfiguracionesCodigosByEmpresaId(active_acceso.empresa_id)
     : []

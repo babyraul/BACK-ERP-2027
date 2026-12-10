@@ -27,7 +27,7 @@ async function ventasRoutes(fastify) {
   // 4. Anular venta emitida (Baja lógica / Inactivación y restitución de stock)
   fastify.post('/:id/anular', {
     preHandler: [idempotency],
-    config: { permission: ['ventas.anular', 'facturacion.eliminar', 'listventas.eliminar', 'vender.eliminar'] }
+    config: { permission: ['listventas.anular', 'ventas.anular', 'facturacion.eliminar', 'listventas.eliminar', 'vender.eliminar'] }
   }, ventasController.anular)
 }
 

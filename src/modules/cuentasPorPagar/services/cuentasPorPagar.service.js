@@ -6,80 +6,17 @@ const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const repo = require('../repositories/cuentasPorPagar.repository')
 const { getFactores, toPrecioInt, toPrecioVisual } = require('../../../utils/factores')
+const {
+  calcularEstadoCuenta,
+  sumarMontosPagados,
+  construirCronogramaCuotas,
+  calcularSplitAbonoParcial
+} = require('../../../utils/Operaciones')
 
 function createHttpError(message, statusCode = 400) {
   const err = new Error(message)
   err.statusCode = statusCode
   return err
-}
-
-function addDaysIso(dateStr, days) {
-  const d = new Date(`${String(dateStr).slice(0, 10)}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + days)
-  return d.toISOString().slice(0, 10)
-}
-
-/**
- * R76: Deriva estado y saldo_pendiente de manera determinística desde monto_total y monto_pagado.
- */
-function calcularEstadoCuenta(montoTotalInt, montoPagadoInt) {
-  const total = Math.max(0, Math.round(Number(montoTotalInt || 0)))
-  const pagado = Math.max(0, Math.round(Number(montoPagadoInt || 0)))
-  if (pagado > total) {
-    throw createHttpError('El monto pagado no puede superar el monto total de la obligación (R76).', 409)
-  }
-  const saldo = total - pagado
-  const estado = pagado === 0 ? 'PENDIENTE' : saldo === 0 ? 'PAGADO' : 'PARCIAL'
-  return { monto_total: total, monto_pagado: pagado, saldo_pendiente: saldo, estado }
-}
-
-/**
- * R64 / R77: Construye cronograma exacto de cuotas en céntimos (última cuota absorbe residuo).
- */
-function construirCronogramaCuotas({ montoTotalInt, tipoPagoId = '12', cantCuotas = 1, cantDias = 0, fechaEmision }) {
-  const total = Math.max(0, Math.round(Number(montoTotalInt || 0)))
-  const esCredito = String(tipoPagoId) === '6'
-  const n = esCredito ? Math.max(1, Number(cantCuotas || 1)) : 1
-  const diasTotales = esCredito ? Math.max(1, Number(cantDias || 30)) : 0
-
-  if (!esCredito) {
-    return [{ numero_cuota: 1, subcuota: 0, monto: total, fecha_programada: fechaEmision, estado: 'PAGADO' }]
-  }
-
-  const cuotaBase = Math.floor(total / n)
-  const resto = total - cuotaBase * n
-  const intervalo = Math.max(1, Math.floor(diasTotales / n))
-  const cuotas = []
-
-  for (let i = 1; i <= n; i++) {
-    const dias = i === n ? diasTotales : intervalo * i
-    cuotas.push({
-      numero_cuota: i,
-      subcuota: 0,
-      monto: i === n ? cuotaBase + resto : cuotaBase,
-      fecha_programada: addDaysIso(fechaEmision, dias),
-      estado: 'PENDIENTE'
-    })
-  }
-  return cuotas
-}
-
-/**
- * R83: Calcula el Split Inmutable de un Abono Parcial sobre una cuota pendiente.
- */
-function calcularSplitAbonoParcial({ montoCuotaInt, abonoInt, nuevaFechaProgramada, fechaOriginal }) {
-  const cuota = Math.round(Number(montoCuotaInt || 0))
-  const abono = Math.round(Number(abonoInt || 0))
-  if (abono <= 0 || abono > cuota) {
-    throw createHttpError('El monto a abonar debe ser mayor a 0 y menor o igual al saldo de la cuota (R77/R83).', 400)
-  }
-  const remanente = cuota - abono
-  return {
-    esParcial: remanente > 0,
-    montoCerrado: abono,
-    montoRemanente: remanente,
-    fechaRemanente: nuevaFechaProgramada || fechaOriginal
-  }
 }
 
 const cuentasPorPagarService = {
@@ -432,9 +369,7 @@ const cuentasPorPagarService = {
 
       // 3. Recalcular invariante de cabecera desde filas activas (R76)
       const todosDetalles = await repo.obtenerDetallesPorCuentaTx(tx, cuenta.id)
-      const sumaPagada = todosDetalles
-        .filter((d) => ['PAGADO', 'PARCIAL'].includes(d.estado))
-        .reduce((acc, d) => acc + Number(d.monto_pagado || 0), 0)
+      const sumaPagada = sumarMontosPagados(todosDetalles)
 
       const nuevoCalc = calcularEstadoCuenta(cuenta.monto_total, sumaPagada)
       const [cuentaActualizada] = await tx
@@ -525,7 +460,7 @@ const cuentasPorPagarService = {
 
       const existentes = await repo.obtenerDetallesPorCuentaTx(tx, cuentaId)
       const pagadas = existentes.filter((d) => ['PAGADO', 'PARCIAL'].includes(d.estado))
-      const sumaPagada = pagadas.reduce((a, d) => a + Number(d.monto_pagado || 0), 0)
+      const sumaPagada = sumarMontosPagados(existentes)
 
       const nuevasInt = cuotas.map((c, idx) => ({
         numero_cuota: Number(c.numero_cuota || pagadas.length + idx + 1),
@@ -640,9 +575,7 @@ const cuentasPorPagarService = {
 
       // 3. Recalcular cabecera
       const todos = await repo.obtenerDetallesPorCuentaTx(tx, cuenta.id)
-      const sumaPagada = todos
-        .filter((d) => ['PAGADO', 'PARCIAL'].includes(d.estado))
-        .reduce((acc, d) => acc + Number(d.monto_pagado || 0), 0)
+      const sumaPagada = sumarMontosPagados(todos)
       const nuevoCalc = calcularEstadoCuenta(cuenta.monto_total, sumaPagada)
 
       const [actualizada] = await tx

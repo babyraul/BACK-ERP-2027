@@ -27,12 +27,12 @@ async function stockRoutes(fastify) {
     stockController.getStock
   )
 
-  // 2. GET /api/stock/kardex - Consulta Kárdex histórico por producto/presentación
+  // 2. GET /api/stock/kardex - Consulta Kárdex histórico por producto/presentación (Permiso especial stock.ver_kardex)
   fastify.get(
     '/kardex',
     {
       config: {
-        permission: ['stock.ver', 'kardexprod.ver']
+        permission: ['stock.ver_kardex', 'kardexprod.ver']
       }
     },
     stockController.getKardex

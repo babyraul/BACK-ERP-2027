@@ -3,6 +3,13 @@
 const { db } = require('../../../db')
 const repo = require('../repositories/cajaChica.repository')
 const { getFactores, toPrecioInt, toPrecioVisual } = require('../../../utils/factores')
+const {
+  validarDesgloseTributario,
+  calcularSaldoSistemaCaja,
+  clasificarEstadoArqueo,
+  calcularResumenCierre,
+  normalizarArqueoDenominaciones
+} = require('../../../utils/Operaciones')
 
 const TIPOS_INGRESO_PERMITIDOS = new Set(['REEMBOLSO', 'DEVOLUCION', 'EXTORNO'])
 const METODO_EFECTIVO = '01'
@@ -36,27 +43,6 @@ function validarAutorizacionResponsable(caja, user) {
 }
 
 /**
- * R90: Valida coherencia contable de subtotal + igv = total cuando se proporciona desglose.
- */
-function validarDesgloseTributario({ subtotalInt, igvInt, totalInt }) {
-  if (totalInt <= 0) {
-    throw createError(400, 'El monto total del movimiento debe ser mayor a 0 (R90)', 'CAJA_CHICA_MONTO_INVALIDO')
-  }
-  if (subtotalInt > 0 || igvInt > 0) {
-    if (subtotalInt < 0 || igvInt < 0) {
-      throw createError(400, 'Subtotal e IGV no pueden ser negativos (R90)', 'CAJA_CHICA_DESGLOSE_INVALIDO')
-    }
-    if (subtotalInt + igvInt !== totalInt) {
-      throw createError(
-        400,
-        'El desglose tributario no cuadra: subtotal + igv debe ser exactamente igual al total (R90)',
-        'CAJA_CHICA_DESGLOSE_NO_CUADRA'
-      )
-    }
-  }
-}
-
-/**
  * R92 / R94: Valida que un movimiento pueda ser anulado lógicamente desde Caja Chica.
  */
 function validarAnulacionMovimiento(movimiento, sesion) {
@@ -82,62 +68,6 @@ function validarAnulacionMovimiento(movimiento, sesion) {
   }
 }
 
-/**
- * R93: Calcula saldo teórico del sistema y diferencia de arqueo al cierre.
- */
-function calcularResumenCierre({ montoInicial, montoReembolsado, montoGastado, montoDeclarado }) {
-  const inicial = Number(montoInicial) || 0
-  const reembolsado = Number(montoReembolsado) || 0
-  const gastado = Number(montoGastado) || 0
-  const declarado = Number(montoDeclarado) || 0
-
-  const monto_sistema = inicial + reembolsado - gastado
-  const diferencia = declarado - monto_sistema
-
-  let estado_arqueo = 'CUADRADO'
-  if (diferencia > 0) estado_arqueo = 'SOBRANTE'
-  else if (diferencia < 0) estado_arqueo = 'FALTANTE'
-
-  return {
-    monto_sistema,
-    monto_declarado: declarado,
-    diferencia,
-    estado_arqueo,
-  }
-}
-
-/**
- * R93: Normaliza y valida las filas de arqueo físico por denominación.
- */
-function normalizarArqueoDenominaciones(arqueos = [], factorPrecio = 1000) {
-  if (!Array.isArray(arqueos)) {
-    throw createError(400, 'El arqueo debe enviarse como una lista de denominaciones (R93)', 'CAJA_CHICA_ARQUEO_INVALIDO')
-  }
-
-  let totalDeclaradoInt = 0
-  const filas = []
-
-  for (const item of arqueos) {
-    const denomInt = toPrecioInt(item.denominacion, factorPrecio)
-    const cantidad = Number(item.cantidad ?? 0)
-    if (!Number.isFinite(denomInt) || denomInt <= 0) {
-      throw createError(400, 'Cada denominación del arqueo debe ser mayor a 0 (R93)', 'CAJA_CHICA_ARQUEO_DENOM_INVALIDA')
-    }
-    if (!Number.isInteger(cantidad) || cantidad < 0) {
-      throw createError(400, 'La cantidad por denominación debe ser un entero mayor o igual a 0 (R93)', 'CAJA_CHICA_ARQUEO_CANT_INVALIDA')
-    }
-    const subtotalInt = denomInt * cantidad
-    totalDeclaradoInt += subtotalInt
-    filas.push({
-      denominacion: denomInt,
-      cantidad,
-      subtotal: subtotalInt,
-    })
-  }
-
-  return { filas, totalDeclaradoInt }
-}
-
 function formatearCajaVisual(caja, factor) {
   if (!caja) return null
   return {
@@ -150,10 +80,11 @@ function formatearCajaVisual(caja, factor) {
 
 function formatearSesionVisual(sesion, factor) {
   if (!sesion) return null
-  const montoSistemaInt =
-    (Number(sesion.monto_inicial) || 0) +
-    (Number(sesion.monto_reembolsado) || 0) -
-    (Number(sesion.monto_gastado) || 0)
+  const montoSistemaInt = calcularSaldoSistemaCaja({
+    montoInicial: sesion.monto_inicial,
+    montoReembolsado: sesion.monto_reembolsado,
+    montoGastado: sesion.monto_gastado,
+  })
   return {
     ...sesion,
     monto_fondo_fijo:
@@ -188,7 +119,7 @@ function formatearAuditoriaVisual(aud, factor) {
 
 class CajaChicaService {
   async listarCajas({ branchId, soloActivas = true }) {
-    const { precio: factor } = await getFactores()
+    const { factorPrecio: factor } = await getFactores()
     const rows = await repo.listarCajas({ branchId, soloActivas })
     return rows.map((r) => formatearCajaVisual(r, factor))
   }
@@ -200,7 +131,7 @@ class CajaChicaService {
     if (!nombre || !String(nombre).trim()) {
       throw createError(400, 'El nombre de la caja chica es obligatorio', 'CAJA_CHICA_NOMBRE_REQUERIDO')
     }
-    const { precio: factor } = await getFactores()
+    const { factorPrecio: factor } = await getFactores()
     const fondoFijoInt = toPrecioInt(montoFondoFijo, factor)
     const montoActualInt = montoInicial !== undefined && montoInicial !== null
       ? toPrecioInt(montoInicial, factor)
@@ -260,7 +191,7 @@ class CajaChicaService {
     if (!puedeAdministrarCaja(user)) {
       throw createError(403, 'Se requiere permiso caja_chica.administrar para modificar el fondo fijo (R89)', 'FORBIDDEN')
     }
-    const { precio: factor } = await getFactores()
+    const { factorPrecio: factor } = await getFactores()
 
     const updated = await db.transaction(async (tx) => {
       const caja = await repo.obtenerCajaForUpdate(tx, cajaChicaId, branchId)
@@ -328,7 +259,7 @@ class CajaChicaService {
    * R89 / R96: Apertura de sesión heredando monto_inicial = caja_chica.monto_actual.
    */
   async aperturarSesion({ branchId, cajaChicaId, observacion }, user, ipOrigen) {
-    const { precio: factor } = await getFactores()
+    const { factorPrecio: factor } = await getFactores()
 
     const sesion = await db.transaction(async (tx) => {
       const caja = await repo.obtenerCajaForUpdate(tx, cajaChicaId, branchId)
@@ -408,7 +339,7 @@ class CajaChicaService {
       throw createError(400, 'El concepto del egreso es obligatorio (R90)', 'CAJA_CHICA_CONCEPTO_REQUERIDO')
     }
 
-    const { precio: factor } = await getFactores()
+    const { factorPrecio: factor } = await getFactores()
     const totalInt = toPrecioInt(total, factor)
     const subtotalInt = subtotal ? toPrecioInt(subtotal, factor) : 0
     const igvInt = igv ? toPrecioInt(igv, factor) : 0
@@ -546,7 +477,7 @@ class CajaChicaService {
       )
     }
 
-    const { precio: factor } = await getFactores()
+    const { factorPrecio: factor } = await getFactores()
     const totalInt = toPrecioInt(total, factor)
     if (totalInt <= 0) {
       throw createError(400, 'El monto del ingreso debe ser mayor a 0 (R91)', 'CAJA_CHICA_MONTO_INVALIDO')
@@ -634,7 +565,7 @@ class CajaChicaService {
     if (!motivo || !String(motivo).trim()) {
       throw createError(400, 'Debe especificar un motivo para anular el movimiento (R94)', 'CAJA_CHICA_MOTIVO_REQUERIDO')
     }
-    const { precio: factor } = await getFactores()
+    const { factorPrecio: factor } = await getFactores()
 
     const resultado = await db.transaction(async (tx) => {
       const movimiento = await repo.obtenerMovimientoForUpdate(tx, movimientoId, branchId)
@@ -711,7 +642,7 @@ class CajaChicaService {
    * R93 / R96: Arqueo, rendición y cierre atómico de sesión de caja chica.
    */
   async cerrarSesion({ branchId, sesionId, arqueos = [], montoDeclarado, metodoPagoId = METODO_EFECTIVO, observacion }, user, ipOrigen) {
-    const { precio: factor } = await getFactores()
+    const { factorPrecio: factor } = await getFactores()
 
     let filasArqueo = []
     let declaradoInt = 0
@@ -820,13 +751,13 @@ class CajaChicaService {
   }
 
   async listarSesiones(filtros) {
-    const { precio: factor } = await getFactores()
+    const { factorPrecio: factor } = await getFactores()
     const rows = await repo.listarSesiones(filtros)
     return rows.map((r) => formatearSesionVisual(r, factor))
   }
 
   async obtenerDetalleSesion({ branchId, sesionId }) {
-    const { precio: factor } = await getFactores()
+    const { factorPrecio: factor } = await getFactores()
     const sesion = await repo.obtenerSesionPorId(db, sesionId, branchId)
     if (!sesion) throw createError(404, 'Sesión de caja chica no encontrada', 'CAJA_CHICA_SESION_NOT_FOUND')
 
@@ -854,7 +785,7 @@ class CajaChicaService {
   }
 
   async listarMovimientos(filtros) {
-    const { precio: factor } = await getFactores()
+    const { factorPrecio: factor } = await getFactores()
     const rows = await repo.listarMovimientos(filtros)
     return rows.map((r) => formatearMovimientoVisual(r, factor))
   }
@@ -863,7 +794,7 @@ class CajaChicaService {
    * R95: Reporte Genérico (Resumen de Sesión / Rendición).
    */
   async obtenerReporteResumen(filtros) {
-    const { precio: factor } = await getFactores()
+    const { factorPrecio: factor } = await getFactores()
     const sesiones = await repo.listarSesiones({ ...filtros, page: 1, limit: 100 })
     const sesionIds = sesiones.map((s) => s.id)
     const totalesList = await repo.obtenerTotalesPorSesiones(sesionIds)
@@ -877,8 +808,11 @@ class CajaChicaService {
     }
 
     return sesiones.map((s) => {
-      const montoSistemaInt =
-        (Number(s.monto_inicial) || 0) + (Number(s.monto_reembolsado) || 0) - (Number(s.monto_gastado) || 0)
+      const montoSistemaInt = calcularSaldoSistemaCaja({
+        montoInicial: s.monto_inicial,
+        montoReembolsado: s.monto_reembolsado,
+        montoGastado: s.monto_gastado,
+      })
       const cierre = totalesPorSesion.get(s.id) || null
       return {
         sesion_id: s.id,
@@ -896,13 +830,7 @@ class CajaChicaService {
         saldo_teorico: toPrecioVisual(montoSistemaInt, factor),
         arqueo_declarado: cierre ? toPrecioVisual(cierre.monto_declarado, factor) : null,
         diferencia: cierre ? toPrecioVisual(cierre.diferencia, factor) : null,
-        estado_arqueo: cierre
-          ? cierre.diferencia === 0
-            ? 'CUADRADO'
-            : cierre.diferencia > 0
-              ? 'SOBRANTE'
-              : 'FALTANTE'
-          : 'PENDIENTE_CIERRE',
+        estado_arqueo: cierre ? clasificarEstadoArqueo(cierre.diferencia) : 'PENDIENTE_CIERRE',
       }
     })
   }
@@ -911,7 +839,7 @@ class CajaChicaService {
    * R95: Reporte Detallado (Contable / Libro de Gastos).
    */
   async obtenerReporteDetallado(filtros) {
-    const { precio: factor } = await getFactores()
+    const { factorPrecio: factor } = await getFactores()
     const rows = await repo.listarMovimientos({ ...filtros, page: 1, limit: 200 })
 
     let totalEgresosVigentes = 0
@@ -948,7 +876,7 @@ class CajaChicaService {
   }
 
   async listarAuditoria(filtros) {
-    const { precio: factor } = await getFactores()
+    const { factorPrecio: factor } = await getFactores()
     const rows = await repo.listarAuditoria(filtros)
     return rows.map((r) => formatearAuditoriaVisual(r, factor))
   }
