@@ -6,6 +6,7 @@ const kardexTributarioService = require('../../stock/services/kardexTributario.s
 const cuentasPorCobrarService = require('../../cuentasPorCobrar/services/cuentasPorCobrar.service')
 const { eq, and, sql, inArray, desc } = require('drizzle-orm')
 const ventasRepository = require('../repositories/ventas.repository')
+const stockRepository = require('../../stock/repositories/stock.repository')
 const {
   calcularTotalesVenta,
   construirCronogramaCreditoVenta,
@@ -187,6 +188,7 @@ const registrarVentaService = {
         const prodsDb = await tx
           .select({
             id: schema.productos.id,
+            nombre: schema.productos.nombre,
             tipo_tributo: schema.productos.tipo_tributo,
             es_combo: schema.productos.es_combo
           })
@@ -194,6 +196,7 @@ const registrarVentaService = {
           .where(inArray(schema.productos.id, prodIds))
         prodsDb.forEach((p) => {
           prodsMap[p.id] = {
+            nombre: p.nombre,
             tipo_tributo: p.tipo_tributo,
             es_combo: p.es_combo
           }
@@ -510,6 +513,10 @@ const registrarVentaService = {
 
             let nuevoSaldoBaseCompInt = 0
             if (almacen && comp.comp_producto_uuid && comp.presentacion_componente_id) {
+              if (typeof tx.execute === 'function') {
+                await stockRepository.acquireProductStockLock(tx, almacen.id, comp.comp_producto_uuid)
+              }
+
               const stockCompRows = await tx
                 .select()
                 .from(schema.stock_actual)
@@ -522,37 +529,14 @@ const registrarVentaService = {
                 )
                 .for('update')
 
-              const saldoCompAnteriorInt = stockCompRows.reduce(
-                (acc, r) => acc + normalizeVolumenInt(r.saldo_actual, factorVolumen),
-                0
-              )
-              const stockCompExistente = stockCompRows.find(
-                (r) => r.presentacion_id === comp.presentacion_componente_id
-              )
-
-              nuevoSaldoBaseCompInt = saldoCompAnteriorInt - cantCompBaseInt
-
-              if (stockCompExistente) {
-                const saldoFilaCompInt = normalizeVolumenInt(stockCompExistente.saldo_actual, factorVolumen)
-                const nuevoSaldoFilaCompInt = saldoFilaCompInt - cantCompBaseInt
-                await tx
-                  .update(schema.stock_actual)
-                  .set({
-                    saldo_actual: nuevoSaldoFilaCompInt,
-                    updated_at: sql`NOW()`
-                  })
-                  .where(eq(schema.stock_actual.id, stockCompExistente.id))
-              } else {
-                await tx.insert(schema.stock_actual).values({
-                  branch_id: branchId,
-                  almacen_id: almacen.id,
-                  producto_id: comp.comp_producto_uuid,
-                  presentacion_id: comp.presentacion_componente_id,
-                  lotes_id: null,
-                  saldo_actual: 0 - cantCompBaseInt,
-                  updated_at: sql`NOW()`
-                })
-              }
+              const resComp = await stockRepository.descontarStockActualTx(tx, {
+                stockRows: stockCompRows,
+                cantidadBaseInt: cantCompBaseInt,
+                presentacionId: comp.presentacion_componente_id,
+                factorVolumen,
+                nombreProducto: comp.prod_nombre || 'componente de combo'
+              })
+              nuevoSaldoBaseCompInt = resComp.nuevoSaldoTotalInt
 
               // Registrar movimiento en Kárdex
               const [movStock] = await tx
@@ -599,6 +583,10 @@ const registrarVentaService = {
 
           // Registrar movimiento en Kárdex y saldo para el propio combo
           if (almacen && item.producto_id && presId) {
+            if (typeof tx.execute === 'function') {
+              await stockRepository.acquireProductStockLock(tx, almacen.id, item.producto_id)
+            }
+
             const stockComboRows = await tx
               .select()
               .from(schema.stock_actual)
@@ -615,32 +603,17 @@ const registrarVentaService = {
               (acc, r) => acc + normalizeVolumenInt(r.saldo_actual, factorVolumen),
               0
             )
-            const stockComboExistente = stockComboRows.find(
-              (r) => r.presentacion_id === presId
-            )
 
-            const nuevoSaldoComboTotalInt = saldoComboAnteriorInt - cantidadBaseInt
-
-            if (stockComboExistente) {
-              const saldoFilaComboInt = normalizeVolumenInt(stockComboExistente.saldo_actual, factorVolumen)
-              const nuevoSaldoFilaComboInt = saldoFilaComboInt - cantidadBaseInt
-              await tx
-                .update(schema.stock_actual)
-                .set({
-                  saldo_actual: nuevoSaldoFilaComboInt,
-                  updated_at: sql`NOW()`
-                })
-                .where(eq(schema.stock_actual.id, stockComboExistente.id))
-            } else {
-              await tx.insert(schema.stock_actual).values({
-                branch_id: branchId,
-                almacen_id: almacen.id,
-                producto_id: item.producto_id,
-                presentacion_id: presId,
-                lotes_id: null,
-                saldo_actual: 0 - cantidadBaseInt,
-                updated_at: sql`NOW()`
+            let nuevoSaldoComboTotalInt = Math.max(0, saldoComboAnteriorInt - cantidadBaseInt)
+            if (saldoComboAnteriorInt >= cantidadBaseInt) {
+              const resCombo = await stockRepository.descontarStockActualTx(tx, {
+                stockRows: stockComboRows,
+                cantidadBaseInt,
+                presentacionId: presId,
+                factorVolumen,
+                nombreProducto: prodsMap[item.producto_id]?.nombre || item.nombre || item.nombre_completo || 'combo'
               })
+              nuevoSaldoComboTotalInt = resCombo.nuevoSaldoTotalInt
             }
 
             await tx.insert(schema.stock).values({
@@ -663,6 +636,10 @@ const registrarVentaService = {
         } else {
           // PRODUCTO INDIVIDUAL: Actualizar stock_actual de este producto e insertar Kárdex
           if (almacen && item.producto_id && presId) {
+            if (typeof tx.execute === 'function') {
+              await stockRepository.acquireProductStockLock(tx, almacen.id, item.producto_id)
+            }
+
             const stockProductoRows = await tx
               .select()
               .from(schema.stock_actual)
@@ -675,37 +652,13 @@ const registrarVentaService = {
               )
               .for('update')
 
-            const saldoBaseAnteriorInt = stockProductoRows.reduce(
-              (acc, r) => acc + normalizeVolumenInt(r.saldo_actual, factorVolumen),
-              0
-            )
-            const stockExistente = stockProductoRows.find(
-              (r) => r.presentacion_id === presId
-            )
-
-            const nuevoSaldoBaseTotalInt = saldoBaseAnteriorInt - cantidadBaseInt
-
-            if (stockExistente) {
-              const saldoFilaActualInt = normalizeVolumenInt(stockExistente.saldo_actual, factorVolumen)
-              const nuevoSaldoFilaInt = saldoFilaActualInt - cantidadBaseInt
-              await tx
-                .update(schema.stock_actual)
-                .set({
-                  saldo_actual: nuevoSaldoFilaInt,
-                  updated_at: sql`NOW()`
-                })
-                .where(eq(schema.stock_actual.id, stockExistente.id))
-            } else {
-              await tx.insert(schema.stock_actual).values({
-                branch_id: branchId,
-                almacen_id: almacen.id,
-                producto_id: item.producto_id,
-                presentacion_id: presId,
-                lotes_id: null,
-                saldo_actual: 0 - cantidadBaseInt,
-                updated_at: sql`NOW()`
-              })
-            }
+            const { nuevoSaldoTotalInt: nuevoSaldoBaseTotalInt } = await stockRepository.descontarStockActualTx(tx, {
+              stockRows: stockProductoRows,
+              cantidadBaseInt,
+              presentacionId: presId,
+              factorVolumen,
+              nombreProducto: prodsMap[item.producto_id]?.nombre || item.nombre || item.nombre_completo || 'producto'
+            })
 
             const [stockVentaOp] = await tx
               .insert(schema.stock)

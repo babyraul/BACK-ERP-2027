@@ -103,8 +103,8 @@ const stockService = {
             codigo: prod.codigo || '-',
             codigo_barra: pres.cod_barra || prod.codigo_barra || '',
             producto_nombre: prod.nombre,
-            presentacion_nombre: pres.nombre || 'UNIDAD',
-            nombre_completo: `${prod.nombre} - ${pres.nombre || 'UNIDAD'}`,
+            presentacion_nombre: pres.nombre || 'PRINCIPAL',
+            nombre_completo: `${prod.nombre} - ${pres.nombre || 'PRINCIPAL'}`,
             categoria_id: prod.categoria_id,
             categoria_nombre: prod.categoria_nombre || 'General',
             sub_categoria_nombre: prod.sub_categoria_nombre || '',
@@ -135,8 +135,8 @@ const stockService = {
           codigo: prod.codigo || '-',
           codigo_barra: prod.codigo_barra || '',
           producto_nombre: prod.nombre,
-          presentacion_nombre: 'UNIDAD',
-          nombre_completo: `${prod.nombre} - UNIDAD`,
+          presentacion_nombre: 'PRINCIPAL',
+          nombre_completo: `${prod.nombre} - PRINCIPAL`,
           categoria_id: prod.categoria_id,
           categoria_nombre: prod.categoria_nombre || 'General',
           sub_categoria_nombre: prod.sub_categoria_nombre || '',
@@ -356,7 +356,16 @@ const stockService = {
         throw error
       }
 
-      if (stockExistente) {
+      if (tipoMovNum === 2) {
+        await stockRepository.descontarStockActualTx(tx, {
+          stockRows: stockProductoRows,
+          cantidadBaseInt,
+          presentacionId,
+          loteId,
+          factorVolumen,
+          mensajeInsuficiente: `Stock insuficiente para realizar la salida. Disponible: ${toVolumenVisual(saldoBaseAnteriorInt, factorVolumen)} unidades base (R120).`
+        })
+      } else if (stockExistente) {
         const saldoFilaActualInt = normalizeVolumenInt(stockExistente.saldo_actual, factorVolumen)
         const nuevoSaldoFilaInt = saldoFilaActualInt + deltaInt
         await stockRepository.updateStockActualTx(tx, {

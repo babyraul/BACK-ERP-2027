@@ -132,7 +132,7 @@ const reinicioStockService = {
       const filasConStock = filasElegibles.map((f) => ({
         ...f,
         producto_nombre: prodNombresMap[f.producto_id] || 'Sin nombre',
-        presentacion_nombre: presNombresMap[f.presentacion_id] || 'UNIDAD'
+        presentacion_nombre: presNombresMap[f.presentacion_id] || 'PRINCIPAL'
       }))
 
       const docRef = 'REINICIO-MASIVO'
@@ -164,7 +164,7 @@ const reinicioStockService = {
           producto_id: fila.producto_id,
           producto_nombre: fila.producto_nombre || 'Sin nombre',
           presentacion_id: fila.presentacion_id,
-          presentacion_nombre: fila.presentacion_nombre || 'UNIDAD',
+          presentacion_nombre: fila.presentacion_nombre || 'PRINCIPAL',
           saldo_anterior: saldoVisual,
           saldo_nuevo: 0,
           ajuste_aplicado: tipoMov === 1 ? `+${toVolumenVisual(cantBaseAbsInt, factorVolumen)}` : `-${toVolumenVisual(cantBaseAbsInt, factorVolumen)}`

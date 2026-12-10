@@ -84,7 +84,7 @@ const cargaMasivaService = {
               .insert(schema.presentaciones)
               .values({
                 producto_uuid: prodId,
-                nombre: 'UNIDAD',
+                nombre: 'PRINCIPAL',
                 multiplica_por: 1
               })
               .returning()

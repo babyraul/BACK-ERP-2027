@@ -18,9 +18,54 @@ function createHttpError(message, statusCode = 400) {
   return err
 }
 
+const UUID_REGEX = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+
+function sanitizeNullableUuid(value, fieldName) {
+  if (value === null || value === undefined) return null
+  const trimmed = String(value).trim()
+  if (trimmed === '') return null
+  if (!UUID_REGEX.test(trimmed)) {
+    throw createHttpError(`El campo ${fieldName} no tiene un formato UUID válido.`, 400)
+  }
+  return trimmed
+}
+
+function sanitizeCommaSeparatedList(value, { stripInnerSpaces = false, maxLength = null, fieldName = 'campo' } = {}) {
+  if (value === null || value === undefined) return null
+  const seen = new Set()
+  const tokens = []
+  for (const rawPart of String(value).split(',')) {
+    const normalized = stripInnerSpaces
+      ? rawPart.replace(/\s+/g, '')
+      : rawPart.trim().replace(/\s+/g, ' ')
+    if (!normalized) continue
+    const key = normalized.toLowerCase()
+    if (seen.has(key)) continue
+    seen.add(key)
+    tokens.push(normalized)
+  }
+  if (tokens.length === 0) return null
+  const joined = tokens.join(',')
+  if (maxLength && joined.length > maxLength) {
+    throw createHttpError(
+      `El campo ${fieldName} excede la longitud máxima permitida de ${maxLength} caracteres (R174).`,
+      400
+    )
+  }
+  return joined
+}
+
+function sanitizeCodigosBarra(value, maxLength = 100, fieldName = 'codigo_barra') {
+  return sanitizeCommaSeparatedList(value, { stripInnerSpaces: true, maxLength, fieldName })
+}
+
+function sanitizePalabrasClave(value, maxLength = 255, fieldName = 'palabra_clave') {
+  return sanitizeCommaSeparatedList(value, { stripInnerSpaces: false, maxLength, fieldName })
+}
+
 /**
  * Normaliza y valida presentaciones según R115, R116, R117, R122, R127 y R135.
- * - Elimina dualidad 'PRINCIPAL' vs 'UNIDAD' (R127).
+ * - Conserva 'PRINCIPAL' como nombre canónico de la presentación base (R127).
  * - Exige nombres y (unidad_medida_id, multiplica_por) únicos por producto.
  * - Valida precios no negativos y vigencia de descuentos.
  */
@@ -38,13 +83,8 @@ function normalizarYValidarPresentaciones(presentacionesInput, unidadBaseId = 'N
       throw createHttpError('multiplica_por debe ser un entero mayor o igual a 1 (R122).', 400)
     }
 
-    let nombreNorm = String(pres.nombre || 'UNIDAD').trim().toUpperCase()
-    if (!nombreNorm) nombreNorm = 'UNIDAD'
-
-    // R127: Deprecar 'PRINCIPAL' como nombre literal en presentación base
-    if (nombreNorm === 'PRINCIPAL' && multiplicaPor === 1) {
-      nombreNorm = 'UNIDAD'
-    }
+    let nombreNorm = String(pres.nombre || 'PRINCIPAL').trim().toUpperCase()
+    if (!nombreNorm) nombreNorm = 'PRINCIPAL'
 
     // R127: Prohibido nombrar 'UNIDAD' o 'PRINCIPAL' a presentaciones derivadas (multiplica_por > 1)
     if (multiplicaPor > 1 && (nombreNorm === 'UNIDAD' || nombreNorm === 'PRINCIPAL')) {
@@ -97,6 +137,7 @@ function normalizarYValidarPresentaciones(presentacionesInput, unidadBaseId = 'N
     return {
       ...pres,
       nombre: nombreNorm,
+      cod_barra: sanitizeCodigosBarra(pres.cod_barra, 200, 'presentaciones.cod_barra'),
       unidad_medida_id: umId,
       multiplica_por: multiplicaPor,
       activo,
@@ -264,8 +305,14 @@ const productosService = {
 
     // Formatear productos con su presentación principal y stock total
     return productosRows.map((prod) => {
-      const presentaciones = presMap[prod.id] || []
-      const presPrincipal = presentaciones[0] || null
+      const presentaciones = (presMap[prod.id] || []).sort((a, b) => {
+        const multDiff = Number(a.multiplica_por || 1) - Number(b.multiplica_por || 1)
+        if (multDiff !== 0) return multDiff
+        const aPrinc = String(a.nombre || '').trim().toUpperCase() === 'PRINCIPAL' ? 0 : 1
+        const bPrinc = String(b.nombre || '').trim().toUpperCase() === 'PRINCIPAL' ? 0 : 1
+        return aPrinc - bPrinc
+      })
+      const presPrincipal = presentaciones.find((p) => Number(p.multiplica_por || 1) === 1) || presentaciones[0] || null
       const stockTotalProducto = Number(stockPorProd[prod.id] || 0)
 
       return {
@@ -276,7 +323,7 @@ const productosService = {
         precio_especial: presPrincipal ? presPrincipal.precio_especial : 0,
         precio_otros: presPrincipal ? presPrincipal.precio_otros : 0,
         presentacion_id: presPrincipal ? presPrincipal.id : null,
-        presentacion_nombre: presPrincipal ? presPrincipal.nombre : 'UNIDAD',
+        presentacion_nombre: presPrincipal ? presPrincipal.nombre : 'PRINCIPAL',
         multiplica_por: presPrincipal ? presPrincipal.multiplica_por : 1,
         stock_actual: prod.es_combo && presPrincipal ? presPrincipal.stock_actual : stockTotalProducto,
         stock: prod.es_combo && presPrincipal ? presPrincipal.stock_actual : stockTotalProducto,
@@ -401,7 +448,14 @@ const productosService = {
       }
     })
 
-    const presPrincipal = presentaciones[0] || null
+    const presentacionesOrdenadas = [...presentaciones].sort((a, b) => {
+      const multDiff = Number(a.multiplica_por || 1) - Number(b.multiplica_por || 1)
+      if (multDiff !== 0) return multDiff
+      const aPrinc = String(a.nombre || '').trim().toUpperCase() === 'PRINCIPAL' ? 0 : 1
+      const bPrinc = String(b.nombre || '').trim().toUpperCase() === 'PRINCIPAL' ? 0 : 1
+      return aPrinc - bPrinc
+    })
+    const presPrincipal = presentacionesOrdenadas.find((p) => Number(p.multiplica_por || 1) === 1) || presentacionesOrdenadas[0] || null
     return {
       ...producto,
       precio_costo: presPrincipal ? presPrincipal.precio_costo : 0,
@@ -410,11 +464,11 @@ const productosService = {
       precio_especial: presPrincipal ? presPrincipal.precio_especial : 0,
       precio_otros: presPrincipal ? presPrincipal.precio_otros : 0,
       presentacion_id: presPrincipal ? presPrincipal.id : null,
-      presentacion_nombre: presPrincipal ? presPrincipal.nombre : 'UNIDAD',
+      presentacion_nombre: presPrincipal ? presPrincipal.nombre : 'PRINCIPAL',
       multiplica_por: presPrincipal ? presPrincipal.multiplica_por : 1,
       stock_actual: producto.es_combo && presPrincipal ? presPrincipal.stock_actual : stockTotalProducto,
       stock: producto.es_combo && presPrincipal ? presPrincipal.stock_actual : stockTotalProducto,
-      presentaciones
+      presentaciones: presentacionesOrdenadas
     }
   },
 
@@ -459,8 +513,8 @@ const productosService = {
         codigo: codigoFinal,
         nombre: payload.nombre.trim(),
         descripcion: payload.descripcion || null,
-        codigo_barra: payload.codigo_barra || null,
-        palabra_clave: payload.palabra_clave || null,
+        codigo_barra: sanitizeCodigosBarra(payload.codigo_barra, 100, 'codigo_barra'),
+        palabra_clave: sanitizePalabrasClave(payload.palabra_clave, 255, 'palabra_clave'),
         codigo_sunat: payload.codigo_sunat || null,
         unidad_medida_id: payload.unidad_medida_id || 'NIU',
         es_facturable: payload.es_facturable !== undefined ? payload.es_facturable : true,
@@ -473,8 +527,14 @@ const productosService = {
         dias_alerta_vencimiento: Math.max(1, Number(payload.dias_alerta_vencimiento || 30)),
         activo: payload.activo !== undefined ? payload.activo : true,
         stock_minimo: Math.max(0, Number(payload.stock_minimo || 0)),
-        categoria: payload.categoria_id || payload.categoria || null,
-        sub_categoria: payload.sub_categoria_id || payload.sub_categoria || null,
+        categoria: sanitizeNullableUuid(
+          payload.categoria_id !== undefined ? payload.categoria_id : payload.categoria,
+          'categoria_id'
+        ),
+        sub_categoria: sanitizeNullableUuid(
+          payload.sub_categoria_id !== undefined ? payload.sub_categoria_id : payload.sub_categoria,
+          'sub_categoria_id'
+        ),
         tipo_existencia: payload.tipo_existencia_id || payload.tipo_existencia || '01',
         tipo_tributo: payload.tipo_tributo_id || payload.tipo_tributo || '10',
         empresa_id: empresaId
@@ -486,8 +546,8 @@ const productosService = {
       if (!presentacionesInput || !Array.isArray(presentacionesInput) || presentacionesInput.length === 0) {
         presentacionesInput = [
           {
-            nombre: 'UNIDAD',
-            cod_barra: payload.codigo_barra || null,
+            nombre: 'PRINCIPAL',
+            cod_barra: datosProducto.codigo_barra,
             unidad_medida_id: payload.unidad_medida_id || 'NIU',
             multiplica_por: 1,
             precio_costo: payload.precio_costo || 0,
@@ -593,8 +653,14 @@ const productosService = {
       const datosProducto = {
         nombre: payload.nombre !== undefined ? payload.nombre.trim() : existing.nombre,
         descripcion: payload.descripcion !== undefined ? payload.descripcion : existing.descripcion,
-        codigo_barra: payload.codigo_barra !== undefined ? payload.codigo_barra : existing.codigo_barra,
-        palabra_clave: payload.palabra_clave !== undefined ? payload.palabra_clave : existing.palabra_clave,
+        codigo_barra:
+          payload.codigo_barra !== undefined
+            ? sanitizeCodigosBarra(payload.codigo_barra, 100, 'codigo_barra')
+            : existing.codigo_barra,
+        palabra_clave:
+          payload.palabra_clave !== undefined
+            ? sanitizePalabrasClave(payload.palabra_clave, 255, 'palabra_clave')
+            : existing.palabra_clave,
         codigo_sunat: payload.codigo_sunat !== undefined ? payload.codigo_sunat : existing.codigo_sunat,
         unidad_medida_id: nextUnidad,
         es_facturable: payload.es_facturable !== undefined ? payload.es_facturable : existing.es_facturable,
@@ -612,16 +678,16 @@ const productosService = {
         stock_minimo: payload.stock_minimo !== undefined ? Math.max(0, Number(payload.stock_minimo)) : existing.stock_minimo,
         categoria:
           payload.categoria_id !== undefined
-            ? payload.categoria_id
+            ? sanitizeNullableUuid(payload.categoria_id, 'categoria_id')
             : payload.categoria !== undefined
-              ? payload.categoria
-              : existing.categoria_id,
+              ? sanitizeNullableUuid(payload.categoria, 'categoria')
+              : existing.categoria_id ?? null,
         sub_categoria:
           payload.sub_categoria_id !== undefined
-            ? payload.sub_categoria_id
+            ? sanitizeNullableUuid(payload.sub_categoria_id, 'sub_categoria_id')
             : payload.sub_categoria !== undefined
-              ? payload.sub_categoria
-              : existing.sub_categoria_id,
+              ? sanitizeNullableUuid(payload.sub_categoria, 'sub_categoria')
+              : existing.sub_categoria_id ?? null,
         tipo_existencia: payload.tipo_existencia_id || payload.tipo_existencia || existing.tipo_existencia_id,
         tipo_tributo: payload.tipo_tributo_id || payload.tipo_tributo || existing.tipo_tributo_id
       }

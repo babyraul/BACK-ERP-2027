@@ -11,7 +11,8 @@ async function corsPlugin(fastify) {
   await fastify.register(cors, {
     origin: origins,
     methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'x-api-key'],
+    allowedHeaders: ['Content-Type', 'Authorization', 'x-api-key', 'Idempotency-Key'],
+    exposedHeaders: ['X-Idempotent-Replayed'],
     credentials: true,
   })
 }

@@ -2,7 +2,7 @@
 
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
-const { eq, and, or, ilike, desc, sql, inArray } = require('drizzle-orm')
+const { eq, and, or, ilike, asc, desc, sql, inArray } = require('drizzle-orm')
 
 /**
  * Repositorio de Productos, Presentaciones y Kárdex (Persistencia Drizzle ORM)
@@ -25,15 +25,24 @@ const productosRepository = {
     }
 
     if (q && q.trim() !== '') {
-      const search = `%${q.trim()}%`
-      conditions.push(
-        or(
-          ilike(schema.productos.nombre, search),
-          ilike(schema.productos.codigo, search),
-          ilike(schema.productos.codigo_barra, search),
-          ilike(schema.productos.palabra_clave, search)
+      const terms = q.trim().split(/\s+/).filter(Boolean).slice(0, 5)
+      for (const term of terms) {
+        const search = `%${term}%`
+        conditions.push(
+          or(
+            ilike(schema.productos.nombre, search),
+            ilike(schema.productos.codigo, search),
+            ilike(schema.productos.codigo_barra, search),
+            ilike(schema.productos.palabra_clave, search),
+            sql`EXISTS (
+              SELECT 1 FROM presentaciones p
+              WHERE p.producto_uuid = ${schema.productos.id}
+                AND p.activo = true
+                AND p.cod_barra ILIKE ${search}
+            )`
+          )
         )
-      )
+      }
     }
 
     let query = db
@@ -141,13 +150,14 @@ const productosRepository = {
     return map
   },
 
-  // Obtener presentaciones por lista de IDs de producto
+  // Obtener presentaciones por lista de IDs de producto (ordenando PRINCIPAL / x1 primero)
   async getPresentacionesByProdIds(prodIds = []) {
     if (!prodIds.length) return []
     return db
       .select()
       .from(schema.presentaciones)
       .where(inArray(schema.presentaciones.producto_uuid, prodIds))
+      .orderBy(asc(schema.presentaciones.multiplica_por), asc(schema.presentaciones.created_at))
   },
 
   // Obtener stock_actual por lista de IDs de producto y sucursal
@@ -309,6 +319,7 @@ const productosRepository = {
           ilike(schema.productos.nombre, search),
           ilike(schema.productos.codigo, search),
           ilike(schema.productos.codigo_barra, search),
+          ilike(schema.productos.palabra_clave, search),
           ilike(schema.presentaciones.nombre, search),
           ilike(schema.presentaciones.cod_barra, search)
         )

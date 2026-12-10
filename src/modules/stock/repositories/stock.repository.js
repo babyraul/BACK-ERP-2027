@@ -4,6 +4,7 @@ const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const { eq, and, or, ilike, desc, inArray, sql } = require('drizzle-orm')
 const crypto = require('crypto')
+const { normalizeVolumenInt, toVolumenVisual } = require('../../../utils/factores')
 
 /**
  * Adquiere un bloqueo consultivo a nivel de transacción (pg_advisory_xact_lock)
@@ -267,6 +268,85 @@ const stockRepository = {
       saldo_actual: saldoActual,
       updated_at: sql`NOW()`
     })
+  },
+
+  /**
+   * Descuenta stock unificado en unidad base entre las filas bloqueadas de stock_actual
+   * del producto en (branch_id, almacen_id), garantizando que ninguna fila quede con saldo < 0.
+   */
+  async descontarStockActualTx(tx, {
+    stockRows = [],
+    cantidadBaseInt,
+    presentacionId = null,
+    loteId = null,
+    factorVolumen = 1000000,
+    nombreProducto = 'producto',
+    mensajeInsuficiente = null
+  }) {
+    const tieneLoteExplicito = loteId !== null && loteId !== undefined
+    const filasCandidatas = tieneLoteExplicito
+      ? stockRows.filter((r) => (r.lotes_id || null) === loteId)
+      : stockRows
+
+    const saldoTotalProductoAnteriorInt = stockRows.reduce(
+      (acc, r) => acc + normalizeVolumenInt(r.saldo_actual, factorVolumen),
+      0
+    )
+    const saldoCandidatoInt = filasCandidatas.reduce(
+      (acc, r) => acc + normalizeVolumenInt(r.saldo_actual, factorVolumen),
+      0
+    )
+
+    if (cantidadBaseInt > saldoCandidatoInt) {
+      const error = new Error(
+        mensajeInsuficiente ||
+          `Stock insuficiente para "${nombreProducto}". Requerido: ${toVolumenVisual(cantidadBaseInt, factorVolumen)} un. base, Disponible: ${toVolumenVisual(saldoCandidatoInt, factorVolumen)} un. base.`
+      )
+      error.statusCode = 409
+      throw error
+    }
+
+    if (cantidadBaseInt <= 0) {
+      return {
+        saldoAnteriorInt: saldoTotalProductoAnteriorInt,
+        nuevoSaldoTotalInt: saldoTotalProductoAnteriorInt
+      }
+    }
+
+    const filasOrdenadas = filasCandidatas
+      .map((r) => ({ row: r, saldoInt: normalizeVolumenInt(r.saldo_actual, factorVolumen) }))
+      .filter((entry) => entry.saldoInt > 0)
+      .sort((a, b) => {
+        const aMismaPres = a.row.presentacion_id === presentacionId ? 0 : 1
+        const bMismaPres = b.row.presentacion_id === presentacionId ? 0 : 1
+        if (aMismaPres !== bMismaPres) return aMismaPres - bMismaPres
+
+        if (!tieneLoteExplicito) {
+          const aSinLote = a.row.lotes_id == null ? 0 : 1
+          const bSinLote = b.row.lotes_id == null ? 0 : 1
+          if (aSinLote !== bSinLote) return aSinLote - bSinLote
+        }
+
+        if (b.saldoInt !== a.saldoInt) return b.saldoInt - a.saldoInt
+        return String(a.row.id || '').localeCompare(String(b.row.id || ''))
+      })
+
+    let restanteInt = cantidadBaseInt
+    for (const entry of filasOrdenadas) {
+      if (restanteInt <= 0) break
+      const aDescontar = Math.min(entry.saldoInt, restanteInt)
+      const nuevoSaldoFilaInt = entry.saldoInt - aDescontar
+      await stockRepository.updateStockActualTx(tx, {
+        id: entry.row.id,
+        saldoActual: nuevoSaldoFilaInt
+      })
+      restanteInt -= aDescontar
+    }
+
+    return {
+      saldoAnteriorInt: saldoTotalProductoAnteriorInt,
+      nuevoSaldoTotalInt: saldoTotalProductoAnteriorInt - cantidadBaseInt
+    }
   }
 }
 
