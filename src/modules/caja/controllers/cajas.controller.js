@@ -37,13 +37,40 @@ const cajasController = {
     }
   },
 
+  // GET /api/cajas/validar-serie
+  async validarSerie(request, reply) {
+    try {
+      const { serie, tipo_comprobante_id, branch_id, exclude_id } = request.query || {}
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
+      const targetBranchId = !esSuperAdmin && request.user?.branch_id
+        ? request.user.branch_id
+        : (branch_id || request.user?.branch_id || null)
+      const empresaId = request.user?.empresa_id || null
+
+      const data = await cajasService.validarSerieCaja({
+        serie,
+        tipoComprobanteId: tipo_comprobante_id,
+        branchId: targetBranchId,
+        empresaId,
+        excludeId: exclude_id || null
+      })
+
+      return reply.code(200).send({ success: true, data })
+    } catch (error) {
+      request.log.error(error)
+      const statusCode = error.statusCode || 500
+      return reply.code(statusCode).send({ success: false, message: error.message })
+    }
+  },
+
   // POST /api/cajas
   async crear(request, reply) {
     try {
       const branchId = request.user?.branch_id
+      const empresaId = request.user?.empresa_id
       const esSuperAdmin = Boolean(request.user?.es_super_admin)
 
-      const data = await cajasService.crearSerieCaja(request.body, { branchId, esSuperAdmin })
+      const data = await cajasService.crearSerieCaja(request.body, { branchId, empresaId, esSuperAdmin })
       return reply.code(201).send({ success: true, message: 'Serie de caja registrada', data })
     } catch (error) {
       request.log.error(error)
@@ -55,7 +82,15 @@ const cajasController = {
   // PUT /api/cajas/:id
   async actualizar(request, reply) {
     try {
-      const data = await cajasService.actualizarSerieCaja(request.params.id, request.body)
+      const branchId = request.user?.branch_id
+      const empresaId = request.user?.empresa_id
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
+
+      const data = await cajasService.actualizarSerieCaja(request.params.id, request.body, {
+        branchId,
+        empresaId,
+        esSuperAdmin
+      })
       return reply.code(200).send({ success: true, message: 'Serie de caja actualizada', data })
     } catch (error) {
       request.log.error(error)

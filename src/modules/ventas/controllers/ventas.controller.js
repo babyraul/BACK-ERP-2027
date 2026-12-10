@@ -65,8 +65,9 @@ const ventasController = {
     try {
       const branchId = request.user?.branch_id
       const usuarioId = request.user?.id
+      const empresaId = request.user?.empresa_id || null
 
-      const ventaRegistrada = await ventasService.registrarVenta(request.body, { branchId, usuarioId })
+      const ventaRegistrada = await ventasService.registrarVenta(request.body, { branchId, usuarioId, empresaId })
 
       return reply.code(201).send({
         success: true,

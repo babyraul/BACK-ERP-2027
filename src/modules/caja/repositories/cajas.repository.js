@@ -2,7 +2,7 @@
 
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
-const { eq, and, or, desc, sql, inArray } = require('drizzle-orm')
+const { eq, and, or, ne, desc, sql, inArray } = require('drizzle-orm')
 
 /**
  * Repositorio de Cajas, Turnos, Movimientos y Arqueos (Persistencia Drizzle ORM)
@@ -88,6 +88,88 @@ const cajasRepository = {
       .from(schema.caja_turnos)
       .leftJoin(schema.usuarios, eq(schema.caja_turnos.usuario_id, schema.usuarios.id))
       .where(and(...conditions))
+  },
+
+  async getSucursalById(branchId) {
+    if (!branchId) return null
+    const [row] = await db
+      .select({
+        id: schema.sucursales.id,
+        empresa_id: schema.sucursales.empresa_id,
+        sucursal_nombre: schema.sucursales.sucursal_nombre,
+        razon_social: schema.sucursales.razon_social
+      })
+      .from(schema.sucursales)
+      .where(eq(schema.sucursales.id, branchId))
+      .limit(1)
+    return row || null
+  },
+
+  async getSerieById(id) {
+    if (!id) return null
+    const [row] = await db
+      .select()
+      .from(schema.caja_serie_correlativo)
+      .where(eq(schema.caja_serie_correlativo.id, id))
+      .limit(1)
+    return row || null
+  },
+
+  async findSerieDuplicadaEmpresa({ empresaId, branchId, serie, tipoComprobanteId, excludeId = null }) {
+    const serieNorm = String(serie || '').trim().toUpperCase()
+    const tipoNorm = String(tipoComprobanteId || '').trim()
+    if (!serieNorm || !tipoNorm) return null
+
+    const conditions = [
+      sql`UPPER(TRIM(${schema.caja_serie_correlativo.serie})) = ${serieNorm}`,
+      eq(schema.caja_serie_correlativo.tipo_comprobante_id, tipoNorm)
+    ]
+
+    if (excludeId) {
+      conditions.push(ne(schema.caja_serie_correlativo.id, excludeId))
+    }
+
+    if (empresaId) {
+      conditions.push(eq(schema.sucursales.empresa_id, empresaId))
+      const [row] = await db
+        .select({
+          id: schema.caja_serie_correlativo.id,
+          serie: schema.caja_serie_correlativo.serie,
+          tipo_comprobante_id: schema.caja_serie_correlativo.tipo_comprobante_id,
+          branch_id: schema.caja_serie_correlativo.branch_id,
+          identificador_caja: schema.caja_serie_correlativo.identificador_caja,
+          nombre: schema.caja_serie_correlativo.nombre,
+          activo: schema.caja_serie_correlativo.activo,
+          sucursal_nombre: schema.sucursales.sucursal_nombre
+        })
+        .from(schema.caja_serie_correlativo)
+        .innerJoin(schema.sucursales, eq(schema.caja_serie_correlativo.branch_id, schema.sucursales.id))
+        .where(and(...conditions))
+        .limit(1)
+      return row || null
+    }
+
+    if (branchId) {
+      conditions.push(eq(schema.caja_serie_correlativo.branch_id, branchId))
+      const [row] = await db
+        .select({
+          id: schema.caja_serie_correlativo.id,
+          serie: schema.caja_serie_correlativo.serie,
+          tipo_comprobante_id: schema.caja_serie_correlativo.tipo_comprobante_id,
+          branch_id: schema.caja_serie_correlativo.branch_id,
+          identificador_caja: schema.caja_serie_correlativo.identificador_caja,
+          nombre: schema.caja_serie_correlativo.nombre,
+          activo: schema.caja_serie_correlativo.activo,
+          sucursal_nombre: schema.sucursales.sucursal_nombre
+        })
+        .from(schema.caja_serie_correlativo)
+        .leftJoin(schema.sucursales, eq(schema.caja_serie_correlativo.branch_id, schema.sucursales.id))
+        .where(and(...conditions))
+        .limit(1)
+      return row || null
+    }
+
+    return null
   },
 
   async createSerieCaja(payload) {

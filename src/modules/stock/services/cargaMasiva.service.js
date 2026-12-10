@@ -15,7 +15,7 @@ const {
  * Caso de Uso: Carga Masiva e Inventario Físico en Unidad Base
  */
 const cargaMasivaService = {
-  async procesarCargaMasiva({ almacenId, modo = 'conteo_fisico', motivo, items = [], branchId, usuarioId, empresaId, esSuperAdmin }) {
+  async procesarCargaMasiva({ almacenId, modo = 'conteo_fisico', motivo, items = [], branchId, usuarioId, empresaId, esSuperAdmin, ipOrigen = null }) {
     if (!branchId) {
       const error = new Error('El usuario no cuenta con una sucursal activa en su sesión.')
       error.statusCode = 400
@@ -198,6 +198,34 @@ const cargaMasivaService = {
             almacen_id: targetAlmacenId
           })
         }
+
+        // C. Registrar en auditoria_movimiento_stock (R114)
+        const cantidadActualAuditInt = modo === 'incremento'
+          ? saldoTotalProdInt + deltaInt
+          : nuevoSaldoInt
+        const cantidadGrabadaAuditInt = modo === 'incremento'
+          ? Math.abs(deltaInt)
+          : nuevoSaldoInt
+
+        await tx.insert(schema.auditoria_movimiento_stock).values({
+          tipo_evento: modo === 'incremento' ? 'CARGA_MASIVA' : 'CONTEO_FISICO',
+          movimiento_almacen_id: null,
+          movimiento_detalle_id: null,
+          almacen_id: targetAlmacenId,
+          producto_id: prodId,
+          presentacion_id: presId,
+          lote_id: null,
+          usuario_id: usuarioId || null,
+          token_autorizacion_id: null,
+          cantidad_anterior: saldoTotalProdInt,
+          cantidad_modificada: deltaInt,
+          cantidad_actual: cantidadActualAuditInt,
+          cantidad_grabada: cantidadGrabadaAuditInt,
+          precio_anterior: null,
+          precio_nuevo: null,
+          motivo: conceptoRef,
+          ip_origen: ipOrigen || null
+        })
 
         totalActualizados++
       }

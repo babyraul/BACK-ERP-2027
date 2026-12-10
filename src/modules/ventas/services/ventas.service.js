@@ -67,8 +67,8 @@ const ventasService = {
   },
 
   // Delegar registro transaccional de venta
-  async registrarVenta(payload, { branchId, usuarioId }) {
-    return registrarVentaService.procesarVenta(payload, { branchId, usuarioId })
+  async registrarVenta(payload, { branchId, usuarioId, empresaId = null }) {
+    return registrarVentaService.procesarVenta(payload, { branchId, usuarioId, empresaId })
   },
 
   // Delegar anulación y reversión transaccional de venta

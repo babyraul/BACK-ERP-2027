@@ -19,7 +19,7 @@ const isUUID = (str) =>
  * Caso de Uso Especializado: Registro y Procesamiento Transaccional de Venta
  */
 const registrarVentaService = {
-  async procesarVenta(payload, { branchId, usuarioId }) {
+  async procesarVenta(payload, { branchId, usuarioId, empresaId = null }) {
     const {
       preventa_id,
       tipo_documento, // 'factura', 'boleta', 'vale'

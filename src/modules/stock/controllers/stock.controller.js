@@ -172,7 +172,8 @@ const stockController = {
         tipoSaldo: tipo_saldo,
         incluirCombos: Boolean(incluir_combos),
         branchId,
-        usuarioId
+        usuarioId,
+        ipOrigen: request.ip || null
       })
 
       return reply.code(200).send({
@@ -213,7 +214,8 @@ const stockController = {
         branchId,
         usuarioId,
         empresaId,
-        esSuperAdmin
+        esSuperAdmin,
+        ipOrigen: request.ip || null
       })
 
       return reply.code(200).send({

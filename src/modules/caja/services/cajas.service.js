@@ -8,11 +8,116 @@ const aperturaTurnoService = require('./aperturaTurno.service')
 const cierreTurnoService = require('./cierreTurno.service')
 const { getFactores } = require('../../../utils/factores')
 
+const PREFIJO_SERIE_POR_COMPROBANTE = Object.freeze({
+  '01': 'F',
+  '03': 'B',
+  '07': 'F',
+  '08': 'B',
+  '09': 'T',
+  '31': 'V'
+})
+
+function validarPrefijoSerie(tipoComprobanteId, serie) {
+  const serieNorm = String(serie || '').trim().toUpperCase()
+  const tipoNorm = String(tipoComprobanteId || '').trim().toUpperCase()
+  const prefijoEsperado = PREFIJO_SERIE_POR_COMPROBANTE[tipoNorm] || null
+
+  if (!serieNorm) {
+    return {
+      valido: false,
+      prefijoEsperado,
+      serieNormalizada: '',
+      mensaje: 'La serie es obligatoria.'
+    }
+  }
+
+  if (prefijoEsperado && !serieNorm.startsWith(prefijoEsperado)) {
+    return {
+      valido: false,
+      prefijoEsperado,
+      serieNormalizada: serieNorm,
+      mensaje: `La serie para el comprobante ${tipoNorm} debe iniciar con "${prefijoEsperado}" (ej. ${prefijoEsperado}001).`
+    }
+  }
+
+  return {
+    valido: true,
+    prefijoEsperado,
+    serieNormalizada: serieNorm,
+    mensaje: null
+  }
+}
+
 /**
  * Servicio de Dominio para Gestión de Cajas, Turnos, Arqueos y Conciliación
  */
 const cajasService = {
+  PREFIJO_SERIE_POR_COMPROBANTE,
+  validarPrefijoSerie,
+
   // ── SERIES Y CAJAS CONFIGURADAS ──────────────────────────────────────────
+  async resolverEmpresaParaSucursal({ targetBranchId, empresaId }) {
+    if (targetBranchId) {
+      const suc = await cajasRepository.getSucursalById(targetBranchId)
+      if (suc?.empresa_id) return suc.empresa_id
+    }
+    return empresaId || null
+  },
+
+  async validarSerieCaja({ serie, tipoComprobanteId, branchId, empresaId, excludeId = null }) {
+    const pref = validarPrefijoSerie(tipoComprobanteId, serie)
+    if (!pref.valido) {
+      return {
+        disponible: false,
+        prefijo_valido: false,
+        prefijo_esperado: pref.prefijoEsperado,
+        duplicada: false,
+        mensaje: pref.mensaje,
+        conflicto: null
+      }
+    }
+
+    const targetEmpresaId = await this.resolverEmpresaParaSucursal({
+      targetBranchId: branchId,
+      empresaId
+    })
+
+    const duplicada = await cajasRepository.findSerieDuplicadaEmpresa({
+      empresaId: targetEmpresaId,
+      branchId,
+      serie: pref.serieNormalizada,
+      tipoComprobanteId,
+      excludeId
+    })
+
+    if (duplicada) {
+      const detalleUbicacion = [
+        duplicada.sucursal_nombre || null,
+        duplicada.identificador_caja ? `Caja ${duplicada.identificador_caja}` : null
+      ]
+        .filter(Boolean)
+        .join(' · ')
+
+      return {
+        disponible: false,
+        prefijo_valido: true,
+        prefijo_esperado: pref.prefijoEsperado,
+        duplicada: true,
+        mensaje: `La serie ${pref.serieNormalizada} ya está registrada en la empresa${detalleUbicacion ? ` (${detalleUbicacion})` : ''}.`,
+        conflicto: duplicada
+      }
+    }
+
+    return {
+      disponible: true,
+      prefijo_valido: true,
+      prefijo_esperado: pref.prefijoEsperado,
+      duplicada: false,
+      mensaje: 'Serie disponible',
+      conflicto: null
+    }
+  },
+
   async listarSeriesCaja({ branchId, esSuperAdmin }) {
     return cajasRepository.getSeriesCaja({ branchId, esSuperAdmin })
   },
@@ -69,17 +174,72 @@ const cajasService = {
     return Object.values(cajasMap)
   },
 
-  async crearSerieCaja(payload, { branchId, esSuperAdmin }) {
+  async crearSerieCaja(payload, { branchId, empresaId, esSuperAdmin }) {
     const targetBranchId = !esSuperAdmin && branchId ? branchId : payload.branch_id
+    const validacion = await this.validarSerieCaja({
+      serie: payload.serie,
+      tipoComprobanteId: payload.tipo_comprobante_id,
+      branchId: targetBranchId,
+      empresaId
+    })
+
+    if (!validacion.prefijo_valido) {
+      const error = new Error(validacion.mensaje)
+      error.statusCode = 400
+      throw error
+    }
+
+    if (validacion.duplicada) {
+      const error = new Error(validacion.mensaje)
+      error.statusCode = 409
+      throw error
+    }
+
     return cajasRepository.createSerieCaja({
       ...payload,
+      serie: String(payload.serie || '').trim().toUpperCase(),
       branch_id: targetBranchId,
       activo: payload.activo !== undefined ? payload.activo : true
     })
   },
 
-  async actualizarSerieCaja(id, payload) {
-    const updated = await cajasRepository.updateSerieCaja(id, payload)
+  async actualizarSerieCaja(id, payload, { branchId, empresaId, esSuperAdmin } = {}) {
+    const actual = await cajasRepository.getSerieById(id)
+    if (!actual) {
+      const error = new Error('Serie de caja no encontrada')
+      error.statusCode = 404
+      throw error
+    }
+
+    const serieFinal = payload.serie !== undefined ? payload.serie : actual.serie
+    const tipoFinal = payload.tipo_comprobante_id !== undefined ? payload.tipo_comprobante_id : actual.tipo_comprobante_id
+    const targetBranchId = !esSuperAdmin && branchId ? branchId : (payload.branch_id || actual.branch_id)
+
+    const validacion = await this.validarSerieCaja({
+      serie: serieFinal,
+      tipoComprobanteId: tipoFinal,
+      branchId: targetBranchId,
+      empresaId,
+      excludeId: id
+    })
+
+    if (!validacion.prefijo_valido) {
+      const error = new Error(validacion.mensaje)
+      error.statusCode = 400
+      throw error
+    }
+
+    if (validacion.duplicada) {
+      const error = new Error(validacion.mensaje)
+      error.statusCode = 409
+      throw error
+    }
+
+    const updated = await cajasRepository.updateSerieCaja(id, {
+      ...payload,
+      serie: String(serieFinal || '').trim().toUpperCase(),
+      branch_id: targetBranchId
+    })
     if (!updated) {
       const error = new Error('Serie de caja no encontrada')
       error.statusCode = 404

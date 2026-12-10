@@ -14,7 +14,7 @@ const {
  * Caso de Uso: Reinicio Masivo de Stock a Cero con Compensación en Kárdex
  */
 const reinicioStockService = {
-  async ejecutarReinicio({ almacenId, motivo, tipoSaldo = 'todos', incluirCombos = false, branchId, usuarioId }) {
+  async ejecutarReinicio({ almacenId, motivo, tipoSaldo = 'todos', incluirCombos = false, branchId, usuarioId, ipOrigen = null }) {
     if (!branchId) {
       const error = new Error('El usuario no cuenta con una sucursal activa en su sesión.')
       error.statusCode = 400
@@ -185,6 +185,27 @@ const reinicioStockService = {
           usuario_id: usuarioId,
           branch_id: branchId,
           almacen_id: fila.almacen_id
+        })
+
+        // Registrar en auditoria_movimiento_stock (R114)
+        await tx.insert(schema.auditoria_movimiento_stock).values({
+          tipo_evento: 'REINICIO_STOCK',
+          movimiento_almacen_id: null,
+          movimiento_detalle_id: null,
+          almacen_id: fila.almacen_id,
+          producto_id: fila.producto_id,
+          presentacion_id: fila.presentacion_id,
+          lote_id: fila.lotes_id || null,
+          usuario_id: usuarioId || null,
+          token_autorizacion_id: null,
+          cantidad_anterior: saldoFilaInt,
+          cantidad_modificada: -saldoFilaInt,
+          cantidad_actual: 0,
+          cantidad_grabada: cantBaseAbsInt,
+          precio_anterior: null,
+          precio_nuevo: null,
+          motivo: conceptoRef,
+          ip_origen: ipOrigen || null
         })
       }
 

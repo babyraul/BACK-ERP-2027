@@ -15,6 +15,7 @@ async function cajasRoutes(fastify) {
   // 1. Series y Correlativos de Caja
   fastify.get('/', cajasController.listar)
   fastify.get('/configuradas', cajasController.listarConfiguradas)
+  fastify.get('/validar-serie', cajasController.validarSerie)
   fastify.post('/', cajasController.crear)
   fastify.put('/:id', cajasController.actualizar)
   fastify.delete('/:id', cajasController.eliminar) // Inactivación visual (Soft delete)

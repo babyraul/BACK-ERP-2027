@@ -1,7 +1,7 @@
 -- db-seed.sql
 -- Archivo de inicialización de datos básicos (Seed)
 INSERT INTO usuarios ( id, nombre, usuario, password, activo, es_super_admin, current_session_id) VALUES (
-    '00000000-0000-0000-0000-000000000001', 'Super Administrador','master','$2b$10$./buNCeaHarklxK2XC4NduGXUbYchAWmuCHIg3zdGJrmZMmA89yrO',
+    '00000000-0000-0000-0000-000000000001', 'Super Administrador','master','$2b$10$u87yafW2tRSyRUlUsMZIrux29PdeEE8ndmTrUnEmXWSohuDfLg0Ee',
     true, true,'init_session_master'
 ) ON CONFLICT (usuario) DO NOTHING;
 
@@ -77,7 +77,9 @@ VALUES
 ('00', 'OTROS', 'OTR'),
 ('09', 'GUÍA DE REMISIÓN REMITENTE', 'GRE'),
 ('31', 'GUÍA DE REMISIÓN TRANSPORTISTA', 'GRT'),
-('VL', 'VALE', 'VAL')
+('VL', 'VALE', 'VAL'),
+('52', 'NOTA DE INGRESO', 'NI'),
+('53', 'NOTA DE EGRESO', 'NE')
 ON CONFLICT DO NOTHING;
 ------------
 
@@ -127,8 +129,15 @@ INSERT INTO tipo_factores
 (id, codigo, valor, descripcion)
 VALUES
 (1, 'PRECIO', 100, 'Factor para multiplicar el precio unitario'),
-(2, 'VOLUMEN', 1000000, 'Factor para multiplicar el volumen o cantidad')
-ON CONFLICT DO NOTHING;
+(2, 'VOLUMEN', 1000000, 'Factor para multiplicar el volumen o cantidad'),
+(3, 'COSTO_UNITARIO', 10000, 'Factor de precisión de 4 decimales para costo unitario base en Kárdex Valorizado')
+ON CONFLICT (codigo) DO NOTHING;
+
+SELECT setval(
+  pg_get_serial_sequence('tipo_factores', 'id'),
+  COALESCE((SELECT MAX(id) FROM tipo_factores), 1),
+  true
+);
 -----------
 
 
@@ -142,13 +151,43 @@ ON CONFLICT DO NOTHING;
 ------------
 
 INSERT INTO tipo_metodo_pago
-(id, nombre)
+(id, nombre, imagen_url, color, orden, activo)
 VALUES
-('4', 'CREDITO'),
-('1', 'EFECTIVO'),
-('2', 'YAPE'),
-('3', 'TRANSFERENCIA')
-ON CONFLICT DO NOTHING;
+('5', 'POS', '/images/pos.png', '#6c757d', 1, true),
+('1', 'EFECTIVO', '/images/efectivo.png', '#28a745', 2, true),
+('2', 'YAPE', '/images/yape.png', '#3a2c91', 3, true),
+('8', 'MASTERCARD', '/images/mastercard.png', '#dc3545', 4, true),
+('3', 'VISA', '/images/visa.png', '#17a2b8', 5, true),
+('9', 'OTROS', '/images/otros.png', '#ffc107', 6, true),
+('4', 'CREDITO', '/images/credito.png', '#6c757d', 7, true),
+('6', 'PLIN', '/images/plin.png', '#17a2b8', 8, true),
+('7', 'RAPPI', '/images/rappi.png', '#ffc107', 9, true)
+ON CONFLICT (id) DO UPDATE SET
+  nombre = EXCLUDED.nombre,
+  imagen_url = EXCLUDED.imagen_url,
+  color = EXCLUDED.color,
+  orden = EXCLUDED.orden,
+  activo = EXCLUDED.activo;
+
+INSERT INTO tipo_transaccion_almacen
+(codigo, nombre, tipo_movimiento, tipos_comprobante_permitidos, afecta_total, activo)
+VALUES
+('1', 'COMPRA NACIONAL', 1, '01,03,09,52', true, true),
+('2', 'DEVOLUCIÓN RECIBIDA', 1, '01,03,09,52', true, true),
+('3', 'ENTRADA POR IDENTIFICACIÓN ERRÓNEA', 1, '01,03,09,52', true, true),
+('4', 'SALIDA A PRODUCCIÓN', 2, '53', true, true),
+('5', 'SALIDA POR TRANSFERENCIA ENTRE ALMACENES', 2, '53', true, true),
+('6', 'RETIRO', 2, '53', true, true),
+('8', 'MERMAS', 2, '53', true, true),
+('9', 'DESMEDROS', 2, '53', true, true),
+('10', 'SALIDA POR IDENTIFICACIÓN ERRÓNEA', 2, '53', true, true),
+('11', 'AJUSTE POR DIFERENCIA DE INVENTARIO', 2, '53', true, true)
+ON CONFLICT (codigo) DO UPDATE SET
+  nombre = EXCLUDED.nombre,
+  tipo_movimiento = EXCLUDED.tipo_movimiento,
+  tipos_comprobante_permitidos = EXCLUDED.tipos_comprobante_permitidos,
+  afecta_total = EXCLUDED.afecta_total,
+  activo = EXCLUDED.activo;
 ----------
 
 
@@ -2224,4 +2263,131 @@ VALUES
 ('010101', 'AMAZONAS', 'CHACHAPOYAS', 'CHACHAPOYAS')
 ON CONFLICT DO NOTHING;
 
-INSERT INTO clientes (id, tipo_documento_id, numero_documento, nombre_razon_social, direccion_1, direccion_2, direccion_3, email_1, email_2, email_3, telefono_1, telefono_2, telefono_3, empresa_id, sincronizado, created_at, updated_at, limite_credito_int, saldo_utilizado_int, dias_credito_pactado, cantidad_cuotas, estado_credito) VALUES ('00000000-0000-0000-0000-000000000000', 1, '99999999', 'VARIOS', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, '0cc3616b-a426-4afa-b3d1-14078abb1fad', FALSE, '2026-10-16 15:42:13.725', '2026-10-16 15:42:13.725', 0, 0, 30, 1, 'NORMAL');
+-- ============================================================================
+-- Módulos del Sistema (4 contenedores MODULO + 24 sub-módulos MENU)
+-- ============================================================================
+INSERT INTO modulos (codigo, nombre, descripcion, padre_id, ruta, tipo, orden, icon, activo)
+VALUES
+('ADMINISTRACION', 'ADMINISTRACION', NULL, NULL, NULL, 'MODULO', 0, NULL, true),
+('GESCOMPRAS', 'Gestion Compras', NULL, NULL, NULL, 'MODULO', 0, NULL, true),
+('CONFIGURACION', 'GESTION EMPRESA', NULL, NULL, NULL, 'MODULO', 1, NULL, true),
+('GESVENTAS', 'Gestion Ventas', NULL, NULL, NULL, 'MODULO', 2, NULL, true)
+ON CONFLICT (codigo) DO NOTHING;
+
+INSERT INTO modulos (codigo, nombre, descripcion, padre_id, ruta, tipo, orden, icon, activo)
+SELECT v.codigo, v.nombre, v.descripcion, p.id, v.ruta, 'MENU', v.orden, v.icon, true
+FROM (
+  VALUES
+    ('ADMINISTRACION', 'CAJA', 'CAJA', NULL, NULL, 0, 'fa-solid fa-cash-register'),
+    ('ADMINISTRACION', 'PRODUCTOS', 'PRODUCTOS', NULL, NULL, 1, 'fa-solid fa-boxes-stacked'),
+    ('ADMINISTRACION', 'PROVEEDORES', 'PROVEEDORES', NULL, NULL, 2, 'fa-solid fa-warehouse'),
+    ('ADMINISTRACION', 'CAJA-CHICA', 'CAJA CHICA', NULL, '/caja-chica', 3, NULL),
+    ('ADMINISTRACION', 'STOCK', 'STOCK ACTUAL', NULL, NULL, 4, 'fa-solid fa-dolly'),
+    ('ADMINISTRACION', 'COMBOS', 'GESTION COMBOS', NULL, NULL, 5, 'fa-solid fa-boxes-stacked'),
+    ('ADMINISTRACION', 'CLIENTES', 'CLIENTES', NULL, NULL, 6, 'fa-solid fa-users'),
+
+    ('GESCOMPRAS', 'CUEPAGAR', 'CUENTAS POR PAGAR', NULL, NULL, 0, 'fa-solid fa-money-bill-transfer'),
+    ('GESCOMPRAS', 'LISTCOMPRAS', 'LISTA COMPRAS', NULL, NULL, 0, 'fa-solid fa-table-list'),
+    ('GESCOMPRAS', 'MOVALMACEN', 'MOVIMIENTOS DE ALMACÉN', NULL, '/movalmacen', 0, NULL),
+
+    ('CONFIGURACION', 'MODULOS', 'Modulos', NULL, NULL, 2, NULL),
+    ('CONFIGURACION', 'ROLES', 'Roles', NULL, NULL, 2, NULL),
+    ('CONFIGURACION', 'EMPRESAS', 'Empresas', NULL, NULL, 3, NULL),
+    ('CONFIGURACION', 'CAJAS', 'CAJAS', NULL, NULL, 4, NULL),
+    ('CONFIGURACION', 'SUCURSALES', 'Sucursales', NULL, NULL, 4, NULL),
+    ('CONFIGURACION', 'USUARIOS', 'Usuarios', NULL, NULL, 5, NULL),
+    ('CONFIGURACION', 'ALMACENES', 'Almacenes', NULL, NULL, 7, NULL),
+
+    ('GESVENTAS', 'VENDER', 'VENDER', NULL, NULL, 0, 'fa-solid fa-cart-shopping'),
+    ('GESVENTAS', 'GESPREVENTAS', 'GESTION PREVENTAS', NULL, NULL, 1, 'fa-solid fa-boxes-packing'),
+    ('GESVENTAS', 'LISTVENTAS', 'LISTA VENTAS', NULL, NULL, 2, 'fa-solid fa-table-list'),
+    ('GESVENTAS', 'LISTVALES', 'LISTA DE VALES', NULL, NULL, 3, 'fa-solid fa-table-list'),
+    ('GESVENTAS', 'FACTURACION', 'FACTURACION ELECTRONICA', NULL, NULL, 4, 'fa-solid fa-file-export'),
+    ('GESVENTAS', 'GUIAS', 'GUIAS REMISION', NULL, NULL, 5, 'fa-solid fa-truck-fast'),
+    ('GESVENTAS', 'PRECIOS', 'LISTA DE PRECIOS', NULL, '/consultar-precios', 6, 'fa-solid fa-boxes-stacked')
+) AS v(padre_codigo, codigo, nombre, descripcion, ruta, orden, icon)
+INNER JOIN modulos p ON p.codigo = v.padre_codigo
+ON CONFLICT (codigo) DO NOTHING;
+
+-- ============================================================================
+-- Permisos CRUD Base (4 acciones x 24 menús = 96 permisos)
+-- ============================================================================
+INSERT INTO permisos (modulo_id, codigo, nombre, descripcion)
+SELECT
+  m.id,
+  LOWER(m.codigo) || '.' || a.accion,
+  a.verbo || ' ' || LOWER(m.nombre),
+  'Permiso base CRUD del módulo ' || m.codigo
+FROM modulos m
+CROSS JOIN (
+  VALUES
+    ('ver', 'Ver'),
+    ('crear', 'Crear'),
+    ('editar', 'Editar'),
+    ('eliminar', 'Inactivar')
+) AS a(accion, verbo)
+WHERE m.tipo = 'MENU'
+ON CONFLICT (codigo) DO NOTHING;
+
+-- ============================================================================
+-- Catálogo Oficial de Permisos Especiales (31 permisos)
+-- ============================================================================
+INSERT INTO permisos (modulo_id, codigo, nombre, descripcion)
+SELECT m.id, p.codigo, p.nombre, p.descripcion
+FROM (
+  VALUES
+    ('STOCK', 'stock.ver_kardex', 'Ver Kárdex de productos', 'Permite abrir y consultar el historial de movimientos (Kárdex físico) por producto y presentación en Stock'),
+    ('STOCK', 'kardex.ver_valorizado', 'Ver Kárdex Valorizado', 'Permite visualizar costos unitarios, costos totales y saldos valorizados SUNAT 13.1'),
+    ('STOCK', 'kardex.exportar_sunat', 'Exportar PLE 13.1 SUNAT', 'Permite descargar el Registro de Inventario Permanente Valorizado Formato 13.1'),
+    ('STOCK', 'kardex.cerrar_periodo', 'Cerrar periodo Kárdex', 'Permite ejecutar cierre mensual contable de Kárdex Tributario con hash SHA-256'),
+    ('STOCK', 'kardex.recalcular', 'Recalcular Kárdex Tributario', 'Permite reprocesar excepciones outbox y recalcular productos por documentos rezagados'),
+    ('STOCK', 'kardex.configurar_metodo', 'Configurar método de valuación', 'Permite definir PEPS o PROMEDIO_PONDERADO al iniciar un ejercicio fiscal'),
+    ('STOCK', 'kardex.conciliar', 'Conciliar Físico vs Tributario', 'Permite consultar el reporte de brechas entre stock_actual y kardex_tributario_saldo'),
+
+    ('LISTCOMPRAS', 'listcompras.anular', 'Anular compras y emitir NC', 'Permite anular compras sin recepciones/pagos o registrar Notas de Crédito de compra (07)'),
+    ('LISTCOMPRAS', 'listcompras.pagar', 'Registrar pago directo en compra', 'Permite liquidar compras al contado o definir condiciones financieras de pago'),
+    ('LISTCOMPRAS', 'listcompras.sire_sync', 'Sincronizar y conciliar SIRE', 'Permite importar, conciliar y convertir registros de compras_sire SUNAT'),
+    ('LISTCOMPRAS', 'listcompras.recepcionar', 'Recepcionar compras en almacén', 'Permite generar ingresos a almacén desde compras o vincular guías en flujo inverso'),
+
+    ('CUEPAGAR', 'cuepagar.pagar', 'Registrar pagos y abonos CxP', 'Permite pagar cuotas, registrar abonos parciales y pagos masivos a proveedores'),
+    ('CUEPAGAR', 'cuepagar.reprogramar', 'Reprogramar cuotas CxP', 'Permite ajustar fechas y montos de cuotas pendientes'),
+    ('CUEPAGAR', 'cuepagar.extornar', 'Extornar pagos CxP', 'Permite anular/extornar pagos registrados con trazabilidad contable'),
+    ('CUEPAGAR', 'cuepagar.pagar_desde_caja_turno', 'Pagar CxP desde Caja POS', 'Permite usar origen_fondo = CAJA_TURNO para pagar obligaciones a proveedores'),
+
+    ('CAJA-CHICA', 'caja_chica.ver', 'Ver caja chica y reportes', 'Permite consultar sesiones, movimientos, reportes y auditoría de caja chica'),
+    ('CAJA-CHICA', 'caja_chica.aperturar', 'Aperturar sesión de caja chica', 'Permite aperturar sesiones operativas de caja chica'),
+    ('CAJA-CHICA', 'caja_chica.gastar', 'Registrar egresos/gastos', 'Permite registrar gastos menores con sustento en sesión abierta'),
+    ('CAJA-CHICA', 'caja_chica.reembolsar', 'Registrar reposiciones/ingresos', 'Permite registrar reembolsos y devoluciones al fondo de caja chica'),
+    ('CAJA-CHICA', 'caja_chica.cerrar', 'Cerrar y arquear sesión', 'Permite ejecutar el arqueo físico y cierre de sesión de caja chica'),
+    ('CAJA-CHICA', 'caja_chica.anular', 'Anular movimientos de caja chica', 'Permite anular lógicamente movimientos dentro de una sesión abierta'),
+    ('CAJA-CHICA', 'caja_chica.administrar', 'Administrar fondos fijos y responsables', 'Permite crear cajas chicas, ajustar fondo fijo y operar cajas de otros responsables'),
+
+    ('CAJA', 'caja.ver_totales_cierre', 'Ver totales teóricos al cerrar caja', 'Sin este permiso el cajero realiza Cierre a Ciegas (R36)'),
+    ('MOVALMACEN', 'movalmacen.procesar', 'Procesar y despachar movimientos', 'Permite procesar movimientos de almacén e impactar stock y CxP'),
+    ('MOVALMACEN', 'movalmacen.aprobar', 'Recepcionar y revertir transferencias', 'Permite confirmar recepción o revertir transferencias en tránsito entre almacenes'),
+    ('MOVALMACEN', 'movalmacen.filtrar_sucursal', 'Filtrar movimientos por sucursal', 'Permite consultar movimientos de almacenes de otras sucursales'),
+    ('MOVALMACEN', 'movalmacen.modificar_precio_costo', 'Modificar precio de costo en ingreso', 'Permite editar el precio de costo al registrar movimientos de almacén'),
+    ('MOVALMACEN', 'movalmacen.modificar_precio_venta', 'Modificar precio de venta en ingreso', 'Permite editar el precio de venta al registrar movimientos de almacén'),
+    ('EMPRESAS', 'empresas.modulos', 'Asignar módulos y configuraciones a empresas', 'Permite habilitar módulos contratados y banderas operativas por empresa'),
+    ('PRODUCTOS', 'productos.vender_bajo_costo', 'Autorizar precio de venta bajo costo', 'Permite guardar precios de venta menores al precio de costo cuando aplica restricción'),
+    ('LISTVENTAS', 'listventas.anular', 'Anular comprobantes de venta', 'Permite anular ventas emitidas y restituir atómicamente el stock')
+) AS p(mod_codigo, codigo, nombre, descripcion)
+INNER JOIN modulos m ON m.codigo = p.mod_codigo
+ON CONFLICT (codigo) DO NOTHING;
+
+-- ============================================================================
+-- Configuraciones del Sistema (10 flags)
+-- ============================================================================
+INSERT INTO configuraciones (codigo, nombre, modulo, descripcion, activo)
+VALUES
+('MOV_ALMACEN_ACTUALIZAR_DIF_COSTO', 'Ajustar precio sumando diferencia de costo', 'MOVALMACEN', 'Actualiza precios de presentaciones en transacción tipo 2 por diferencia', true),
+('MOV_ALMACEN_ACTUALIZAR_PORC_COSTO', 'Recalcular precio manteniendo margen porcentual', 'MOVALMACEN', 'Actualiza precios de presentaciones en transacción tipo 2 por porcentaje', true),
+('MOV_ALMACEN_ACTUALIZAR_PRECIOS', 'Actualizar precios y propagar a presentaciones', 'MOVALMACEN', 'Actualiza precio costo/venta al procesar ingreso y propaga por factor', true),
+('MOV_ALMACEN_DESACTIVAR_VAL_MONTO', 'Desactivar validación de monto total en ingreso', 'MOVALMACEN', 'Permite guardar y procesar ingresos sin exigir cuadre exacto de total', true),
+('MOV_ALMACEN_PRECIO_VENTA_NOTA_EGRESO', 'Usar precio de venta en nota de egreso', 'MOVALMACEN', 'Usa precio menor IGV en lugar de precio costo en salidas', true),
+('MOV_ALMACEN_SOLO_PRECIO_VENTA', 'Mostrar solo precio de venta en ingreso', 'MOVALMACEN', 'Oculta P. Costo y calcula Total con P. Venta en ítems de ingreso', true),
+('MOV_ALMACEN_TICKET_PRECIOS', 'Imprimir precios en ticket de notas de almacén', 'MOVALMACEN', 'Controla si el ticket 80mm de Notas 52/53 muestra precios', true),
+('VENDER_CON_STOCK_NEGATIVO', 'Permite vender con stock negativo', 'VENTAS', 'Permite vender con stock negativo', true),
+('VENTAS_DOC_DEFECTO_BOLETA', 'Usar Boletas por defecto en Ventas', 'VENTAS', 'Usar Boletas por defecto en Ventas', true),
+('VENTAS_DOC_DEFECTO_VALE', 'Usa Vale por defecto', 'VENTAS', 'Utiliza el tipo de documento de vale por defecto', true)
+ON CONFLICT (codigo) DO NOTHING;

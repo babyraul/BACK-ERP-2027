@@ -49,7 +49,6 @@ __export(schema_exports, {
   compra_orden_detalle: () => compra_orden_detalle,
   compra_requerimiento: () => compra_requerimiento,
   compra_requerimiento_detalle: () => compra_requerimiento_detalle,
-  compras_pagos: () => compras_pagos,
   compras_sire: () => compras_sire,
   conductores: () => conductores,
   conf_envio_whatsapp: () => conf_envio_whatsapp,
@@ -77,7 +76,6 @@ __export(schema_exports, {
   modulos: () => modulos,
   movimiento_almacen: () => movimiento_almacen,
   movimiento_almacen_detalle: () => movimiento_almacen_detalle,
-  movimiento_almacen_pagos: () => movimiento_almacen_pagos,
   notas_credito: () => notas_credito,
   notificaciones: () => notificaciones,
   permisos: () => permisos,
@@ -361,7 +359,7 @@ const caja_serie_correlativo = (0, import_pg_core.pgTable)(
       idx_caja_serie_correlativo_tipo_comprobante: (0, import_pg_core.index)("idx_caja_serie_correlativo_tipo_comprobante").using("btree", table.tipo_comprobante_id),
       idx_caja_serie_correlativo_tipo_serie_corr: (0, import_pg_core.index)("idx_caja_serie_correlativo_tipo_serie_corr").using("btree", table.tipo_comprobante_id, table.serie, table.correlativo),
       idx_caja_serie_correlativo_usuario: (0, import_pg_core.index)("idx_caja_serie_correlativo_usuario").using("btree", table.usuario_id),
-      uq_cajas_comprobante_serie: (0, import_pg_core.unique)("uq_cajas_comprobante_serie").on(table.serie, table.tipo_comprobante_id)
+      uq_cajas_comprobante_serie: (0, import_pg_core.unique)("uq_cajas_comprobante_serie").on(table.branch_id, table.serie, table.tipo_comprobante_id)
     };
   }
 );
@@ -1123,25 +1121,6 @@ const compra_detalle = (0, import_pg_core.pgTable)("compra_detalle", {
   created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow(),
   updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow()
 });
-const compras_pagos = (0, import_pg_core.pgTable)("compras_pagos", {
-  id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
-  branch_id: (0, import_pg_core.uuid)("branch_id").notNull(),
-  id_usuario: (0, import_pg_core.uuid)("id_usuario").notNull(),
-  compra_id: (0, import_pg_core.uuid)("compra_id").notNull(),
-  numero_cuota: (0, import_pg_core.integer)("numero_cuota").default(1).notNull(),
-  metodo_pago_id: (0, import_pg_core.varchar)("metodo_pago_id", { length: 5 }).notNull(),
-  banco_id: (0, import_pg_core.uuid)("banco_id"),
-  // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-  monto: (0, import_pg_core.bigint)("monto", { mode: "number" }).default(0).notNull(),
-  fecha_programada: (0, import_pg_core.date)("fecha_programada"),
-  fecha_pago: (0, import_pg_core.timestamp)("fecha_pago", { mode: "string" }),
-  numero_operacion: (0, import_pg_core.varchar)("numero_operacion", { length: 100 }),
-  observacion: (0, import_pg_core.text)("observacion"),
-  estado: (0, import_pg_core.varchar)("estado", { length: 30 }).default("PAGADO").notNull(),
-  sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
-  created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow(),
-  updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow()
-});
 const compras_sire = (0, import_pg_core.pgTable)("compras_sire", {
   id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
   branch_id: (0, import_pg_core.uuid)("branch_id").notNull(),
@@ -1892,32 +1871,24 @@ const usuarios = (0, import_pg_core.pgTable)(
     };
   }
 );
-const tipo_transaccion_almacen = (0, import_pg_core.pgTable)("tipo_transaccion_almacen", {
-  id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
-  codigo: (0, import_pg_core.varchar)("codigo", { length: 10 }).notNull(),
-  nombre: (0, import_pg_core.varchar)("nombre", { length: 100 }).notNull(),
-  tipo_movimiento: (0, import_pg_core.integer)("tipo_movimiento").notNull(),
-  tipos_comprobante_permitidos: (0, import_pg_core.varchar)("tipos_comprobante_permitidos", { length: 100 }).notNull(),
-  afecta_total: (0, import_pg_core.boolean)("afecta_total").default(true).notNull(),
-  activo: (0, import_pg_core.boolean)("activo").default(true).notNull(),
-  created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow()
-});
-const movimiento_almacen_pagos = (0, import_pg_core.pgTable)("movimiento_almacen_pagos", {
-  id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
-  branch_id: (0, import_pg_core.uuid)("branch_id").notNull(),
-  movimiento_almacen_id: (0, import_pg_core.uuid)("movimiento_almacen_id").notNull(),
-  id_usuario: (0, import_pg_core.uuid)("id_usuario").notNull(),
-  numero_cuota: (0, import_pg_core.integer)("numero_cuota").default(1).notNull(),
-  tipo_pago_id: (0, import_pg_core.varchar)("tipo_pago_id", { length: 5 }).notNull(),
-  metodo_pago_id: (0, import_pg_core.varchar)("metodo_pago_id", { length: 5 }),
-  monto: (0, import_pg_core.bigint)("monto", { mode: "number" }).default(0).notNull(),
-  fecha_programada: (0, import_pg_core.date)("fecha_programada"),
-  fecha_pago: (0, import_pg_core.timestamp)("fecha_pago", { mode: "string" }),
-  estado: (0, import_pg_core.varchar)("estado", { length: 20 }).default("PAGADO").notNull(),
-  sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
-  created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow(),
-  updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow()
-});
+const tipo_transaccion_almacen = (0, import_pg_core.pgTable)(
+  "tipo_transaccion_almacen",
+  {
+    id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
+    codigo: (0, import_pg_core.varchar)("codigo", { length: 10 }).notNull(),
+    nombre: (0, import_pg_core.varchar)("nombre", { length: 100 }).notNull(),
+    tipo_movimiento: (0, import_pg_core.integer)("tipo_movimiento").notNull(),
+    tipos_comprobante_permitidos: (0, import_pg_core.varchar)("tipos_comprobante_permitidos", { length: 100 }).notNull(),
+    afecta_total: (0, import_pg_core.boolean)("afecta_total").default(true).notNull(),
+    activo: (0, import_pg_core.boolean)("activo").default(true).notNull(),
+    created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow()
+  },
+  (table) => {
+    return {
+      tipo_transaccion_almacen_codigo_key: (0, import_pg_core.unique)("tipo_transaccion_almacen_codigo_key").on(table.codigo)
+    };
+  }
+);
 const auditoria_movimiento_stock = (0, import_pg_core.pgTable)("auditoria_movimiento_stock", {
   id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
   tipo_evento: (0, import_pg_core.varchar)("tipo_evento", { length: 30 }).default("MOVIMIENTO_ALMACEN").notNull(),
@@ -1970,39 +1941,47 @@ const kardex_tributario_saldo = (0, import_pg_core.pgTable)("kardex_tributario_s
   requiere_recalculo: (0, import_pg_core.boolean)("requiere_recalculo").default(false).notNull(),
   updated_at: (0, import_pg_core.timestamp)("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull()
 });
-const kardex_tributario = (0, import_pg_core.pgTable)("kardex_tributario", {
-  id: (0, import_pg_core.uuid)("id").defaultRandom().notNull(),
-  secuencia_kardex: (0, import_pg_core.bigserial)("secuencia_kardex", { mode: "number" }).notNull(),
-  empresa_id: (0, import_pg_core.uuid)("empresa_id").notNull(),
-  branch_id: (0, import_pg_core.uuid)("branch_id").notNull(),
-  almacen_id: (0, import_pg_core.uuid)("almacen_id").notNull(),
-  producto_id: (0, import_pg_core.uuid)("producto_id").notNull(),
-  presentacion_id: (0, import_pg_core.uuid)("presentacion_id"),
-  multiplica_por: (0, import_pg_core.integer)("multiplica_por").default(1).notNull(),
-  lotes_id: (0, import_pg_core.uuid)("lotes_id"),
-  stock_operativo_id: (0, import_pg_core.uuid)("stock_operativo_id"),
-  outbox_id: (0, import_pg_core.bigint)("outbox_id", { mode: "number" }).notNull(),
-  kardex_origen_id: (0, import_pg_core.uuid)("kardex_origen_id"),
-  documento_id: (0, import_pg_core.uuid)("documento_id"),
-  fecha_documento: (0, import_pg_core.timestamp)("fecha_documento", { mode: "string" }).notNull(),
-  tipo_comprobante_id: (0, import_pg_core.varchar)("tipo_comprobante_id", { length: 2 }).notNull(),
-  serie_documento: (0, import_pg_core.varchar)("serie_documento", { length: 10 }),
-  numero_documento: (0, import_pg_core.varchar)("numero_documento", { length: 20 }),
-  codigo_operacion_sunat: (0, import_pg_core.varchar)("codigo_operacion_sunat", { length: 2 }).notNull(),
-  tipo_mov: (0, import_pg_core.integer)("tipo_mov").notNull(),
-  metodo_valuacion: (0, import_pg_core.varchar)("metodo_valuacion", { length: 20 }).default("PROMEDIO_PONDERADO").notNull(),
-  cantidad_presentacion: (0, import_pg_core.bigint)("cantidad_presentacion", { mode: "number" }).default(0).notNull(),
-  cantidad_base: (0, import_pg_core.bigint)("cantidad_base", { mode: "number" }).default(0).notNull(),
-  costo_unitario_base: (0, import_pg_core.bigint)("costo_unitario_base", { mode: "number" }).default(0).notNull(),
-  costo_total: (0, import_pg_core.bigint)("costo_total", { mode: "number" }).default(0).notNull(),
-  saldo_fisico_tributario: (0, import_pg_core.bigint)("saldo_fisico_tributario", { mode: "number" }).default(0).notNull(),
-  saldo_costo_unitario: (0, import_pg_core.bigint)("saldo_costo_unitario", { mode: "number" }).default(0).notNull(),
-  saldo_costo_total: (0, import_pg_core.bigint)("saldo_costo_total", { mode: "number" }).default(0).notNull(),
-  moneda_funcional: (0, import_pg_core.varchar)("moneda_funcional", { length: 3 }).default("PEN").notNull(),
-  concepto: (0, import_pg_core.varchar)("concepto", { length: 255 }),
-  usuario_id: (0, import_pg_core.uuid)("usuario_id"),
-  created_at: (0, import_pg_core.timestamp)("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull()
-});
+const kardex_tributario = (0, import_pg_core.pgTable)(
+  "kardex_tributario",
+  {
+    id: (0, import_pg_core.uuid)("id").defaultRandom().notNull(),
+    secuencia_kardex: (0, import_pg_core.bigserial)("secuencia_kardex", { mode: "number" }).notNull(),
+    empresa_id: (0, import_pg_core.uuid)("empresa_id").notNull(),
+    branch_id: (0, import_pg_core.uuid)("branch_id").notNull(),
+    almacen_id: (0, import_pg_core.uuid)("almacen_id").notNull(),
+    producto_id: (0, import_pg_core.uuid)("producto_id").notNull(),
+    presentacion_id: (0, import_pg_core.uuid)("presentacion_id"),
+    multiplica_por: (0, import_pg_core.integer)("multiplica_por").default(1).notNull(),
+    lotes_id: (0, import_pg_core.uuid)("lotes_id"),
+    stock_operativo_id: (0, import_pg_core.uuid)("stock_operativo_id"),
+    outbox_id: (0, import_pg_core.bigint)("outbox_id", { mode: "number" }).notNull(),
+    kardex_origen_id: (0, import_pg_core.uuid)("kardex_origen_id"),
+    documento_id: (0, import_pg_core.uuid)("documento_id"),
+    fecha_documento: (0, import_pg_core.timestamp)("fecha_documento", { mode: "string" }).notNull(),
+    tipo_comprobante_id: (0, import_pg_core.varchar)("tipo_comprobante_id", { length: 2 }).notNull(),
+    serie_documento: (0, import_pg_core.varchar)("serie_documento", { length: 10 }),
+    numero_documento: (0, import_pg_core.varchar)("numero_documento", { length: 20 }),
+    codigo_operacion_sunat: (0, import_pg_core.varchar)("codigo_operacion_sunat", { length: 2 }).notNull(),
+    tipo_mov: (0, import_pg_core.integer)("tipo_mov").notNull(),
+    metodo_valuacion: (0, import_pg_core.varchar)("metodo_valuacion", { length: 20 }).default("PROMEDIO_PONDERADO").notNull(),
+    cantidad_presentacion: (0, import_pg_core.bigint)("cantidad_presentacion", { mode: "number" }).default(0).notNull(),
+    cantidad_base: (0, import_pg_core.bigint)("cantidad_base", { mode: "number" }).default(0).notNull(),
+    costo_unitario_base: (0, import_pg_core.bigint)("costo_unitario_base", { mode: "number" }).default(0).notNull(),
+    costo_total: (0, import_pg_core.bigint)("costo_total", { mode: "number" }).default(0).notNull(),
+    saldo_fisico_tributario: (0, import_pg_core.bigint)("saldo_fisico_tributario", { mode: "number" }).default(0).notNull(),
+    saldo_costo_unitario: (0, import_pg_core.bigint)("saldo_costo_unitario", { mode: "number" }).default(0).notNull(),
+    saldo_costo_total: (0, import_pg_core.bigint)("saldo_costo_total", { mode: "number" }).default(0).notNull(),
+    moneda_funcional: (0, import_pg_core.varchar)("moneda_funcional", { length: 3 }).default("PEN").notNull(),
+    concepto: (0, import_pg_core.varchar)("concepto", { length: 255 }),
+    usuario_id: (0, import_pg_core.uuid)("usuario_id"),
+    created_at: (0, import_pg_core.timestamp)("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull()
+  },
+  (table) => {
+    return {
+      pk: (0, import_pg_core.primaryKey)({ columns: [table.id, table.fecha_documento] })
+    };
+  }
+);
 const kardex_capas_fifo = (0, import_pg_core.pgTable)("kardex_capas_fifo", {
   id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
   empresa_id: (0, import_pg_core.uuid)("empresa_id").notNull(),
