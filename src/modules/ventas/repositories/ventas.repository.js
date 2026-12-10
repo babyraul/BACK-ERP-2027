@@ -91,6 +91,10 @@ const ventasRepository = {
         estado_pago: schema.ventas.estado_pago,
         tipo_pago_id: schema.ventas.tipo_pago_id,
         modalidad_pago: sql`CASE WHEN ${schema.ventas.tipo_pago_id} = '2' THEN 'Crédito' ELSE 'Contado' END`,
+        monto_cobrado: sql`ROUND(CAST(CASE WHEN ${schema.ventas.tipo_pago_id} = '2' THEN COALESCE(${schema.cuentas_por_cobrar.monto_cobrado}, 0) ELSE COALESCE(${schema.ventas.total_venta}, 0) END AS numeric) / ${factorPrecio}, 2)`,
+        saldo_pendiente: sql`ROUND(CAST(CASE WHEN ${schema.ventas.tipo_pago_id} = '2' THEN COALESCE(${schema.cuentas_por_cobrar.saldo_pendiente}, 0) ELSE 0 END AS numeric) / ${factorPrecio}, 2)`,
+        cant_dias_credito: schema.cuentas_por_cobrar.cant_dias_credito,
+        cant_cuotas: schema.cuentas_por_cobrar.cant_cuotas,
         facturado: schema.ventas.facturado,
         xml_url: schema.ventas.xml_url,
         cdr_url: schema.ventas.cdr_url,
@@ -112,6 +116,7 @@ const ventasRepository = {
       .from(schema.ventas)
       .leftJoin(schema.clientes, eq(schema.ventas.cliente_id, schema.clientes.id))
       .leftJoin(schema.sucursales, eq(schema.ventas.branch_id, schema.sucursales.id))
+      .leftJoin(schema.cuentas_por_cobrar, eq(schema.cuentas_por_cobrar.venta_id, schema.ventas.id))
       .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(schema.ventas.fecha_emision))
 

@@ -25,6 +25,7 @@ const movimientosAlmacenRoutes = require('./modules/movimientosAlmacen/movimient
 const combosRoutes = require('./modules/combos/combos.routes')
 const notificacionesRoutes = require('./modules/notificaciones/notificaciones.routes')
 const cuentasPorPagarRoutes = require('./modules/cuentasPorPagar/cuentasPorPagar.routes')
+const cuentasPorCobrarRoutes = require('./modules/cuentasPorCobrar/cuentasPorCobrar.routes')
 const cajaChicaRoutes = require('./modules/cajaChica/cajaChica.routes')
 const comprasRoutes = require('./modules/compras/compras.routes')
 
@@ -66,6 +67,8 @@ async function buildApp(opts = {}) {
   await app.register(notificacionesRoutes, { prefix: '/api/notificaciones' })
   await app.register(cuentasPorPagarRoutes, { prefix: '/api/cuepagar' })
   await app.register(cuentasPorPagarRoutes, { prefix: '/api/cuentas-por-pagar' })
+  await app.register(cuentasPorCobrarRoutes, { prefix: '/api/cuecobrar' })
+  await app.register(cuentasPorCobrarRoutes, { prefix: '/api/cuentas-por-cobrar' })
   await app.register(cajaChicaRoutes, { prefix: '/api/caja-chica' })
   await app.register(comprasRoutes, { prefix: '/api/compras' })
   await app.register(comprasRoutes, { prefix: '/api/listcompras' })

@@ -67,13 +67,13 @@ const ventasService = {
   },
 
   // Delegar registro transaccional de venta
-  async registrarVenta(payload, { branchId, usuarioId, empresaId = null }) {
-    return registrarVentaService.procesarVenta(payload, { branchId, usuarioId, empresaId })
+  async registrarVenta(payload, { branchId, usuarioId, empresaId = null, ipOrigen = null }) {
+    return registrarVentaService.procesarVenta(payload, { branchId, usuarioId, empresaId, ipOrigen })
   },
 
   // Delegar anulación y reversión transaccional de venta
-  async anularVenta(id, { motivo, usuarioId }) {
-    return anularVentaService.anularVenta(id, { motivo, usuarioId })
+  async anularVenta(id, { motivo, usuarioId, branchId = null, esSuperAdmin = false, ipOrigen = null }) {
+    return anularVentaService.anularVenta(id, { motivo, usuarioId, branchId, esSuperAdmin, ipOrigen })
   }
 }
 

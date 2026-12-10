@@ -3,6 +3,7 @@
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const kardexTributarioService = require('../../stock/services/kardexTributario.service')
+const cuentasPorCobrarService = require('../../cuentasPorCobrar/services/cuentasPorCobrar.service')
 const { eq, and, sql, desc } = require('drizzle-orm')
 const ventasRepository = require('../repositories/ventas.repository')
 const { getFactores, normalizeVolumenInt } = require('../../../utils/factores')
@@ -11,11 +12,17 @@ const { getFactores, normalizeVolumenInt } = require('../../../utils/factores')
  * Caso de Uso Especializado: Anulación y Reversión Integral de Ventas
  */
 const anularVentaService = {
-  async anularVenta(id, { motivo, usuarioId }) {
+  async anularVenta(id, { motivo, usuarioId, branchId = null, esSuperAdmin = false, ipOrigen = null }) {
     const venta = await ventasRepository.getRawVentaById(id)
     if (!venta) {
       const error = new Error('Venta no encontrada')
       error.statusCode = 404
+      throw error
+    }
+
+    if (!esSuperAdmin && branchId && venta.branch_id && venta.branch_id !== branchId) {
+      const error = new Error('No tiene permisos para anular comprobantes de otra sucursal (R01/R165).')
+      error.statusCode = 403
       throw error
     }
 
@@ -31,11 +38,30 @@ const anularVentaService = {
     const { factorVolumen } = await getFactores()
 
     return db.transaction(async (tx) => {
+      // 0. Si fue venta al crédito, validar y anular en cascada su Cuenta por Cobrar (R172)
+      if (String(venta.tipo_pago_id || '') === '2') {
+        await cuentasPorCobrarService.anularPorVentaTx(tx, {
+          ventaId: id,
+          motivo,
+          userId: userIdOperador,
+          ipOrigen
+        })
+        await tx
+          .update(schema.ventas_pagos)
+          .set({
+            estado: 'ANULADO',
+            motivo_anulacion: motivo ? String(motivo).trim() : 'Anulación de venta origen',
+            updated_at: sql`NOW()`
+          })
+          .where(and(eq(schema.ventas_pagos.venta_id, id), eq(schema.ventas_pagos.estado, 'PENDIENTE')))
+      }
+
       // 1. Marcar venta como ANULADO (Inactivación / Baja lógica del comprobante)
       await tx
         .update(schema.ventas)
         .set({
           estado: 'ANULADO',
+          estado_pago: 'ANULADO',
           observacion_venta: motivo ? `ANULADO: ${motivo}` : 'ANULADO',
           updated_at: sql`NOW()`
         })

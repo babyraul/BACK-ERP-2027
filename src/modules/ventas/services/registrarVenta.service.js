@@ -3,9 +3,14 @@
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const kardexTributarioService = require('../../stock/services/kardexTributario.service')
+const cuentasPorCobrarService = require('../../cuentasPorCobrar/services/cuentasPorCobrar.service')
 const { eq, and, sql, inArray, desc } = require('drizzle-orm')
 const ventasRepository = require('../repositories/ventas.repository')
-const { calcularTotalesVenta } = require('../../../utils/Operaciones')
+const {
+  calcularTotalesVenta,
+  construirCronogramaCreditoVenta,
+  getFechaLimaIso
+} = require('../../../utils/Operaciones')
 const {
   getFactores,
   toVolumenInt,
@@ -15,11 +20,15 @@ const {
 const isUUID = (str) =>
   Boolean(str && typeof str === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str))
 
+const esMetodoCreditoPago = (p) =>
+  String(p?.tipo_metodo_pago_id || p?.metodo_pago_id || '') === '4' ||
+  String(p?.metodo || p?.metodo_nombre || '').toUpperCase().includes('CREDITO')
+
 /**
  * Caso de Uso Especializado: Registro y Procesamiento Transaccional de Venta
  */
 const registrarVentaService = {
-  async procesarVenta(payload, { branchId, usuarioId, empresaId = null }) {
+  async procesarVenta(payload, { branchId, usuarioId, empresaId = null, ipOrigen = null }) {
     const {
       preventa_id,
       tipo_documento, // 'factura', 'boleta', 'vale'
@@ -29,6 +38,11 @@ const registrarVentaService = {
       observaciones,
       orden_compra,
       guia_remision,
+      tipo_pago_id,
+      es_credito,
+      credito_config,
+      cant_dias_credito,
+      cant_cuotas,
       pagos = [],
       items = [],
       gravado = 0,
@@ -39,6 +53,23 @@ const registrarVentaService = {
       igv = 0,
       total = 0
     } = payload
+
+    const pagosArr = Array.isArray(pagos) ? pagos : []
+    if (pagosArr.some((p) => Number(p?.monto || 0) < 0 || Number.isNaN(Number(p?.monto || 0)))) {
+      const error = new Error('No se permiten montos de pago negativos o inválidos (R169).')
+      error.statusCode = 422
+      throw error
+    }
+
+    const pagosCredito = pagosArr.filter(esMetodoCreditoPago)
+    const pagosContado = pagosArr.filter((p) => !esMetodoCreditoPago(p))
+    const esCredito = String(tipo_pago_id || '') === '2' || Boolean(es_credito) || pagosCredito.length > 0
+
+    if (esCredito && pagosContado.length > 0) {
+      const error = new Error('No se permite pago mixto entre Crédito y métodos al contado (R168).')
+      error.statusCode = 422
+      throw error
+    }
 
     if (!branchId) {
       const error = new Error('El usuario no tiene una sucursal activa')
@@ -58,6 +89,19 @@ const registrarVentaService = {
       const error = new Error('Para montos mayores o iguales a S/. 700.00 SUNAT exige identificar al cliente con DNI o RUC.')
       error.statusCode = 422
       throw error
+    }
+
+    if (esCredito) {
+      if (totalNum < 0 || (totalNum === 0 && items.length === 0)) {
+        const error = new Error('El monto total de la venta al crédito debe ser mayor a S/ 0.00 (R169).')
+        error.statusCode = 422
+        throw error
+      }
+      if (!isUUID(cliente_id) || esClienteGenerico) {
+        const error = new Error('Para vender al crédito debe seleccionar un cliente real identificado (R167).')
+        error.statusCode = 422
+        throw error
+      }
     }
 
     // Obtener turno activo del usuario en la sucursal (RN-V01 y RN-V02)
@@ -86,7 +130,7 @@ const registrarVentaService = {
     // Validación de concurrencia: Si proviene de preventa, verificar que no esté ya PROCESADA
     if (preventa_id) {
       const pv = await ventasRepository.getPreventaEstado(preventa_id)
-      if (pv && pv.estado === 'PROCESADA') {
+      if (pv && (pv.estado === 'PROCESADA' || pv.estado === 'PROCESADO')) {
         const error = new Error('Esta preventa ya ha sido procesada previamente. No se puede cobrar dos veces.')
         error.statusCode = 400
         throw error
@@ -180,6 +224,117 @@ const registrarVentaService = {
       const igvInt = Math.round(igvTotalCalc * factorPrecio)
       const totalVentaInt = Math.round(totalVisual * factorPrecio)
 
+      // Validar y construir cronograma de crédito si aplica (R167 - R170)
+      let diasCreditoNum = null
+      let cuotasCreditoNum = null
+      let cronogramaCredito = []
+      let fechaVencimientoCredito = null
+      const hoyLima = getFechaLimaIso()
+
+      if (esCredito) {
+        if (totalVentaInt <= 0) {
+          const error = new Error('El monto total de la venta al crédito debe ser mayor a S/ 0.00 (R169).')
+          error.statusCode = 422
+          throw error
+        }
+
+        const [clienteRow] = await tx
+          .select({
+            id: schema.clientes.id,
+            numero_documento: schema.clientes.numero_documento,
+            nombre_razon_social: schema.clientes.nombre_razon_social,
+            estado_credito: schema.clientes.estado_credito,
+            limite_credito_int: schema.clientes.limite_credito_int,
+            saldo_utilizado_int: schema.clientes.saldo_utilizado_int,
+            dias_credito_pactado: schema.clientes.dias_credito_pactado,
+            cantidad_cuotas: schema.clientes.cantidad_cuotas
+          })
+          .from(schema.clientes)
+          .where(eq(schema.clientes.id, cliente_id))
+          .for('update')
+          .limit(1)
+
+        if (!clienteRow) {
+          const error = new Error('El cliente seleccionado para el crédito no existe (R167).')
+          error.statusCode = 422
+          throw error
+        }
+
+        const docCli = String(clienteRow.numero_documento || '').trim()
+        const nomCli = String(clienteRow.nombre_razon_social || '').trim().toUpperCase()
+        if (!docCli || docCli === '99999999' || docCli === '00000000' || nomCli === 'VARIOS') {
+          const error = new Error('El cliente genérico no puede realizar compras al crédito (R167).')
+          error.statusCode = 422
+          throw error
+        }
+
+        if (clienteRow.estado_credito && String(clienteRow.estado_credito).toUpperCase() !== 'NORMAL') {
+          const error = new Error(`El crédito del cliente se encuentra en estado ${clienteRow.estado_credito} (R167).`)
+          error.statusCode = 422
+          throw error
+        }
+
+        const limiteCli = Number(clienteRow.limite_credito_int || 0)
+        const usadoCli = Number(clienteRow.saldo_utilizado_int || 0)
+        if (limiteCli > 0 && usadoCli + totalVentaInt > limiteCli) {
+          const error = new Error('La venta excede el límite de crédito disponible del cliente (R169).')
+          error.statusCode = 422
+          throw error
+        }
+
+        const cfg = credito_config || {}
+        const rawDias = cfg.cant_dias_credito !== undefined ? cfg.cant_dias_credito : cant_dias_credito
+        const rawCuotas = cfg.cant_cuotas !== undefined ? cfg.cant_cuotas : cant_cuotas
+
+        diasCreditoNum = rawDias !== undefined ? Number(rawDias) : Number(clienteRow.dias_credito_pactado || 30)
+        cuotasCreditoNum = rawCuotas !== undefined ? Number(rawCuotas) : Number(clienteRow.cantidad_cuotas || 1)
+
+        cronogramaCredito = construirCronogramaCreditoVenta({
+          montoTotalInt: totalVentaInt,
+          cantDiasCredito: diasCreditoNum,
+          cantCuotas: cuotasCreditoNum,
+          fechaEmision: hoyLima
+        })
+
+        if (Array.isArray(cfg.cuotas) && cfg.cuotas.length > 0) {
+          if (cfg.cuotas.length !== cuotasCreditoNum) {
+            const error = new Error('La cantidad de cuotas enviadas no coincide con cant_cuotas (R169).')
+            error.statusCode = 422
+            throw error
+          }
+          const customCuotas = cfg.cuotas.map((c, idx) => {
+            const montoC = Math.round(Number(c.monto || 0) * factorPrecio)
+            const fechaP = String(c.fecha_programada || '').slice(0, 10)
+            if (!Number.isFinite(montoC) || montoC <= 0) {
+              const err = new Error(`La cuota ${idx + 1} debe tener un monto mayor a 0 (R169).`)
+              err.statusCode = 422
+              throw err
+            }
+            if (!fechaP || fechaP < hoyLima) {
+              const err = new Error(`La cuota ${idx + 1} no puede tener una fecha de cobro pasada (R169).`)
+              err.statusCode = 422
+              throw err
+            }
+            return {
+              numero_cuota: Number(c.numero_cuota || idx + 1),
+              subcuota: 0,
+              monto: montoC,
+              fecha_programada: fechaP,
+              estado: 'PENDIENTE'
+            }
+          })
+          const sumaCustom = customCuotas.reduce((acc, c) => acc + c.monto, 0)
+          if (sumaCustom !== totalVentaInt) {
+            const error = new Error('La suma de las cuotas de crédito debe cuadrar exactamente con el total de la venta (R169).')
+            error.statusCode = 422
+            throw error
+          }
+          cronogramaCredito = customCuotas
+        }
+
+        fechaVencimientoCredito = cronogramaCredito[cronogramaCredito.length - 1]?.fecha_programada || hoyLima
+      }
+
       // B. Insertar cabecera de la Venta
       const [nuevaVenta] = await tx
         .insert(schema.ventas)
@@ -203,9 +358,11 @@ const registrarVentaService = {
           total_venta: totalVentaInt,
           observacion_venta: observaciones || null,
           estado: 'EMITIDO',
-          estado_pago: 'PAGADO',
+          tipo_pago_id: esCredito ? '2' : '1',
+          estado_pago: esCredito ? 'PENDIENTE' : 'PAGADO',
           facturado: false,
-          fecha_emision: sql`NOW()`
+          fecha_emision: sql`NOW()`,
+          fecha_vencimiento: fechaVencimientoCredito || sql`NOW()`
         })
         .returning()
 
@@ -598,28 +755,63 @@ const registrarVentaService = {
         }
       }
 
-      // E. Insertar métodos de pago en ventas_pagos
-      for (const p of pagos) {
-        const montoInt = Math.round(Number(p.monto || 0) * factorPrecio)
+      // E. Insertar métodos de pago en ventas_pagos y Cuentas por Cobrar si aplica (R170)
+      let cuentaPorCobrar = null
+      if (esCredito) {
+        const metodoCredId = String(pagosCredito[0]?.tipo_metodo_pago_id || pagosCredito[0]?.metodo_pago_id || '4')
         await tx.insert(schema.ventas_pagos).values({
           branch_id: branchId,
           venta_id: nuevaVenta.id,
           usuario_id: usuarioId,
-          numero_cuota: 1,
-          metodo_pago_id: String(p.tipo_metodo_pago_id || '1'),
-          monto: montoInt,
-          numero_operacion: p.referencia || null,
-          estado: 'PAGADO',
-          fecha_pago: sql`NOW()`
+          numero_cuota: cronogramaCredito.length,
+          metodo_pago_id: metodoCredId,
+          monto: totalVentaInt,
+          fecha_programada: fechaVencimientoCredito,
+          fecha_pago: null,
+          estado: 'PENDIENTE',
+          observacion: `Crédito ${diasCreditoNum} días / ${cronogramaCredito.length} cuota(s)`
         })
+
+        const cxcRes = await cuentasPorCobrarService.crearCuentaPorCobrarTx(tx, {
+          branchId,
+          userId: usuarioId,
+          clienteId: cliente_id,
+          ventaId: nuevaVenta.id,
+          moneda: 'PEN',
+          tipoCambio: 1,
+          montoTotalInt: totalVentaInt,
+          cantDiasCredito: diasCreditoNum,
+          cantCuotas: cuotasCreditoNum,
+          cronograma: cronogramaCredito,
+          fechaEmision: hoyLima,
+          observacion: observaciones || `Venta ${numeroComprobante} al crédito`,
+          ipOrigen,
+          actualizarSaldoCliente: true
+        })
+        cuentaPorCobrar = cxcRes.cuenta
+      } else {
+        for (const p of pagosArr) {
+          const montoInt = Math.round(Number(p.monto || 0) * factorPrecio)
+          await tx.insert(schema.ventas_pagos).values({
+            branch_id: branchId,
+            venta_id: nuevaVenta.id,
+            usuario_id: usuarioId,
+            numero_cuota: 1,
+            metodo_pago_id: String(p.tipo_metodo_pago_id || p.metodo_pago_id || '1'),
+            monto: montoInt,
+            numero_operacion: p.referencia || null,
+            estado: 'PAGADO',
+            fecha_pago: sql`NOW()`
+          })
+        }
       }
 
-      // F. Actualizar preventa a 'PROCESADA' si venía de preventa
+      // F. Actualizar preventa a 'PROCESADO' si venía de preventa
       if (preventa_id) {
         await tx
           .update(schema.pre_ventas)
           .set({
-            estado: 'PROCESADA',
+            estado: 'PROCESADO',
             updated_at: sql`NOW()`
           })
           .where(eq(schema.pre_ventas.id, preventa_id))
@@ -628,7 +820,8 @@ const registrarVentaService = {
       return {
         ...nuevaVenta,
         numero: `${serieAsignada}-${String(correlativoAsignado).padStart(8, '0')}`,
-        facturado: false
+        facturado: false,
+        cuenta_por_cobrar_id: cuentaPorCobrar?.id || null
       }
     })
   }

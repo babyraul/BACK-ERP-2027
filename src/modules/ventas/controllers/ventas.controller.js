@@ -66,8 +66,9 @@ const ventasController = {
       const branchId = request.user?.branch_id
       const usuarioId = request.user?.id
       const empresaId = request.user?.empresa_id || null
+      const ipOrigen = request.ip || null
 
-      const ventaRegistrada = await ventasService.registrarVenta(request.body, { branchId, usuarioId, empresaId })
+      const ventaRegistrada = await ventasService.registrarVenta(request.body, { branchId, usuarioId, empresaId, ipOrigen })
 
       return reply.code(201).send({
         success: true,
@@ -87,8 +88,11 @@ const ventasController = {
       const { id } = request.params
       const { motivo } = request.body || {}
       const usuarioId = request.user?.id
+      const branchId = request.user?.branch_id || null
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
+      const ipOrigen = request.ip || null
 
-      const venta = await ventasService.anularVenta(id, { motivo, usuarioId })
+      const venta = await ventasService.anularVenta(id, { motivo, usuarioId, branchId, esSuperAdmin, ipOrigen })
 
       return reply.code(200).send({
         success: true,

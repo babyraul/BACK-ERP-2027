@@ -45,7 +45,20 @@ const CATALOGO_OFICIAL_ESPECIALES = [
   { modulos: ['MOVALMACEN'], codigo: 'movalmacen.modificar_precio_venta', nombre: 'Modificar precio de venta en ingreso', descripcion: 'Permite editar el precio de venta al registrar movimientos de almacén' },
   { modulos: ['EMPRESAS'], codigo: 'empresas.modulos', nombre: 'Asignar módulos y configuraciones a empresas', descripcion: 'Permite habilitar módulos contratados y banderas operativas por empresa' },
   { modulos: ['PRODUCTOS'], codigo: 'productos.vender_bajo_costo', nombre: 'Autorizar precio de venta bajo costo', descripcion: 'Permite guardar precios de venta menores al precio de costo cuando aplica restricción' },
-  { modulos: ['LISTVENTAS'], codigo: 'listventas.anular', nombre: 'Anular comprobantes de venta', descripcion: 'Permite anular ventas emitidas y restituir atómicamente el stock' }
+  { modulos: ['LISTVENTAS'], codigo: 'listventas.anular', nombre: 'Anular comprobantes de venta', descripcion: 'Permite anular ventas emitidas y restituir atómicamente el stock' },
+  { modulos: ['LISTVENTAS'], codigo: 'listventas.ver_totales', nombre: 'Ver totales y exportar ventas', descripcion: 'Permite ver tarjetas resumen de totales y exportar el reporte de ventas a Excel' },
+  { modulos: ['LISTVENTAS'], codigo: 'listventas.ver_columna_total', nombre: 'Ver columna Total y detalle en ventas', descripcion: 'Permite visualizar columna Total, abrir detalle del comprobante y reimprimir historial completo' },
+  { modulos: ['LISTVENTAS'], codigo: 'listventas.ver_info_pagos', nombre: 'Ver medios y montos de pago en ventas', descripcion: 'Permite visualizar los medios y montos de pago en el listado y exportación de ventas' },
+
+  { modulos: ['LISTVALES', 'VALES'], codigo: 'vales.ver_totales', nombre: 'Ver totales y exportar vales', descripcion: 'Permite ver tarjetas resumen de totales y exportar el reporte de vales a Excel' },
+  { modulos: ['LISTVALES', 'VALES'], codigo: 'vales.ver_columna_total', nombre: 'Ver columna Total y detalle en vales', descripcion: 'Permite visualizar columna Total y abrir detalle de vales de venta' },
+  { modulos: ['LISTVALES', 'VALES'], codigo: 'vales.ver_info_pagos', nombre: 'Ver medios y montos de pago en vales', descripcion: 'Permite visualizar medios y montos de pago en vales de venta' },
+  { modulos: ['LISTVALES', 'VALES'], codigo: 'vales.cambiar_fechas', nombre: 'Cambiar rango de fechas en vales', descripcion: 'Permite filtrar vales por rangos de fechas distintos al día actual' },
+
+  { modulos: ['CUECOBRAR'], codigo: 'cuecobrar.cobrar', nombre: 'Registrar cobros y abonos CxC', descripcion: 'Permite cobrar cuotas, registrar abonos parciales y cobros masivos de clientes' },
+  { modulos: ['CUECOBRAR'], codigo: 'cuecobrar.reprogramar', nombre: 'Reprogramar cuotas CxC', descripcion: 'Permite ajustar fechas y montos de cuotas pendientes de cobro' },
+  { modulos: ['CUECOBRAR'], codigo: 'cuecobrar.extornar', nombre: 'Extornar cobros CxC', descripcion: 'Permite anular/extornar cobros registrados con trazabilidad contable' },
+  { modulos: ['CUECOBRAR'], codigo: 'cuecobrar.cobrar_en_caja_turno', nombre: 'Cobrar CxC en Caja POS', descripcion: 'Permite usar destino_fondo = CAJA_TURNO para ingresar cobros de crédito en Caja POS' }
 ]
 
 function httpError(statusCode, message) {

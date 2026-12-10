@@ -303,6 +303,10 @@ function calcularConsumoCapasFifo({ capasActivas = [], salidaCantBase, factorVol
 // Cálculos de Cuentas por Pagar (Saldos, Cronogramas y Abonos Parciales)
 // ============================================================================
 
+function getFechaLimaIso(dateInput = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Lima' }).format(dateInput)
+}
+
 function addDaysIso(dateStr, days) {
   const d = new Date(`${String(dateStr).slice(0, 10)}T00:00:00Z`)
   d.setUTCDate(d.getUTCDate() + days)
@@ -326,9 +330,15 @@ function sumarMontosPagados(detalles = []) {
     .reduce((acc, d) => acc + Number(d.monto_pagado || 0), 0)
 }
 
+function sumarMontosCobrados(detalles = []) {
+  return (Array.isArray(detalles) ? detalles : [])
+    .filter((d) => ['PAGADO', 'PARCIAL'].includes(d.estado))
+    .reduce((acc, d) => acc + Number(d.monto_cobrado || 0), 0)
+}
+
 function construirCronogramaCuotas({ montoTotalInt, tipoPagoId = '12', cantCuotas = 1, cantDias = 0, fechaEmision }) {
   const total = Math.max(0, Math.round(Number(montoTotalInt || 0)))
-  const esCredito = String(tipoPagoId) === '6'
+  const esCredito = String(tipoPagoId) === '6' || String(tipoPagoId) === '2'
   const n = esCredito ? Math.max(1, Number(cantCuotas || 1)) : 1
   const diasTotales = esCredito ? Math.max(1, Number(cantDias || 30)) : 0
 
@@ -348,6 +358,43 @@ function construirCronogramaCuotas({ montoTotalInt, tipoPagoId = '12', cantCuota
       subcuota: 0,
       monto: i === n ? cuotaBase + resto : cuotaBase,
       fecha_programada: addDaysIso(fechaEmision, dias),
+      estado: 'PENDIENTE'
+    })
+  }
+  return cuotas
+}
+
+function construirCronogramaCreditoVenta({ montoTotalInt, cantDiasCredito, cantCuotas, fechaEmision }) {
+  const total = Number(montoTotalInt)
+  const diasTotales = Number(cantDiasCredito)
+  const n = Number(cantCuotas)
+
+  if (!Number.isInteger(total) || total <= 0) {
+    throw createOpError('El monto total de la venta al crédito debe ser mayor a S/ 0.00 (R169).', 422, 'CREDITO_MONTO_INVALIDO')
+  }
+  if (!Number.isInteger(diasTotales) || diasTotales < 1) {
+    throw createOpError('La cantidad de días de crédito debe ser un entero mayor o igual a 1 (R169).', 422, 'CREDITO_DIAS_INVALIDO')
+  }
+  if (!Number.isInteger(n) || n < 1) {
+    throw createOpError('La cantidad de cuotas debe ser un entero mayor o igual a 1 (R169).', 422, 'CREDITO_CUOTAS_INVALIDO')
+  }
+
+  const cuotaBase = Math.floor(total / n)
+  if (cuotaBase < 1) {
+    throw createOpError('El monto por cuota no puede ser menor a S/ 0.01 (R169).', 422, 'CREDITO_CUOTA_MINIMA')
+  }
+
+  const fechaBase = fechaEmision ? String(fechaEmision).slice(0, 10) : getFechaLimaIso()
+  const resto = total - cuotaBase * n
+  const cuotas = []
+
+  for (let i = 1; i <= n; i++) {
+    const dias = i === n ? diasTotales : Math.max(1, Math.round((diasTotales * i) / n))
+    cuotas.push({
+      numero_cuota: i,
+      subcuota: 0,
+      monto: i === n ? cuotaBase + resto : cuotaBase,
+      fecha_programada: addDaysIso(fechaBase, dias),
       estado: 'PENDIENTE'
     })
   }
@@ -457,9 +504,12 @@ module.exports = {
   calcularSalidaPromedio,
   calcularConsumoCapasFifo,
   addDaysIso,
+  getFechaLimaIso,
   calcularEstadoCuenta,
   sumarMontosPagados,
+  sumarMontosCobrados,
   construirCronogramaCuotas,
+  construirCronogramaCreditoVenta,
   calcularSplitAbonoParcial,
   validarDesgloseTributario,
   calcularSaldoSistemaCaja,

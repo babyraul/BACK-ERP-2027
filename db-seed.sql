@@ -2264,7 +2264,7 @@ VALUES
 ON CONFLICT DO NOTHING;
 
 -- ============================================================================
--- Módulos del Sistema (4 contenedores MODULO + 24 sub-módulos MENU)
+-- Módulos del Sistema (4 contenedores MODULO + 25 sub-módulos MENU)
 -- ============================================================================
 INSERT INTO modulos (codigo, nombre, descripcion, padre_id, ruta, tipo, orden, icon, activo)
 VALUES
@@ -2304,13 +2304,14 @@ FROM (
     ('GESVENTAS', 'LISTVALES', 'LISTA DE VALES', NULL, NULL, 3, 'fa-solid fa-table-list'),
     ('GESVENTAS', 'FACTURACION', 'FACTURACION ELECTRONICA', NULL, NULL, 4, 'fa-solid fa-file-export'),
     ('GESVENTAS', 'GUIAS', 'GUIAS REMISION', NULL, NULL, 5, 'fa-solid fa-truck-fast'),
-    ('GESVENTAS', 'PRECIOS', 'LISTA DE PRECIOS', NULL, '/consultar-precios', 6, 'fa-solid fa-boxes-stacked')
+    ('GESVENTAS', 'PRECIOS', 'LISTA DE PRECIOS', NULL, '/consultar-precios', 6, 'fa-solid fa-boxes-stacked'),
+    ('GESVENTAS', 'CUECOBRAR', 'CUENTAS POR COBRAR', NULL, NULL, 7, 'fa-solid fa-hand-holding-dollar')
 ) AS v(padre_codigo, codigo, nombre, descripcion, ruta, orden, icon)
 INNER JOIN modulos p ON p.codigo = v.padre_codigo
 ON CONFLICT (codigo) DO NOTHING;
 
 -- ============================================================================
--- Permisos CRUD Base (4 acciones x 24 menús = 96 permisos)
+-- Permisos CRUD Base (4 acciones x 25 menús = 100 permisos)
 -- ============================================================================
 INSERT INTO permisos (modulo_id, codigo, nombre, descripcion)
 SELECT
@@ -2330,7 +2331,7 @@ WHERE m.tipo = 'MENU'
 ON CONFLICT (codigo) DO NOTHING;
 
 -- ============================================================================
--- Catálogo Oficial de Permisos Especiales (31 permisos)
+-- Catálogo Oficial de Permisos Especiales (42 permisos)
 -- ============================================================================
 INSERT INTO permisos (modulo_id, codigo, nombre, descripcion)
 SELECT m.id, p.codigo, p.nombre, p.descripcion
@@ -2370,7 +2371,20 @@ FROM (
     ('MOVALMACEN', 'movalmacen.modificar_precio_venta', 'Modificar precio de venta en ingreso', 'Permite editar el precio de venta al registrar movimientos de almacén'),
     ('EMPRESAS', 'empresas.modulos', 'Asignar módulos y configuraciones a empresas', 'Permite habilitar módulos contratados y banderas operativas por empresa'),
     ('PRODUCTOS', 'productos.vender_bajo_costo', 'Autorizar precio de venta bajo costo', 'Permite guardar precios de venta menores al precio de costo cuando aplica restricción'),
-    ('LISTVENTAS', 'listventas.anular', 'Anular comprobantes de venta', 'Permite anular ventas emitidas y restituir atómicamente el stock')
+    ('LISTVENTAS', 'listventas.anular', 'Anular comprobantes de venta', 'Permite anular ventas emitidas y restituir atómicamente el stock'),
+    ('LISTVENTAS', 'listventas.ver_totales', 'Ver totales y exportar ventas', 'Permite ver tarjetas resumen de totales y exportar el reporte de ventas a Excel'),
+    ('LISTVENTAS', 'listventas.ver_columna_total', 'Ver columna Total y detalle en ventas', 'Permite visualizar columna Total, abrir detalle del comprobante y reimprimir historial completo'),
+    ('LISTVENTAS', 'listventas.ver_info_pagos', 'Ver medios y montos de pago en ventas', 'Permite visualizar los medios y montos de pago en el listado y exportación de ventas'),
+
+    ('LISTVALES', 'vales.ver_totales', 'Ver totales y exportar vales', 'Permite ver tarjetas resumen de totales y exportar el reporte de vales a Excel'),
+    ('LISTVALES', 'vales.ver_columna_total', 'Ver columna Total y detalle en vales', 'Permite visualizar columna Total y abrir detalle de vales de venta'),
+    ('LISTVALES', 'vales.ver_info_pagos', 'Ver medios y montos de pago en vales', 'Permite visualizar medios y montos de pago en vales de venta'),
+    ('LISTVALES', 'vales.cambiar_fechas', 'Cambiar rango de fechas en vales', 'Permite filtrar vales por rangos de fechas distintos al día actual'),
+
+    ('CUECOBRAR', 'cuecobrar.cobrar', 'Registrar cobros y abonos CxC', 'Permite cobrar cuotas, registrar abonos parciales y cobros masivos de clientes'),
+    ('CUECOBRAR', 'cuecobrar.reprogramar', 'Reprogramar cuotas CxC', 'Permite ajustar fechas y montos de cuotas pendientes de cobro'),
+    ('CUECOBRAR', 'cuecobrar.extornar', 'Extornar cobros CxC', 'Permite anular/extornar cobros registrados con trazabilidad contable'),
+    ('CUECOBRAR', 'cuecobrar.cobrar_en_caja_turno', 'Cobrar CxC en Caja POS', 'Permite usar destino_fondo = CAJA_TURNO para ingresar cobros de crédito en Caja POS')
 ) AS p(mod_codigo, codigo, nombre, descripcion)
 INNER JOIN modulos m ON m.codigo = p.mod_codigo
 ON CONFLICT (codigo) DO NOTHING;
