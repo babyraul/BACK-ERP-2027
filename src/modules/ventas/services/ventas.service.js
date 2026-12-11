@@ -3,7 +3,7 @@
 const ventasRepository = require('../repositories/ventas.repository')
 const registrarVentaService = require('./registrarVenta.service')
 const anularVentaService = require('./anularVenta.service')
-const { getFactores, toVolumenVisual } = require('../../../utils/factores')
+const { getFactores, toVolumenVisual, calcularStockPresentacion } = require('../../../utils/factores')
 
 /**
  * Servicio de Dominio para Gestión y Consulta de Ventas
@@ -26,32 +26,53 @@ const ventasService = {
     })
   },
 
-  // Obtener detalle completo de venta por ID (ítems, pagos y combos)
-  async obtenerVentaPorId(id) {
+  // Obtener detalle completo de venta por ID (ítems, pagos, combos y stock vigente R162/R177)
+  async obtenerVentaPorId(id, { branchId = null, esSuperAdmin = false } = {}) {
     const { factorPrecio, factorVolumen } = await getFactores()
 
-    const venta = await ventasRepository.getVentaById(id, factorPrecio)
+    const venta = await ventasRepository.getVentaById(id, factorPrecio, { branchId, esSuperAdmin })
     if (!venta) {
       const error = new Error('Venta no encontrada')
       error.statusCode = 404
       throw error
     }
 
+    if (!esSuperAdmin && branchId && venta.branch_id && venta.branch_id !== branchId) {
+      const error = new Error('No tiene permisos para consultar comprobantes de otra sucursal (R01/R162).')
+      error.statusCode = 403
+      throw error
+    }
+
     const rawItems = await ventasRepository.getDetalleVenta(id, factorPrecio)
     const detalleVentaIds = rawItems.map((it) => it.id).filter(Boolean)
+    const prodIds = [...new Set(rawItems.map((it) => it.producto_id).filter(Boolean))]
 
     const comboDetallesVentaMap = await ventasRepository.getComboDetallesByVentaDetalleIds(detalleVentaIds, {
       factorPrecio,
       factorVolumen
     })
 
+    let stockBaseMap = {}
+    if (prodIds.length > 0) {
+      try {
+        stockBaseMap = (await ventasRepository.getStockBaseByProdIds(prodIds, branchId || venta.branch_id)) || {}
+      } catch {
+        stockBaseMap = {}
+      }
+    }
+
     const items = rawItems.map((it) => {
       const unidad = it.presentacion_unidad_medida_id || it.producto_unidad_medida_id || 'NIU'
+      const multiplicaPor = Math.max(1, Number(it.multiplica_por || 1))
+      const saldoBaseVisual = toVolumenVisual(Number(stockBaseMap[it.producto_id] || 0), factorVolumen)
+      const stockVigente = calcularStockPresentacion(saldoBaseVisual, multiplicaPor)
       return {
         ...it,
+        presentacion_nombre: it.presentacion_nombre || 'PRINCIPAL',
         unidad_medida_id: unidad,
         cantidad: toVolumenVisual(it.cantidad, factorVolumen),
         cantidad_raw: Number(it.cantidad || 0),
+        stock_actual_vigente: stockVigente,
         combo_detalles: comboDetallesVentaMap[it.id] || []
       }
     })

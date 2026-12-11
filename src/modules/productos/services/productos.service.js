@@ -718,9 +718,8 @@ const productosService = {
           }
         }
 
-        await productosRepository.deletePresentacionesByProductoIdTx(tx, id)
-
         const filasPres = presNormalizadas.map((pres) => ({
+          id: pres.id || undefined,
           producto_uuid: id,
           nombre: pres.nombre,
           cod_barra: pres.cod_barra || null,
@@ -738,7 +737,7 @@ const productosService = {
           activo: pres.activo
         }))
 
-        const nuevasPres = await productosRepository.insertPresentacionesTx(tx, filasPres)
+        const nuevasPres = await productosRepository.syncPresentacionesTx(tx, id, filasPres)
         presActualizadas = nuevasPres.map((pres) => ({
           ...pres,
           precio_costo: Number(pres.precio_costo || 0) / factorPrecio,

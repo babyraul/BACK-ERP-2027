@@ -284,6 +284,111 @@ const productosRepository = {
     return tx.delete(schema.presentaciones).where(eq(schema.presentaciones.producto_uuid, productoId))
   },
 
+  // Sincronizar presentaciones preservando UUIDs existentes y aplicando baja lógica si hay historial (R176)
+  async syncPresentacionesTx(tx, productoId, filasPres = []) {
+    const existentes = await tx
+      .select()
+      .from(schema.presentaciones)
+      .where(eq(schema.presentaciones.producto_uuid, productoId))
+
+    const usadosIds = new Set()
+    const resultados = []
+
+    const findMatch = (fila) => {
+      if (fila.id) {
+        const byId = existentes.find((e) => e.id === fila.id && !usadosIds.has(e.id))
+        if (byId) return byId
+      }
+      const um = String(fila.unidad_medida_id || 'NIU').trim()
+      const mult = Number(fila.multiplica_por || 1)
+      const byUmMult = existentes.find(
+        (e) =>
+          !usadosIds.has(e.id) &&
+          String(e.unidad_medida_id || 'NIU').trim() === um &&
+          Number(e.multiplica_por || 1) === mult
+      )
+      if (byUmMult) return byUmMult
+
+      const nombreNorm = String(fila.nombre || '').trim().toUpperCase()
+      return existentes.find(
+        (e) => !usadosIds.has(e.id) && String(e.nombre || '').trim().toUpperCase() === nombreNorm
+      ) || null
+    }
+
+    for (const rawFila of filasPres) {
+      const { id: _ignoredId, ...valores } = rawFila
+      const match = findMatch(rawFila)
+
+      if (match) {
+        usadosIds.add(match.id)
+        const [updated] = await tx
+          .update(schema.presentaciones)
+          .set({
+            ...valores,
+            updated_at: sql`NOW()`
+          })
+          .where(eq(schema.presentaciones.id, match.id))
+          .returning()
+        if (updated) resultados.push(updated)
+      } else {
+        const [inserted] = await tx
+          .insert(schema.presentaciones)
+          .values({
+            ...valores,
+            producto_uuid: productoId
+          })
+          .returning()
+        if (inserted) {
+          usadosIds.add(inserted.id)
+          resultados.push(inserted)
+        }
+      }
+    }
+
+    // Retiradas: soft-delete si tienen historial en ventas, stock o combos; delete si nunca se usaron
+    const retiradas = existentes.filter((e) => !usadosIds.has(e.id))
+    for (const ret of retiradas) {
+      const [enVentas] = await tx
+        .select({ id: schema.detalle_ventas.id })
+        .from(schema.detalle_ventas)
+        .where(eq(schema.detalle_ventas.presentacion_id, ret.id))
+        .limit(1)
+      const [enKardex] = await tx
+        .select({ id: schema.stock.id })
+        .from(schema.stock)
+        .where(eq(schema.stock.presentacion_id, ret.id))
+        .limit(1)
+      const [enStockActual] = await tx
+        .select({ id: schema.stock_actual.id })
+        .from(schema.stock_actual)
+        .where(eq(schema.stock_actual.presentacion_id, ret.id))
+        .limit(1)
+      const [enCombos] = await tx
+        .select({ id: schema.combo_detalles.id })
+        .from(schema.combo_detalles)
+        .where(
+          or(
+            eq(schema.combo_detalles.presentacion_combo_id, ret.id),
+            eq(schema.combo_detalles.presentacion_componente_id, ret.id)
+          )
+        )
+        .limit(1)
+
+      if (enVentas || enKardex || enStockActual || enCombos) {
+        if (ret.activo !== false) {
+          await tx
+            .update(schema.presentaciones)
+            .set({ activo: false, updated_at: sql`NOW()` })
+            .where(eq(schema.presentaciones.id, ret.id))
+        }
+      } else {
+        await tx.delete(schema.presentaciones).where(eq(schema.presentaciones.id, ret.id))
+      }
+    }
+
+    return resultados.sort((a, b) => Number(a.multiplica_por || 1) - Number(b.multiplica_por || 1))
+  },
+
   // Inactivar producto (Soft delete / Baja lógica)
   async deleteProducto(id) {
     const [inactivado] = await db

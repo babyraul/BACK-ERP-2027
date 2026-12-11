@@ -47,7 +47,9 @@ const ventasController = {
   async obtenerPorId(request, reply) {
     try {
       const { id } = request.params
-      const data = await ventasService.obtenerVentaPorId(id)
+      const branchId = request.user?.branch_id || null
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
+      const data = await ventasService.obtenerVentaPorId(id, { branchId, esSuperAdmin })
 
       return reply.code(200).send({
         success: true,

@@ -35,11 +35,11 @@ const ventasRepository = {
     END`
 
     if (fechaInicio) {
-      conditions.push(sql`DATE(${fechaEfectivaExpr}) >= ${fechaInicio}::date`)
+      conditions.push(sql`DATE((${fechaEfectivaExpr}) AT TIME ZONE 'America/Lima') >= ${fechaInicio}::date`)
     }
 
     if (fechaFin) {
-      conditions.push(sql`DATE(${fechaEfectivaExpr}) <= ${fechaFin}::date`)
+      conditions.push(sql`DATE((${fechaEfectivaExpr}) AT TIME ZONE 'America/Lima') <= ${fechaFin}::date`)
     }
 
     if (q && q.trim()) {
@@ -100,17 +100,20 @@ const ventasRepository = {
         cdr_url: schema.ventas.cdr_url,
         pdf_url: schema.ventas.pdf_url,
         observacion_sunat: schema.ventas.observacion_sunat,
+        observacion_venta: schema.ventas.observacion_venta,
+        intentos_envio: schema.ventas.intentos_envio,
+        fecha_vencimiento: schema.ventas.fecha_vencimiento,
         created_at: schema.ventas.created_at,
         tipos_pago: sql`(
-          SELECT STRING_AGG(COALESCE(tmp.nombre, 'Efectivo'), ', ')
+          SELECT STRING_AGG(COALESCE(tmp.nombre, 'Efectivo'), ', ' ORDER BY vp.created_at ASC, vp.id ASC)
           FROM ${schema.ventas_pagos} vp
           LEFT JOIN ${schema.tipo_metodo_pago} tmp ON vp.metodo_pago_id = tmp.id
-          WHERE vp.venta_id = ${schema.ventas.id}
+          WHERE vp.venta_id = ${schema.ventas.id} AND vp.estado != 'ANULADO'
         )`,
         montos_pago: sql`(
-          SELECT STRING_AGG(TO_CHAR(ROUND(CAST(vp.monto AS numeric) / ${factorPrecio}, 2), 'FM999999990.00'), ', ')
+          SELECT STRING_AGG(TO_CHAR(ROUND(CAST(vp.monto AS numeric) / ${factorPrecio}, 2), 'FM999999990.00'), ', ' ORDER BY vp.created_at ASC, vp.id ASC)
           FROM ${schema.ventas_pagos} vp
-          WHERE vp.venta_id = ${schema.ventas.id}
+          WHERE vp.venta_id = ${schema.ventas.id} AND vp.estado != 'ANULADO'
         )`
       })
       .from(schema.ventas)
@@ -118,7 +121,7 @@ const ventasRepository = {
       .leftJoin(schema.sucursales, eq(schema.ventas.branch_id, schema.sucursales.id))
       .leftJoin(schema.cuentas_por_cobrar, eq(schema.cuentas_por_cobrar.venta_id, schema.ventas.id))
       .where(conditions.length > 0 ? and(...conditions) : undefined)
-      .orderBy(desc(schema.ventas.fecha_emision))
+      .orderBy(desc(fechaEfectivaExpr))
 
     if (limit) {
       query = query.limit(limit)
@@ -130,8 +133,13 @@ const ventasRepository = {
     return query
   },
 
-  // Obtener cabecera de venta por ID
-  async getVentaById(id, factorPrecio) {
+  // Obtener cabecera de venta por ID (con aislamiento estricto por sucursal R01/R162 y paridad R178)
+  async getVentaById(id, factorPrecio, { branchId = null, esSuperAdmin = false } = {}) {
+    const conds = [eq(schema.ventas.id, id)]
+    if (!esSuperAdmin && branchId) {
+      conds.push(eq(schema.ventas.branch_id, branchId))
+    }
+
     const [venta] = await db
       .select({
         id: schema.ventas.id,
@@ -139,12 +147,14 @@ const ventasRepository = {
         serie: schema.ventas.serie,
         correlativo: schema.ventas.correlativo,
         branch_id: schema.ventas.branch_id,
+        sucursal_nombre: sql`COALESCE(${schema.sucursales.sucursal_nombre}, ${schema.sucursales.razon_social}, 'Sucursal Principal')`,
         preventa_id: schema.ventas.preventa_id,
         caja_turno_id: schema.ventas.caja_turno_id,
         usuario_id: schema.ventas.usuario_id,
         cliente_id: schema.ventas.cliente_id,
         cliente_nombre: schema.clientes.nombre_razon_social,
         cliente_numero_documento: schema.clientes.numero_documento,
+        cliente_tipo_documento_id: schema.clientes.tipo_documento_id,
         tipo_comprobante_id: schema.ventas.tipo_comprobante_id,
         tipo_documento: sql`CASE 
           WHEN ${schema.ventas.tipo_comprobante_id} = '01' THEN 'factura'
@@ -159,10 +169,25 @@ const ventasRepository = {
           THEN ${schema.ventas.created_at}
           ELSE COALESCE(${schema.ventas.fecha_emision}, ${schema.ventas.created_at})
         END`,
-        gravadas: sql`ROUND(CAST(${schema.ventas.gravadas} AS numeric) / ${factorPrecio}, 2)`,
-        igv: sql`ROUND(CAST(${schema.ventas.igv} AS numeric) / ${factorPrecio}, 2)`,
-        total: sql`ROUND(CAST(${schema.ventas.total_venta} AS numeric) / ${factorPrecio}, 2)`,
+        fecha_vencimiento: schema.ventas.fecha_vencimiento,
+        gravadas: sql`ROUND(CAST(COALESCE(${schema.ventas.gravadas}, 0) AS numeric) / ${factorPrecio}, 2)`,
+        exoneradas: sql`ROUND(CAST(COALESCE(${schema.ventas.exoneradas}, 0) AS numeric) / ${factorPrecio}, 2)`,
+        inafectas: sql`ROUND(CAST(COALESCE(${schema.ventas.inafectas}, 0) AS numeric) / ${factorPrecio}, 2)`,
+        igv: sql`ROUND(CAST(COALESCE(${schema.ventas.igv}, 0) AS numeric) / ${factorPrecio}, 2)`,
+        descuento: sql`ROUND(CAST(COALESCE(${schema.ventas.descuento}, 0) AS numeric) / ${factorPrecio}, 2)`,
+        gratuitas: sql`ROUND(CAST(COALESCE(${schema.ventas.gratuitas}, 0) AS numeric) / ${factorPrecio}, 2)`,
+        total: sql`ROUND(CAST(COALESCE(${schema.ventas.total_venta}, 0) AS numeric) / ${factorPrecio}, 2)`,
         estado: schema.ventas.estado,
+        estado_pago: schema.ventas.estado_pago,
+        tipo_pago_id: schema.ventas.tipo_pago_id,
+        modalidad_pago: sql`CASE WHEN ${schema.ventas.tipo_pago_id} = '2' THEN 'Crédito' ELSE 'Contado' END`,
+        monto_cobrado: sql`ROUND(CAST(CASE WHEN ${schema.ventas.tipo_pago_id} = '2' THEN COALESCE(${schema.cuentas_por_cobrar.monto_cobrado}, 0) ELSE COALESCE(${schema.ventas.total_venta}, 0) END AS numeric) / ${factorPrecio}, 2)`,
+        saldo_pendiente: sql`ROUND(CAST(CASE WHEN ${schema.ventas.tipo_pago_id} = '2' THEN COALESCE(${schema.cuentas_por_cobrar.saldo_pendiente}, 0) ELSE 0 END AS numeric) / ${factorPrecio}, 2)`,
+        cant_dias_credito: schema.cuentas_por_cobrar.cant_dias_credito,
+        cant_cuotas: schema.cuentas_por_cobrar.cant_cuotas,
+        observacion_venta: schema.ventas.observacion_venta,
+        observacion_sunat: schema.ventas.observacion_sunat,
+        intentos_envio: schema.ventas.intentos_envio,
         facturado: schema.ventas.facturado,
         xml_url: schema.ventas.xml_url,
         cdr_url: schema.ventas.cdr_url,
@@ -170,12 +195,15 @@ const ventasRepository = {
       })
       .from(schema.ventas)
       .leftJoin(schema.clientes, eq(schema.ventas.cliente_id, schema.clientes.id))
-      .where(eq(schema.ventas.id, id))
+      .leftJoin(schema.sucursales, eq(schema.ventas.branch_id, schema.sucursales.id))
+      .leftJoin(schema.cuentas_por_cobrar, eq(schema.cuentas_por_cobrar.venta_id, schema.ventas.id))
+      .where(and(...conds))
+      .limit(1)
 
     return venta || null
   },
 
-  // Obtener ítems detallados de una venta
+  // Obtener ítems detallados de una venta (sin mezclar stock_minimo y con datos vivos para duplicación R176/R177)
   async getDetalleVenta(ventaId, factorPrecio) {
     return db
       .select({
@@ -184,15 +212,25 @@ const ventasRepository = {
         producto_codigo: schema.productos.codigo,
         producto_nombre: schema.productos.nombre,
         producto_unidad_medida_id: schema.productos.unidad_medida_id,
+        producto_activo: schema.productos.activo,
+        es_facturable: schema.productos.es_facturable,
+        es_combo: schema.productos.es_combo,
+        tipo_tributo_id: schema.productos.tipo_tributo,
         presentacion_id: schema.detalle_ventas.presentacion_id,
         presentacion_nombre: schema.presentaciones.nombre,
         presentacion_unidad_medida_id: schema.presentaciones.unidad_medida_id,
+        presentacion_activo: schema.presentaciones.activo,
+        multiplica_por: schema.presentaciones.multiplica_por,
+        lote_id: schema.detalle_ventas.lote_id,
         cod_barra: sql`COALESCE(${schema.presentaciones.cod_barra}, ${schema.productos.codigo_barra})`,
-        precio_costo: sql`ROUND(CAST(COALESCE(${schema.presentaciones.precio_costo}, ${schema.productos.stock_minimo}, 0) AS numeric) / ${factorPrecio}, 2)`,
+        precio_costo: sql`ROUND(CAST(COALESCE(${schema.presentaciones.precio_costo}, 0) AS numeric) / ${factorPrecio}, 2)`,
+        precio_venta_actual: sql`ROUND(CAST(COALESCE(${schema.presentaciones.precio_venta}, 0) AS numeric) / ${factorPrecio}, 2)`,
         precio_mayor: sql`ROUND(CAST(COALESCE(${schema.presentaciones.precio_mayor}, 0) AS numeric) / ${factorPrecio}, 2)`,
         precio_especial: sql`ROUND(CAST(COALESCE(${schema.presentaciones.precio_especial}, 0) AS numeric) / ${factorPrecio}, 2)`,
         cantidad: schema.detalle_ventas.cantidad,
         precio_unitario: sql`ROUND(CAST(${schema.detalle_ventas.precio_unitario} AS numeric) / ${factorPrecio}, 2)`,
+        descuento: sql`ROUND(CAST(COALESCE(${schema.detalle_ventas.descuento}, 0) AS numeric) / ${factorPrecio}, 2)`,
+        tipo_afectacion_igv: sql`COALESCE(${schema.detalle_ventas.tipo_afectacion_igv}, 10)`,
         subtotal: sql`ROUND(CAST(${schema.detalle_ventas.subtotal} AS numeric) / ${factorPrecio}, 2)`,
         igv: sql`ROUND(CAST(${schema.detalle_ventas.igv} AS numeric) / ${factorPrecio}, 2)`,
         total: sql`ROUND(CAST(${schema.detalle_ventas.total} AS numeric) / ${factorPrecio}, 2)`
@@ -201,6 +239,29 @@ const ventasRepository = {
       .leftJoin(schema.productos, eq(schema.detalle_ventas.producto_id, schema.productos.id))
       .leftJoin(schema.presentaciones, eq(schema.detalle_ventas.presentacion_id, schema.presentaciones.id))
       .where(eq(schema.detalle_ventas.venta_id, ventaId))
+  },
+
+  // Obtener stock base unificado por producto en una sucursal (para re-hidratar duplicaciones R177)
+  async getStockBaseByProdIds(prodIds = [], branchId = null) {
+    if (!prodIds.length) return {}
+    const conds = [inArray(schema.stock_actual.producto_id, prodIds)]
+    if (branchId) {
+      conds.push(eq(schema.stock_actual.branch_id, branchId))
+    }
+    const rows = await db
+      .select({
+        producto_id: schema.stock_actual.producto_id,
+        saldo_total: sql`COALESCE(SUM(${schema.stock_actual.saldo_actual}), 0)`
+      })
+      .from(schema.stock_actual)
+      .where(and(...conds))
+      .groupBy(schema.stock_actual.producto_id)
+
+    const map = {}
+    rows.forEach((r) => {
+      map[r.producto_id] = Number(r.saldo_total || 0)
+    })
+    return map
   },
 
   // Obtener desglose de combos asociados a detalles de ventas
