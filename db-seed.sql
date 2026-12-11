@@ -2286,7 +2286,7 @@ FROM (
     ('ADMINISTRACION', 'COMBOS', 'GESTION COMBOS', NULL, NULL, 5, 'fa-solid fa-boxes-stacked'),
     ('ADMINISTRACION', 'CLIENTES', 'CLIENTES', NULL, NULL, 6, 'fa-solid fa-users'),
 
-    ('GESCOMPRAS', 'CUEPAGAR', 'CUENTAS POR PAGAR', NULL, NULL, 0, 'fa-solid fa-money-bill-transfer'),
+    ('GESCOMPRAS', 'CUEPAGAR', 'CUENTAS POR PAGAR', NULL, '/cuepagar', 0, 'fa-solid fa-money-bill-transfer'),
     ('GESCOMPRAS', 'LISTCOMPRAS', 'LISTA COMPRAS', NULL, NULL, 0, 'fa-solid fa-table-list'),
     ('GESCOMPRAS', 'MOVALMACEN', 'MOVIMIENTOS DE ALMACÉN', NULL, '/movalmacen', 0, NULL),
 
@@ -2297,6 +2297,7 @@ FROM (
     ('CONFIGURACION', 'SUCURSALES', 'Sucursales', NULL, NULL, 4, NULL),
     ('CONFIGURACION', 'USUARIOS', 'Usuarios', NULL, NULL, 5, NULL),
     ('CONFIGURACION', 'ALMACENES', 'Almacenes', NULL, NULL, 7, NULL),
+    ('CONFIGURACION', 'COMUNICACIONES', 'Comunicaciones WhatsApp', NULL, '/comunicaciones', 8, NULL),
 
     ('GESVENTAS', 'VENDER', 'VENDER', NULL, NULL, 0, 'fa-solid fa-cart-shopping'),
     ('GESVENTAS', 'GESPREVENTAS', 'GESTION PREVENTAS', NULL, NULL, 1, 'fa-solid fa-boxes-packing'),
@@ -2305,7 +2306,7 @@ FROM (
     ('GESVENTAS', 'FACTURACION', 'FACTURACION ELECTRONICA', NULL, NULL, 4, 'fa-solid fa-file-export'),
     ('GESVENTAS', 'GUIAS', 'GUIAS REMISION', NULL, NULL, 5, 'fa-solid fa-truck-fast'),
     ('GESVENTAS', 'PRECIOS', 'LISTA DE PRECIOS', NULL, '/consultar-precios', 6, 'fa-solid fa-boxes-stacked'),
-    ('GESVENTAS', 'CUECOBRAR', 'CUENTAS POR COBRAR', NULL, NULL, 7, 'fa-solid fa-hand-holding-dollar')
+    ('GESVENTAS', 'CUECOBRAR', 'CUENTAS POR COBRAR', NULL, '/cuecobrar', 7, 'fa-solid fa-hand-holding-dollar')
 ) AS v(padre_codigo, codigo, nombre, descripcion, ruta, orden, icon)
 INNER JOIN modulos p ON p.codigo = v.padre_codigo
 ON CONFLICT (codigo) DO NOTHING;
@@ -2316,7 +2317,7 @@ ON CONFLICT (codigo) DO NOTHING;
 INSERT INTO permisos (modulo_id, codigo, nombre, descripcion)
 SELECT
   m.id,
-  LOWER(m.codigo) || '.' || a.accion,
+  LOWER(REPLACE(m.codigo, '-', '_')) || '.' || a.accion,
   a.verbo || ' ' || LOWER(m.nombre),
   'Permiso base CRUD del módulo ' || m.codigo
 FROM modulos m
@@ -2370,6 +2371,7 @@ FROM (
     ('MOVALMACEN', 'movalmacen.modificar_precio_costo', 'Modificar precio de costo en ingreso', 'Permite editar el precio de costo al registrar movimientos de almacén'),
     ('MOVALMACEN', 'movalmacen.modificar_precio_venta', 'Modificar precio de venta en ingreso', 'Permite editar el precio de venta al registrar movimientos de almacén'),
     ('EMPRESAS', 'empresas.modulos', 'Asignar módulos y configuraciones a empresas', 'Permite habilitar módulos contratados y banderas operativas por empresa'),
+    ('EMPRESAS', 'configuracion.editar', 'Editar configuraciones del sistema', 'Permite editar parámetros y configuraciones operativas de comunicación/sistema'),
     ('PRODUCTOS', 'productos.vender_bajo_costo', 'Autorizar precio de venta bajo costo', 'Permite guardar precios de venta menores al precio de costo cuando aplica restricción'),
     ('LISTVENTAS', 'listventas.anular', 'Anular comprobantes de venta', 'Permite anular ventas emitidas y restituir atómicamente el stock'),
     ('LISTVENTAS', 'listventas.ver_totales', 'Ver totales y exportar ventas', 'Permite ver tarjetas resumen de totales y exportar el reporte de ventas a Excel'),
@@ -2384,7 +2386,10 @@ FROM (
     ('CUECOBRAR', 'cuecobrar.cobrar', 'Registrar cobros y abonos CxC', 'Permite cobrar cuotas, registrar abonos parciales y cobros masivos de clientes'),
     ('CUECOBRAR', 'cuecobrar.reprogramar', 'Reprogramar cuotas CxC', 'Permite ajustar fechas y montos de cuotas pendientes de cobro'),
     ('CUECOBRAR', 'cuecobrar.extornar', 'Extornar cobros CxC', 'Permite anular/extornar cobros registrados con trazabilidad contable'),
-    ('CUECOBRAR', 'cuecobrar.cobrar_en_caja_turno', 'Cobrar CxC en Caja POS', 'Permite usar destino_fondo = CAJA_TURNO para ingresar cobros de crédito en Caja POS')
+    ('CUECOBRAR', 'cuecobrar.cobrar_en_caja_turno', 'Cobrar CxC en Caja POS', 'Permite usar destino_fondo = CAJA_TURNO para ingresar cobros de crédito en Caja POS'),
+
+    ('COMUNICACIONES', 'comunicaciones.enviar', 'Enviar mensajes WhatsApp', 'Permite enviar y reintentar mensajes vía Evolution API'),
+    ('COMUNICACIONES', 'comunicaciones.configurar', 'Configurar instancias Evolution API', 'Permite administrar instancias y plantillas de mensajería WhatsApp')
 ) AS p(mod_codigo, codigo, nombre, descripcion)
 INNER JOIN modulos m ON m.codigo = p.mod_codigo
 ON CONFLICT (codigo) DO NOTHING;
