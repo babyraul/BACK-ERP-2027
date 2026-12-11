@@ -258,6 +258,59 @@ const cajasService = {
     return deleted
   },
 
+  async cambiarEstadoGrupoCaja({ identificadorCaja, branchId, seriesIds = [], activo }, { userBranchId, esSuperAdmin } = {}) {
+    if (typeof activo !== 'boolean') {
+      const error = new Error('El estado "activo" (boolean) es obligatorio.')
+      error.statusCode = 400
+      throw error
+    }
+
+    const idenNorm = typeof identificadorCaja === 'string' ? identificadorCaja.trim() : ''
+    const hasIden = Boolean(idenNorm && idenNorm !== 'S/N')
+    const ids = Array.isArray(seriesIds) ? seriesIds.filter(Boolean) : []
+
+    if (!hasIden && ids.length === 0) {
+      const error = new Error('Debe especificar el identificador de la caja o las series a actualizar.')
+      error.statusCode = 400
+      throw error
+    }
+
+    const targetBranchId = !esSuperAdmin && userBranchId ? userBranchId : (branchId || userBranchId || null)
+
+    if (activo === false && hasIden) {
+      const turnoAbierto = await cajasRepository.hasTurnoAbiertoCaja({
+        branchId: targetBranchId,
+        identificadorCaja: idenNorm
+      })
+      if (turnoAbierto) {
+        const error = new Error(
+          `No se puede inactivar la caja "${idenNorm}" porque tiene un turno abierto. Cierre el turno antes de inactivarla.`
+        )
+        error.statusCode = 409
+        throw error
+      }
+    }
+
+    const updated = await cajasRepository.updateEstadoGrupoCaja({
+      branchId: targetBranchId,
+      identificadorCaja: hasIden ? idenNorm : null,
+      seriesIds: ids,
+      activo
+    })
+
+    if (!updated || updated.length === 0) {
+      const error = new Error('No se encontraron series para la caja especificada.')
+      error.statusCode = 404
+      throw error
+    }
+
+    return {
+      actualizadas: updated.length,
+      activo,
+      series: updated
+    }
+  },
+
   // ── TURNOS DE CAJA ───────────────────────────────────────────────────────
   async listarTurnos({ estado, fecha, usuarioId, identificadorCaja, branchId, esSuperAdmin, limit, offset }) {
     const { factorPrecio } = await getFactores()

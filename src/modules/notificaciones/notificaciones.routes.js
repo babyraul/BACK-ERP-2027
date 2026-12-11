@@ -42,22 +42,22 @@ async function notificacionesRoutes(fastify) {
     scoped.get('/configuracion-whatsapp', whatsappController.listarConfiguraciones)
     scoped.post(
       '/configuracion-whatsapp',
-      { preHandler: [scoped.authorize], config: { permission: ['empresas.editar', 'configuracion.editar'] } },
+      { preHandler: [scoped.authorize], config: { permission: ['comunicaciones.configurar', 'comunicaciones.crear', 'empresas.editar', 'configuracion.editar'] } },
       whatsappController.crearConfiguracion
     )
     scoped.put(
       '/configuracion-whatsapp/:id',
-      { preHandler: [scoped.authorize], config: { permission: ['empresas.editar', 'configuracion.editar'] } },
+      { preHandler: [scoped.authorize], config: { permission: ['comunicaciones.configurar', 'comunicaciones.editar', 'empresas.editar', 'configuracion.editar'] } },
       whatsappController.actualizarConfiguracion
     )
     scoped.patch(
       '/configuracion-whatsapp/:id',
-      { preHandler: [scoped.authorize], config: { permission: ['empresas.editar', 'configuracion.editar'] } },
+      { preHandler: [scoped.authorize], config: { permission: ['comunicaciones.configurar', 'comunicaciones.editar', 'empresas.editar', 'configuracion.editar'] } },
       whatsappController.actualizarConfiguracion
     )
     scoped.delete(
       '/configuracion-whatsapp/:id',
-      { preHandler: [scoped.authorize], config: { permission: ['empresas.editar', 'configuracion.editar'] } },
+      { preHandler: [scoped.authorize], config: { permission: ['comunicaciones.configurar', 'comunicaciones.eliminar', 'empresas.editar', 'configuracion.editar'] } },
       whatsappController.eliminarConfiguracion
     )
   })

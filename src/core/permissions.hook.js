@@ -55,6 +55,7 @@ function requirePermission(permisoCodigo) {
         AND ua.activo = true
         AND em.activo = true
         AND p.codigo = ${permisoCodigo}
+        AND p.activo = true
         ${activeEmpresaId ? sql`AND ua.empresa_id = ${activeEmpresaId}` : sql``}
         ${activeBranchId ? sql`AND ua.branch_id = ${activeBranchId}` : sql``}
       LIMIT 1

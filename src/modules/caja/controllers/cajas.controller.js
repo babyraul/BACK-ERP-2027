@@ -111,6 +111,36 @@ const cajasController = {
     }
   },
 
+  // PATCH /api/cajas/grupo/estado (Inactivar/Reactivar todas las series de una caja)
+  async cambiarEstadoGrupo(request, reply) {
+    try {
+      const { identificador_caja, branch_id, series_ids, activo } = request.body || {}
+      const userBranchId = request.user?.branch_id || null
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
+
+      const data = await cajasService.cambiarEstadoGrupoCaja(
+        {
+          identificadorCaja: identificador_caja,
+          branchId: branch_id,
+          seriesIds: series_ids,
+          activo
+        },
+        { userBranchId, esSuperAdmin }
+      )
+      return reply.code(200).send({
+        success: true,
+        message: activo
+          ? `Caja reactivada (${data.actualizadas} serie(s) activadas)`
+          : `Caja inactivada (${data.actualizadas} serie(s) inactivadas)`,
+        data
+      })
+    } catch (error) {
+      request.log.error(error)
+      const statusCode = error.statusCode || 500
+      return reply.code(statusCode).send({ success: false, message: error.message })
+    }
+  },
+
   // GET /api/cajas/turnos
   async listarTurnos(request, reply) {
     try {

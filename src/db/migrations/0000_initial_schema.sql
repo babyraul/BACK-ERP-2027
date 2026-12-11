@@ -47,6 +47,27 @@ CREATE TABLE IF NOT EXISTS "auditoria_compras" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "auditoria_cuentas_por_cobrar" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"branch_id" uuid NOT NULL,
+	"cuenta_por_cobrar_id" uuid NOT NULL,
+	"detalle_id" uuid,
+	"usuario_id" uuid NOT NULL,
+	"accion" varchar(40) NOT NULL,
+	"saldo_anterior" bigint DEFAULT 0 NOT NULL,
+	"monto_afectado" bigint DEFAULT 0 NOT NULL,
+	"saldo_nuevo" bigint DEFAULT 0 NOT NULL,
+	"estado_anterior" varchar(30),
+	"estado_nuevo" varchar(30),
+	"destino_fondo" varchar(20),
+	"banco_id" uuid,
+	"numero_operacion" varchar(100),
+	"motivo" text,
+	"metadata" jsonb,
+	"ip_origen" varchar(45),
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "auditoria_cuentas_por_pagar" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"branch_id" uuid NOT NULL,
@@ -677,6 +698,59 @@ CREATE TABLE IF NOT EXISTS "cotizaciones" (
 	"updated_at" timestamp DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "cuentas_por_cobrar" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"branch_id" uuid NOT NULL,
+	"usuario_id" uuid NOT NULL,
+	"cliente_id" uuid NOT NULL,
+	"venta_id" uuid NOT NULL,
+	"tipo_pago_id" varchar(2) DEFAULT '2' NOT NULL,
+	"moneda" varchar(3) DEFAULT 'PEN' NOT NULL,
+	"tipo_cambio" bigint DEFAULT 1,
+	"monto_total" bigint DEFAULT 0 NOT NULL,
+	"monto_cobrado" bigint DEFAULT 0 NOT NULL,
+	"saldo_pendiente" bigint DEFAULT 0 NOT NULL,
+	"cant_dias_credito" integer DEFAULT 1 NOT NULL,
+	"cant_cuotas" integer DEFAULT 1 NOT NULL,
+	"fecha_emision" date NOT NULL,
+	"fecha_vencimiento" date NOT NULL,
+	"estado" varchar(30) DEFAULT 'PENDIENTE' NOT NULL,
+	"motivo_anulacion" text,
+	"usuario_anulacion_id" uuid,
+	"fecha_anulacion" timestamp,
+	"observacion" text,
+	"sincronizado" boolean DEFAULT false,
+	"created_at" timestamp DEFAULT now(),
+	"updated_at" timestamp DEFAULT now()
+);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "cuentas_por_cobrar_detalle" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"branch_id" uuid NOT NULL,
+	"cuenta_por_cobrar_id" uuid NOT NULL,
+	"cuota_padre_id" uuid,
+	"usuario_id" uuid NOT NULL,
+	"numero_cuota" integer DEFAULT 1 NOT NULL,
+	"subcuota" integer DEFAULT 0 NOT NULL,
+	"metodo_pago_id" varchar(5),
+	"destino_fondo" varchar(20) DEFAULT 'BANCO',
+	"caja_movimiento_id" uuid,
+	"banco_id" uuid,
+	"monto" bigint DEFAULT 0 NOT NULL,
+	"monto_cobrado" bigint DEFAULT 0 NOT NULL,
+	"fecha_programada" date NOT NULL,
+	"fecha_pago" timestamp,
+	"numero_operacion" varchar(100),
+	"grupo_pago_id" uuid,
+	"idempotency_key" varchar(100),
+	"motivo_anulacion" text,
+	"observacion" text,
+	"estado" varchar(30) DEFAULT 'PENDIENTE' NOT NULL,
+	"sincronizado" boolean DEFAULT false,
+	"created_at" timestamp DEFAULT now(),
+	"updated_at" timestamp DEFAULT now()
+);
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "cuentas_por_pagar" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"branch_id" uuid NOT NULL,
@@ -1171,6 +1245,7 @@ CREATE TABLE IF NOT EXISTS "permisos" (
 	"codigo" varchar(100) NOT NULL,
 	"nombre" varchar(150) NOT NULL,
 	"descripcion" text,
+	"activo" boolean DEFAULT true NOT NULL,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL,
 	CONSTRAINT "permisos_codigo_key" UNIQUE("codigo")

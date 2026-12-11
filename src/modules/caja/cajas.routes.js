@@ -18,6 +18,7 @@ async function cajasRoutes(fastify) {
   fastify.get('/validar-serie', cajasController.validarSerie)
   fastify.post('/', cajasController.crear)
   fastify.put('/:id', cajasController.actualizar)
+  fastify.patch('/grupo/estado', { config: { permission: ['cajas.eliminar', 'cajas.editar'] } }, cajasController.cambiarEstadoGrupo)
   fastify.delete('/:id', cajasController.eliminar) // Inactivación visual (Soft delete)
 
   // 2. Gestión de Turnos de Caja

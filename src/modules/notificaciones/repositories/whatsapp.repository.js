@@ -32,8 +32,20 @@ const whatsappRepository = {
     return row || null
   },
 
-  // R149: Cascada Sucursal -> Empresa -> Global (NULL/NULL)
-  async resolverConfiguracionActiva({ empresaId = null, branchId = null }) {
+  // R149: Cascada Explícita (configId) -> Sucursal -> Empresa -> Global (NULL/NULL) -> Fallback SuperAdmin
+  async resolverConfiguracionActiva({ empresaId = null, branchId = null, configId = null, esSuperAdmin = false }) {
+    if (configId) {
+      const conds = [eq(schema.conf_envio_whatsapp.id, configId), eq(schema.conf_envio_whatsapp.activo, true)]
+      if (!esSuperAdmin && empresaId) {
+        conds.push(or(eq(schema.conf_envio_whatsapp.empresa_id, empresaId), isNull(schema.conf_envio_whatsapp.empresa_id)))
+      }
+      const [explicitConf] = await db
+        .select()
+        .from(schema.conf_envio_whatsapp)
+        .where(and(...conds))
+        .limit(1)
+      if (explicitConf) return explicitConf
+    }
     if (branchId) {
       const [suc] = await db
         .select()
@@ -70,7 +82,18 @@ const whatsappRepository = {
       )
       .orderBy(desc(schema.conf_envio_whatsapp.updated_at))
       .limit(1)
-    return globalConf || null
+    if (globalConf) return globalConf
+
+    if (esSuperAdmin && !empresaId && !branchId) {
+      const [anyActive] = await db
+        .select()
+        .from(schema.conf_envio_whatsapp)
+        .where(eq(schema.conf_envio_whatsapp.activo, true))
+        .orderBy(desc(schema.conf_envio_whatsapp.updated_at))
+        .limit(1)
+      if (anyActive) return anyActive
+    }
+    return null
   },
 
   async crearConfiguracion(data) {

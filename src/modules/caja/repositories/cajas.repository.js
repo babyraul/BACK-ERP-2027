@@ -195,6 +195,47 @@ const cajasRepository = {
     return inactivado || null
   },
 
+  async hasTurnoAbiertoCaja({ branchId, identificadorCaja }) {
+    if (!identificadorCaja) return null
+    const conditions = [
+      eq(schema.caja_turnos.estado, 'ABIERTA'),
+      eq(schema.caja_turnos.identificador_caja, identificadorCaja)
+    ]
+    if (branchId) {
+      conditions.push(eq(schema.caja_turnos.branch_id, branchId))
+    }
+    const [turno] = await db
+      .select({
+        id: schema.caja_turnos.id,
+        identificador_caja: schema.caja_turnos.identificador_caja,
+        branch_id: schema.caja_turnos.branch_id
+      })
+      .from(schema.caja_turnos)
+      .where(and(...conditions))
+      .limit(1)
+    return turno || null
+  },
+
+  async updateEstadoGrupoCaja({ branchId, identificadorCaja, seriesIds = [], activo }) {
+    const conditions = []
+    if (branchId) {
+      conditions.push(eq(schema.caja_serie_correlativo.branch_id, branchId))
+    }
+    if (identificadorCaja && identificadorCaja !== 'S/N') {
+      conditions.push(eq(schema.caja_serie_correlativo.identificador_caja, identificadorCaja))
+    } else if (Array.isArray(seriesIds) && seriesIds.length > 0) {
+      conditions.push(inArray(schema.caja_serie_correlativo.id, seriesIds))
+    } else {
+      return []
+    }
+
+    return db
+      .update(schema.caja_serie_correlativo)
+      .set({ activo: Boolean(activo), updated_at: new Date().toISOString() })
+      .where(and(...conditions))
+      .returning()
+  },
+
   // ── 2. GESTIÓN DE TURNOS ──────────────────────────────────────────────
   async getTurnos({ estado, fecha, usuarioId, identificadorCaja, branchId, esSuperAdmin = false, limit, offset }) {
     const conditions = []

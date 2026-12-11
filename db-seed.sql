@@ -2264,7 +2264,7 @@ VALUES
 ON CONFLICT DO NOTHING;
 
 -- ============================================================================
--- Módulos del Sistema (4 contenedores MODULO + 25 sub-módulos MENU)
+-- Módulos del Sistema (4 contenedores MODULO + 26 sub-módulos MENU)
 -- ============================================================================
 INSERT INTO modulos (codigo, nombre, descripcion, padre_id, ruta, tipo, orden, icon, activo)
 VALUES
@@ -2278,32 +2278,32 @@ INSERT INTO modulos (codigo, nombre, descripcion, padre_id, ruta, tipo, orden, i
 SELECT v.codigo, v.nombre, v.descripcion, p.id, v.ruta, 'MENU', v.orden, v.icon, true
 FROM (
   VALUES
-    ('ADMINISTRACION', 'CAJA', 'CAJA', NULL, NULL, 0, 'fa-solid fa-cash-register'),
-    ('ADMINISTRACION', 'PRODUCTOS', 'PRODUCTOS', NULL, NULL, 1, 'fa-solid fa-boxes-stacked'),
-    ('ADMINISTRACION', 'PROVEEDORES', 'PROVEEDORES', NULL, NULL, 2, 'fa-solid fa-warehouse'),
+    ('ADMINISTRACION', 'CAJA', 'CAJA', NULL, '/caja', 0, 'fa-solid fa-cash-register'),
+    ('ADMINISTRACION', 'PRODUCTOS', 'PRODUCTOS', NULL, '/productos', 1, 'fa-solid fa-boxes-stacked'),
+    ('ADMINISTRACION', 'PROVEEDORES', 'PROVEEDORES', NULL, '/proveedores', 2, 'fa-solid fa-warehouse'),
     ('ADMINISTRACION', 'CAJA-CHICA', 'CAJA CHICA', NULL, '/caja-chica', 3, NULL),
-    ('ADMINISTRACION', 'STOCK', 'STOCK ACTUAL', NULL, NULL, 4, 'fa-solid fa-dolly'),
-    ('ADMINISTRACION', 'COMBOS', 'GESTION COMBOS', NULL, NULL, 5, 'fa-solid fa-boxes-stacked'),
-    ('ADMINISTRACION', 'CLIENTES', 'CLIENTES', NULL, NULL, 6, 'fa-solid fa-users'),
+    ('ADMINISTRACION', 'STOCK', 'STOCK ACTUAL', NULL, '/stock', 4, 'fa-solid fa-dolly'),
+    ('ADMINISTRACION', 'COMBOS', 'GESTION COMBOS', NULL, '/combos', 5, 'fa-solid fa-boxes-stacked'),
+    ('ADMINISTRACION', 'CLIENTES', 'CLIENTES', NULL, '/clientes', 6, 'fa-solid fa-users'),
 
     ('GESCOMPRAS', 'CUEPAGAR', 'CUENTAS POR PAGAR', NULL, '/cuepagar', 0, 'fa-solid fa-money-bill-transfer'),
-    ('GESCOMPRAS', 'LISTCOMPRAS', 'LISTA COMPRAS', NULL, NULL, 0, 'fa-solid fa-table-list'),
+    ('GESCOMPRAS', 'LISTCOMPRAS', 'LISTA COMPRAS', NULL, '/compras', 0, 'fa-solid fa-table-list'),
     ('GESCOMPRAS', 'MOVALMACEN', 'MOVIMIENTOS DE ALMACÉN', NULL, '/movalmacen', 0, NULL),
 
-    ('CONFIGURACION', 'MODULOS', 'Modulos', NULL, NULL, 2, NULL),
-    ('CONFIGURACION', 'ROLES', 'Roles', NULL, NULL, 2, NULL),
-    ('CONFIGURACION', 'EMPRESAS', 'Empresas', NULL, NULL, 3, NULL),
-    ('CONFIGURACION', 'CAJAS', 'CAJAS', NULL, NULL, 4, NULL),
-    ('CONFIGURACION', 'SUCURSALES', 'Sucursales', NULL, NULL, 4, NULL),
-    ('CONFIGURACION', 'USUARIOS', 'Usuarios', NULL, NULL, 5, NULL),
-    ('CONFIGURACION', 'ALMACENES', 'Almacenes', NULL, NULL, 7, NULL),
+    ('CONFIGURACION', 'MODULOS', 'Modulos', NULL, '/modulos', 2, NULL),
+    ('CONFIGURACION', 'ROLES', 'Roles', NULL, '/roles', 2, NULL),
+    ('CONFIGURACION', 'EMPRESAS', 'Empresas', NULL, '/empresas', 3, NULL),
+    ('CONFIGURACION', 'CAJAS', 'CAJAS', NULL, '/cajas', 4, NULL),
+    ('CONFIGURACION', 'SUCURSALES', 'Sucursales', NULL, '/sucursales', 4, NULL),
+    ('CONFIGURACION', 'USUARIOS', 'Usuarios', NULL, '/usuarios', 5, NULL),
+    ('CONFIGURACION', 'ALMACENES', 'Almacenes', NULL, '/almacenes', 7, NULL),
     ('CONFIGURACION', 'COMUNICACIONES', 'Comunicaciones WhatsApp', NULL, '/comunicaciones', 8, NULL),
 
-    ('GESVENTAS', 'VENDER', 'VENDER', NULL, NULL, 0, 'fa-solid fa-cart-shopping'),
-    ('GESVENTAS', 'GESPREVENTAS', 'GESTION PREVENTAS', NULL, NULL, 1, 'fa-solid fa-boxes-packing'),
-    ('GESVENTAS', 'LISTVENTAS', 'LISTA VENTAS', NULL, NULL, 2, 'fa-solid fa-table-list'),
-    ('GESVENTAS', 'LISTVALES', 'LISTA DE VALES', NULL, NULL, 3, 'fa-solid fa-table-list'),
-    ('GESVENTAS', 'FACTURACION', 'FACTURACION ELECTRONICA', NULL, NULL, 4, 'fa-solid fa-file-export'),
+    ('GESVENTAS', 'VENDER', 'VENDER', NULL, '/vender', 0, 'fa-solid fa-cart-shopping'),
+    ('GESVENTAS', 'GESPREVENTAS', 'GESTION PREVENTAS', NULL, '/gespreventas', 1, 'fa-solid fa-boxes-packing'),
+    ('GESVENTAS', 'LISTVENTAS', 'LISTA VENTAS', NULL, '/listventas', 2, 'fa-solid fa-table-list'),
+    ('GESVENTAS', 'LISTVALES', 'LISTA DE VALES', NULL, '/vales', 3, 'fa-solid fa-table-list'),
+    ('GESVENTAS', 'FACTURACION', 'FACTURACION ELECTRONICA', NULL, '/facturacion', 4, 'fa-solid fa-file-export'),
     ('GESVENTAS', 'GUIAS', 'GUIAS REMISION', NULL, NULL, 5, 'fa-solid fa-truck-fast'),
     ('GESVENTAS', 'PRECIOS', 'LISTA DE PRECIOS', NULL, '/consultar-precios', 6, 'fa-solid fa-boxes-stacked'),
     ('GESVENTAS', 'CUECOBRAR', 'CUENTAS POR COBRAR', NULL, '/cuecobrar', 7, 'fa-solid fa-hand-holding-dollar')
@@ -2312,7 +2312,7 @@ INNER JOIN modulos p ON p.codigo = v.padre_codigo
 ON CONFLICT (codigo) DO NOTHING;
 
 -- ============================================================================
--- Permisos CRUD Base (4 acciones x 25 menús = 100 permisos)
+-- Permisos CRUD Base (4 acciones x 26 menús = 104 permisos)
 -- ============================================================================
 INSERT INTO permisos (modulo_id, codigo, nombre, descripcion)
 SELECT
@@ -2332,7 +2332,7 @@ WHERE m.tipo = 'MENU'
 ON CONFLICT (codigo) DO NOTHING;
 
 -- ============================================================================
--- Catálogo Oficial de Permisos Especiales (42 permisos)
+-- Catálogo Oficial de Permisos Especiales (45 permisos)
 -- ============================================================================
 INSERT INTO permisos (modulo_id, codigo, nombre, descripcion)
 SELECT m.id, p.codigo, p.nombre, p.descripcion

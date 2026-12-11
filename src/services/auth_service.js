@@ -154,12 +154,12 @@ async function getUserPermissions(esSuperAdmin, rolId, accesoId = null) {
           SELECT p.codigo
           FROM permisos p
           INNER JOIN rol_permisos rp ON rp.permiso_id = p.id
-          WHERE rp.rol_id = ${rolId}
+          WHERE rp.rol_id = ${rolId} AND p.activo = true
           UNION
           SELECT p.codigo
           FROM permisos p
           INNER JOIN usuario_permisos up ON up.permiso_id = p.id
-          WHERE up.acceso_id = ${accesoId} AND up.permitido = true
+          WHERE up.acceso_id = ${accesoId} AND up.permitido = true AND p.activo = true
         ) AS efectivos
         WHERE codigo NOT IN (
           SELECT p2.codigo
@@ -172,7 +172,7 @@ async function getUserPermissions(esSuperAdmin, rolId, accesoId = null) {
         SELECT p.codigo
         FROM permisos p
         INNER JOIN rol_permisos rp ON rp.permiso_id = p.id
-        WHERE rp.rol_id = ${rolId}
+        WHERE rp.rol_id = ${rolId} AND p.activo = true
       `)
   return rows.map(r => r.codigo)
 }
@@ -205,6 +205,7 @@ async function getUserMenu(fastify, userId, activeEmpresaId, esSuperAdmin) {
       WHERE ua.usuario_id = ${userId}
         AND ua.activo = true
         AND m.activo = true
+        AND p.activo = true
         ${empresaFilter}
       
       UNION

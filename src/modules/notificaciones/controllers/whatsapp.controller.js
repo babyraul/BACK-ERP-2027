@@ -120,11 +120,16 @@ const whatsappController = {
   async enviarTexto(request, reply) {
     try {
       const ctx = getCtx(request)
-      const { numero, texto } = request.body || {}
+      const { numero, texto, config_id } = request.body || {}
       if (!numero || !texto) {
         return reply.code(400).send({ success: false, message: 'numero y texto son obligatorios.' })
       }
-      const data = await whatsappService.enviarTextoDirecto({ numero, texto, ...ctx })
+      const data = await whatsappService.enviarTextoDirecto({
+        numero,
+        texto,
+        configId: config_id || null,
+        ...ctx
+      })
       return reply.code(200).send({ success: true, data })
     } catch (error) {
       return handleErr(request, reply, error)

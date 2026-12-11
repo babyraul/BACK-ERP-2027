@@ -320,3 +320,66 @@ CREATE INDEX IF NOT EXISTS "idx_aud_compras_compra"
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_aud_compras_branch_accion"
   ON "auditoria_compras" ("branch_id", "accion", "created_at");
+
+--> statement-breakpoint
+
+-- 11. Cuentas por Cobrar Centralizadas y Auditoría
+ALTER TABLE "cuentas_por_cobrar"
+  ADD CONSTRAINT "fk_cxc_cliente"
+  FOREIGN KEY ("cliente_id") REFERENCES "public"."clientes"("id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+--> statement-breakpoint
+ALTER TABLE "cuentas_por_cobrar"
+  ADD CONSTRAINT "fk_cxc_venta"
+  FOREIGN KEY ("venta_id") REFERENCES "public"."ventas"("id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+--> statement-breakpoint
+ALTER TABLE "cuentas_por_cobrar"
+  ADD CONSTRAINT "chk_cxc_saldos_invariante" CHECK (
+    "monto_total" >= 0 AND "monto_cobrado" >= 0 AND "saldo_pendiente" >= 0
+    AND "cant_dias_credito" >= 1 AND "cant_cuotas" >= 1
+  );
+--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_cxc_venta_id"
+  ON "cuentas_por_cobrar" ("venta_id");
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_cxc_branch_estado"
+  ON "cuentas_por_cobrar" ("branch_id", "estado");
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_cxc_cliente_estado"
+  ON "cuentas_por_cobrar" ("cliente_id", "estado");
+--> statement-breakpoint
+ALTER TABLE "cuentas_por_cobrar_detalle"
+  ADD CONSTRAINT "fk_cxc_det_cuenta"
+  FOREIGN KEY ("cuenta_por_cobrar_id") REFERENCES "public"."cuentas_por_cobrar"("id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+--> statement-breakpoint
+ALTER TABLE "cuentas_por_cobrar_detalle"
+  ADD CONSTRAINT "fk_cxc_det_cuota_padre"
+  FOREIGN KEY ("cuota_padre_id") REFERENCES "public"."cuentas_por_cobrar_detalle"("id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+--> statement-breakpoint
+ALTER TABLE "cuentas_por_cobrar_detalle"
+  ADD CONSTRAINT "chk_cxc_det_montos" CHECK (
+    "monto" >= 0 AND "monto_cobrado" >= 0
+  );
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_cxc_det_cuenta_cuota"
+  ON "cuentas_por_cobrar_detalle" ("cuenta_por_cobrar_id", "numero_cuota", "subcuota");
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_cxc_det_vencimientos"
+  ON "cuentas_por_cobrar_detalle" ("branch_id", "estado", "fecha_programada");
+--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_cxc_det_idempotency"
+  ON "cuentas_por_cobrar_detalle" ("branch_id", "idempotency_key")
+  WHERE "idempotency_key" IS NOT NULL;
+--> statement-breakpoint
+ALTER TABLE "auditoria_cuentas_por_cobrar"
+  ADD CONSTRAINT "fk_aud_cxc_cuenta"
+  FOREIGN KEY ("cuenta_por_cobrar_id") REFERENCES "public"."cuentas_por_cobrar"("id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+--> statement-breakpoint
+ALTER TABLE "auditoria_cuentas_por_cobrar"
+  ADD CONSTRAINT "fk_aud_cxc_detalle"
+  FOREIGN KEY ("detalle_id") REFERENCES "public"."cuentas_por_cobrar_detalle"("id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_aud_cxc_cuenta"
+  ON "auditoria_cuentas_por_cobrar" ("cuenta_por_cobrar_id", "created_at");
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_aud_cxc_branch_accion"
+  ON "auditoria_cuentas_por_cobrar" ("branch_id", "accion", "created_at");

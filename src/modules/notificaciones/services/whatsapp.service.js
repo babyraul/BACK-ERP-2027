@@ -41,19 +41,21 @@ const whatsappService = {
   invalidarCacheConfig,
 
   // ── 1. Resolución Híbrida de Credenciales con Caché (R149) ─────────────────
-  async obtenerConfiguracionEvolution({ empresaId = null, branchId = null } = {}) {
-    const cacheKey = `${empresaId || 'null'}|${branchId || 'null'}`
+  async obtenerConfiguracionEvolution({ empresaId = null, branchId = null, configId = null, esSuperAdmin = false } = {}) {
+    const cacheKey = `${configId || 'auto'}|${empresaId || 'null'}|${branchId || 'null'}|${esSuperAdmin ? 'sa' : 'u'}`
     const cached = configCache.get(cacheKey)
     if (cached && cached.expiresAt > Date.now()) {
       return cached.value
     }
 
-    const dbConf = await whatsappRepository.resolverConfiguracionActiva({ empresaId, branchId })
+    const dbConf = await whatsappRepository.resolverConfiguracionActiva({ empresaId, branchId, configId, esSuperAdmin })
     let resolved = null
 
     if (dbConf && dbConf.url && dbConf.apikey && dbConf.instancia) {
       resolved = {
         id: dbConf.id,
+        empresa_id: dbConf.empresa_id || null,
+        branch_id: dbConf.branch_id || null,
         url: evolutionClient.limpiarUrlBase(dbConf.url),
         apikey: dbConf.apikey,
         instancia: dbConf.instancia,
@@ -65,6 +67,8 @@ const whatsappService = {
     } else if (process.env.EVOLUTION_API_URL && process.env.EVOLUTION_API_KEY && process.env.EVOLUTION_INSTANCE) {
       resolved = {
         id: null,
+        empresa_id: null,
+        branch_id: null,
         url: evolutionClient.limpiarUrlBase(process.env.EVOLUTION_API_URL),
         apikey: process.env.EVOLUTION_API_KEY,
         instancia: process.env.EVOLUTION_INSTANCE,
@@ -222,6 +226,8 @@ const whatsappService = {
     empresaId = null,
     branchId,
     usuarioId = null,
+    configId = null,
+    esSuperAdmin = false,
     telefonos = [],
     categoria = 'COMPROBANTE_EMITIDO',
     titulo = 'Envío de documento por WhatsApp',
@@ -248,7 +254,7 @@ const whatsappService = {
       throw err
     }
 
-    const conf = await this.obtenerConfiguracionEvolution({ empresaId, branchId })
+    const conf = await this.obtenerConfiguracionEvolution({ empresaId, branchId, configId, esSuperAdmin })
     const contenido = this.resolverContenidoPlantilla(conf, { tipoDocumento, variables, textoPersonalizado: texto })
     const enviosCreados = []
 
@@ -271,8 +277,8 @@ const whatsappService = {
 
       const envio = await whatsappRepository.insertarEnvio({
         id: crypto.randomUUID(),
-        empresa_id: empresaId,
-        branch_id: branchId,
+        empresa_id: empresaId || conf.empresa_id || null,
+        branch_id: branchId || conf.branch_id || null,
         usuario_id: usuarioId,
         categoria,
         severidad: 'INFO',
@@ -289,6 +295,7 @@ const whatsappService = {
         numero_intento: 0,
         programado_para: programadoPara,
         metadata: {
+          config_whatsapp_id: conf.id || null,
           tipo_documento: tipoDocumento,
           file_name: fileName,
           tiene_pdf: Boolean(pdfBase64),
@@ -330,7 +337,8 @@ const whatsappService = {
 
       const conf = await this.obtenerConfiguracionEvolution({
         empresaId: envio.empresa_id,
-        branchId: envio.branch_id
+        branchId: envio.branch_id,
+        configId: envio.metadata?.config_whatsapp_id || null
       })
 
       const texto = envio.contenido_snapshot || envio.mensaje
@@ -518,7 +526,8 @@ const whatsappService = {
     }
     const conf = await this.obtenerConfiguracionEvolution({
       empresaId: envio.empresa_id,
-      branchId: envio.branch_id
+      branchId: envio.branch_id,
+      configId: envio.metadata?.config_whatsapp_id || null
     })
 
     const res = await evolutionClient.findStatusMessage({
@@ -590,11 +599,13 @@ const whatsappService = {
   },
 
   // ── 8. Envío Directo de Texto (Utilidad) ───────────────────────────────────
-  async enviarTextoDirecto({ numero, texto, empresaId, branchId, usuarioId }) {
+  async enviarTextoDirecto({ numero, texto, empresaId, branchId, usuarioId, configId = null, esSuperAdmin = false }) {
     const envios = await this.encolarEnvio({
       empresaId,
       branchId,
       usuarioId,
+      configId,
+      esSuperAdmin,
       telefonos: [numero],
       categoria: 'SISTEMA',
       titulo: 'Mensaje WhatsApp directo',

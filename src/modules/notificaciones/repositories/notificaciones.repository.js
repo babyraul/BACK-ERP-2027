@@ -150,7 +150,7 @@ const notificacionesRepository = {
     const permisosRows = await db
       .select({ id: schema.permisos.id, codigo: schema.permisos.codigo })
       .from(schema.permisos)
-      .where(inArray(schema.permisos.codigo, permisos))
+      .where(and(inArray(schema.permisos.codigo, permisos), eq(schema.permisos.activo, true)))
     const permIds = permisosRows.map((p) => p.id)
 
     const destinatarios = new Set()

@@ -529,6 +529,7 @@ const permisos = (0, import_pg_core.pgTable)(
     codigo: (0, import_pg_core.varchar)("codigo", { length: 100 }).notNull(),
     nombre: (0, import_pg_core.varchar)("nombre", { length: 150 }).notNull(),
     descripcion: (0, import_pg_core.text)("descripcion"),
+    activo: (0, import_pg_core.boolean)("activo").default(true).notNull(),
     created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow().notNull(),
     updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow().notNull()
   },
