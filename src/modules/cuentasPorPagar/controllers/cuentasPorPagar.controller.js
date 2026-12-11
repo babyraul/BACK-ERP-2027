@@ -50,7 +50,11 @@ const cuentasPorPagarController = {
 
   async obtenerPorId(request, reply) {
     try {
-      const data = await service.obtenerPorId(request.params.id)
+      const ctx = getCtx(request)
+      const data = await service.obtenerPorId(request.params.id, {
+        branchId: ctx.branchId,
+        esSuperAdmin: ctx.esSuperAdmin
+      })
       return reply.code(200).send({ success: true, data })
     } catch (error) {
       return handleErr(request, reply, error)
@@ -62,6 +66,7 @@ const cuentasPorPagarController = {
       const ctx = getCtx(request)
       const data = await service.obtenerAntiguedadSaldos({
         branchId: ctx.branchId,
+        esSuperAdmin: ctx.esSuperAdmin,
         proveedorId: request.query?.proveedor_id || null
       })
       return reply.code(200).send({ success: true, data })
@@ -100,7 +105,11 @@ const cuentasPorPagarController = {
 
   async listarAuditoria(request, reply) {
     try {
-      const data = await service.listarAuditoria(request.params.id)
+      const ctx = getCtx(request)
+      const data = await service.listarAuditoria(request.params.id, {
+        branchId: ctx.branchId,
+        esSuperAdmin: ctx.esSuperAdmin
+      })
       return reply.code(200).send({ success: true, data })
     } catch (error) {
       return handleErr(request, reply, error)

@@ -119,7 +119,8 @@ const cuentasPorPagarRepository = {
   },
 
   // R81: Reporte de antigüedad de saldos (Por vencer, 1-15d, 16-30d, +30d)
-  async obtenerAntiguedadSaldos({ branchId, proveedorId = null }) {
+  async obtenerAntiguedadSaldos({ branchId, esSuperAdmin = false, proveedorId = null }) {
+    const branchFilter = !esSuperAdmin && branchId ? sql`AND c.branch_id = ${branchId}` : sql``
     const provFilter = proveedorId ? sql`AND c.id_proveedor = ${proveedorId}` : sql``
     const rows = await db.execute(sql`
       SELECT
@@ -135,9 +136,9 @@ const cuentasPorPagarRepository = {
       FROM cuentas_por_pagar_detalle d
       INNER JOIN cuentas_por_pagar c ON c.id = d.cuenta_por_pagar_id
       LEFT JOIN proveedores p ON p.id = c.id_proveedor
-      WHERE c.branch_id = ${branchId}
-        AND c.estado IN ('PENDIENTE', 'PARCIAL')
+      WHERE c.estado IN ('PENDIENTE', 'PARCIAL')
         AND d.estado IN ('PENDIENTE', 'PARCIAL')
+        ${branchFilter}
         ${provFilter}
       GROUP BY c.id_proveedor, p.razon_social, p.ruc, c.id_moneda
       ORDER BY total_pendiente DESC

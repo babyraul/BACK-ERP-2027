@@ -147,7 +147,8 @@ const cuentasPorPagarService = {
     nuevoBanco = null,
     numeroOperacion = null,
     observacion = null,
-    concepto = 'PAGO CUENTA POR PAGAR'
+    concepto = 'PAGO CUENTA POR PAGAR',
+    grupoPagoId = null
   }) {
     const origen = String(origenFondo || '').toUpperCase()
     if (!['BANCO', 'CAJA_TURNO', 'CAJA_CHICA', 'OTRO'].includes(origen)) {
@@ -169,8 +170,26 @@ const cuentasPorPagarService = {
       if (!resolvedBancoId) {
         throw createHttpError('Para pagos vía BANCO debe seleccionar banco_id o enviar nuevo_banco (R85).', 400)
       }
-      if (!numeroOperacion || !String(numeroOperacion).trim()) {
+      const numOpNorm = String(numeroOperacion || '').trim()
+      if (!numOpNorm) {
         throw createHttpError('Para pagos vía BANCO el numero_operacion es obligatorio (R83/R85).', 400)
+      }
+      // R85.3: Anti-duplicidad de voucher (permitiendo compartir voucher dentro del mismo grupo_pago_id)
+      const [dup] = await tx
+        .select({
+          id: schema.cuentas_por_pagar_detalle.id,
+          grupo_pago_id: schema.cuentas_por_pagar_detalle.grupo_pago_id
+        })
+        .from(schema.cuentas_por_pagar_detalle)
+        .where(and(
+          eq(schema.cuentas_por_pagar_detalle.branch_id, branchId),
+          eq(schema.cuentas_por_pagar_detalle.banco_id, resolvedBancoId),
+          eq(schema.cuentas_por_pagar_detalle.numero_operacion, numOpNorm),
+          eq(schema.cuentas_por_pagar_detalle.estado, 'PAGADO')
+        ))
+        .limit(1)
+      if (dup && (!grupoPagoId || dup.grupo_pago_id !== grupoPagoId)) {
+        throw createHttpError(`El número de operación ${numOpNorm} ya fue registrado para este banco (R85).`, 409)
       }
       return { origen_fondo: 'BANCO', banco_id: resolvedBancoId, caja_movimiento_id: null }
     }
@@ -189,15 +208,48 @@ const cuentasPorPagarService = {
       if (!turno) {
         throw createHttpError('No existe un turno de caja ABIERTA en la sucursal para pagar desde CAJA_TURNO (R85).', 400)
       }
+
+      // R85.2 / R35: Validar efectivo disponible en gaveta antes de egresar
+      const [resumen] = await tx
+        .select({ monto_apertura: schema.caja_turnos_resumen.monto_apertura })
+        .from(schema.caja_turnos_resumen)
+        .where(eq(schema.caja_turnos_resumen.caja_turno_id, turno.id))
+        .limit(1)
+      const [ventasEf] = await tx
+        .select({ total: sql`COALESCE(SUM(${schema.ventas_pagos.monto}), 0)::bigint` })
+        .from(schema.ventas_pagos)
+        .innerJoin(schema.ventas, eq(schema.ventas_pagos.venta_id, schema.ventas.id))
+        .where(and(
+          eq(schema.ventas.caja_turno_id, turno.id),
+          sql`${schema.ventas.estado} <> 'ANULADO'`,
+          sql`${schema.ventas_pagos.estado} <> 'ANULADO'`,
+          sql`CAST(${schema.ventas_pagos.metodo_pago_id} AS text) IN ('1', '01')`
+        ))
+      const [movsNet] = await tx
+        .select({
+          neto: sql`COALESCE(SUM(CASE WHEN ${schema.caja_movimientos.tipo_movimiento} = 'INGRESO' THEN ${schema.caja_movimientos.monto_total} WHEN ${schema.caja_movimientos.tipo_movimiento} = 'EGRESO' THEN -${schema.caja_movimientos.monto_total} ELSE 0 END), 0)::bigint`
+        })
+        .from(schema.caja_movimientos)
+        .where(eq(schema.caja_movimientos.caja_turno_id, turno.id))
+
+      const efectivoDisponibleInt =
+        Number(resumen?.monto_apertura || 0) +
+        Number(ventasEf?.total || 0) +
+        Number(movsNet?.neto || 0)
+      if (efectivoDisponibleInt < montoInt) {
+        throw createHttpError('Saldo insuficiente en gaveta de Caja POS para cubrir este pago (R85).', 409)
+      }
+
       const [movCaja] = await tx
         .insert(schema.caja_movimientos)
         .values({
           branch_id: branchId,
           caja_turno_id: turno.id,
           usuario_id: userId,
-          tipo: 'EGRESO',
+          tipo_movimiento: 'EGRESO',
           concepto,
-          monto: montoInt
+          monto_total: montoInt,
+          observacion: observacion || null
         })
         .returning({ id: schema.caja_movimientos.id })
       return { origen_fondo: 'CAJA_TURNO', banco_id: null, caja_movimiento_id: movCaja.id }
@@ -260,9 +312,9 @@ const cuentasPorPagarService = {
   },
 
   /**
-   * R76 / R77 / R83 / R85 / R86: Registra pago total o abono parcial (con split inmutable) sobre una cuota.
+   * R76 / R77 / R83 / R85 / R86: Núcleo transaccional para registrar pago o abono parcial sobre una cuota.
    */
-  async registrarPagoCuota({
+  async _registrarPagoCuotaTx(tx, {
     cuentaId,
     detalleId,
     monto,
@@ -279,164 +331,200 @@ const cuentasPorPagarService = {
     branchId,
     permisos = [],
     esSuperAdmin = false,
-    ipOrigen = null
+    ipOrigen = null,
+    factorPrecio
   }) {
-    if (!metodoPagoId) throw createHttpError('metodo_pago_id es obligatorio para registrar un pago (R77).', 400)
-    const { factorPrecio } = await getFactores()
     const abonoInt = toPrecioInt(Number(monto || 0), factorPrecio)
 
-    return db.transaction(async (tx) => {
-      const cuenta = await repo.obtenerCuentaForUpdateTx(tx, cuentaId)
-      if (!cuenta) throw createHttpError('Cuenta por pagar no encontrada.', 404)
-      if (!esSuperAdmin && branchId && cuenta.branch_id !== branchId) {
-        throw createHttpError('Sin acceso a esta cuenta por pagar.', 403)
-      }
-      if (['PAGADO', 'ANULADO'].includes(cuenta.estado)) {
-        throw createHttpError(`No se pueden registrar pagos en una cuenta en estado ${cuenta.estado} (R77/R82).`, 409)
-      }
+    const cuenta = await repo.obtenerCuentaForUpdateTx(tx, cuentaId)
+    if (!cuenta) throw createHttpError('Cuenta por pagar no encontrada.', 404)
+    if (!esSuperAdmin && branchId && cuenta.branch_id !== branchId) {
+      throw createHttpError('Sin acceso a esta cuenta por pagar.', 403)
+    }
+    if (['PAGADO', 'ANULADO'].includes(cuenta.estado)) {
+      throw createHttpError(`No se pueden registrar pagos en una cuenta en estado ${cuenta.estado} (R77/R82).`, 409)
+    }
 
-      const detalle = await repo.obtenerDetalleForUpdateTx(tx, detalleId)
-      if (!detalle || detalle.cuenta_por_pagar_id !== cuentaId) {
-        throw createHttpError('Cuota no encontrada en esta cuenta por pagar.', 404)
-      }
-      if (detalle.estado !== 'PENDIENTE') {
-        throw createHttpError(`La cuota ya se encuentra en estado ${detalle.estado}.`, 409)
-      }
+    const detalle = await repo.obtenerDetalleForUpdateTx(tx, detalleId)
+    if (!detalle || detalle.cuenta_por_pagar_id !== cuentaId) {
+      throw createHttpError('Cuota no encontrada en esta cuenta por pagar.', 404)
+    }
+    if (detalle.estado !== 'PENDIENTE') {
+      throw createHttpError(`La cuota ya se encuentra en estado ${detalle.estado}.`, 409)
+    }
 
-      const split = calcularSplitAbonoParcial({
-        montoCuotaInt: detalle.monto,
-        abonoInt,
-        nuevaFechaProgramada,
-        fechaOriginal: detalle.fecha_programada
-      })
+    const split = calcularSplitAbonoParcial({
+      montoCuotaInt: detalle.monto,
+      abonoInt,
+      nuevaFechaProgramada,
+      fechaOriginal: detalle.fecha_programada
+    })
 
-      const tesoreria = await this._aplicarTesoreriaTx(tx, {
-        origenFondo,
-        montoInt: abonoInt,
-        branchId: cuenta.branch_id,
-        userId,
-        permisos,
-        esSuperAdmin,
-        bancoId,
-        nuevoBanco,
-        numeroOperacion,
-        observacion,
-        concepto: `PAGO CxP CUOTA #${detalle.numero_cuota}`
-      })
+    const tesoreria = await this._aplicarTesoreriaTx(tx, {
+      origenFondo,
+      montoInt: abonoInt,
+      branchId: cuenta.branch_id,
+      userId,
+      permisos,
+      esSuperAdmin,
+      bancoId,
+      nuevoBanco,
+      numeroOperacion,
+      observacion,
+      concepto: `PAGO CxP CUOTA #${detalle.numero_cuota}`,
+      grupoPagoId
+    })
 
-      const nowIso = new Date().toISOString()
+    const nowIso = new Date().toISOString()
 
-      // 1. Cerrar la fila abonada como PAGADO por el monto exacto abonado (R83)
-      await tx
-        .update(schema.cuentas_por_pagar_detalle)
-        .set({
-          monto: split.montoCerrado,
-          monto_pagado: split.montoCerrado,
-          metodo_pago_id: String(metodoPagoId),
-          origen_fondo: tesoreria.origen_fondo,
-          banco_id: tesoreria.banco_id,
-          caja_movimiento_id: tesoreria.caja_movimiento_id,
-          numero_operacion: numeroOperacion || null,
-          grupo_pago_id: grupoPagoId || null,
-          idempotency_key: idempotencyKey || null,
-          observacion: observacion || detalle.observacion,
-          fecha_pago: nowIso,
-          estado: 'PAGADO',
-          updated_at: nowIso
-        })
-        .where(eq(schema.cuentas_por_pagar_detalle.id, detalle.id))
-
-      // 2. Si es abono parcial, crear fila remanente con nueva fecha recalculada (R83)
-      let filaRemanente = null
-      if (split.esParcial) {
-        const [rem] = await tx
-          .insert(schema.cuentas_por_pagar_detalle)
-          .values({
-            branch_id: cuenta.branch_id,
-            cuenta_por_pagar_id: cuenta.id,
-            cuota_padre_id: detalle.cuota_padre_id || detalle.id,
-            id_usuario: userId,
-            numero_cuota: detalle.numero_cuota,
-            subcuota: Number(detalle.subcuota || 0) + 1,
-            monto: split.montoRemanente,
-            monto_pagado: 0,
-            fecha_programada: split.fechaRemanente,
-            estado: 'PENDIENTE'
-          })
-          .returning()
-        filaRemanente = rem
-      }
-
-      // 3. Recalcular invariante de cabecera desde filas activas (R76)
-      const todosDetalles = await repo.obtenerDetallesPorCuentaTx(tx, cuenta.id)
-      const sumaPagada = sumarMontosPagados(todosDetalles)
-
-      const nuevoCalc = calcularEstadoCuenta(cuenta.monto_total, sumaPagada)
-      const [cuentaActualizada] = await tx
-        .update(schema.cuentas_por_pagar)
-        .set({
-          monto_pagado: nuevoCalc.monto_pagado,
-          saldo_pendiente: nuevoCalc.saldo_pendiente,
-          estado: nuevoCalc.estado,
-          updated_at: nowIso
-        })
-        .where(eq(schema.cuentas_por_pagar.id, cuenta.id))
-        .returning()
-
-      // 4. Auditoría inmutable (R86)
-      await repo.insertarAuditoriaTx(tx, {
-        branch_id: cuenta.branch_id,
-        cuenta_por_pagar_id: cuenta.id,
-        detalle_id: detalle.id,
-        usuario_id: userId,
-        accion: grupoPagoId ? 'PAGO_MASIVO' : split.esParcial ? 'ABONO_PARCIAL' : 'PAGO_CUOTA',
-        saldo_anterior: Number(cuenta.saldo_pendiente || 0),
-        monto_afectado: abonoInt,
-        saldo_nuevo: nuevoCalc.saldo_pendiente,
-        estado_anterior: cuenta.estado,
-        estado_nuevo: nuevoCalc.estado,
+    // 1. Cerrar la fila abonada como PAGADO por el monto exacto abonado (R83)
+    await tx
+      .update(schema.cuentas_por_pagar_detalle)
+      .set({
+        monto: split.montoCerrado,
+        monto_pagado: split.montoCerrado,
+        metodo_pago_id: String(metodoPagoId),
         origen_fondo: tesoreria.origen_fondo,
         banco_id: tesoreria.banco_id,
+        caja_movimiento_id: tesoreria.caja_movimiento_id,
         numero_operacion: numeroOperacion || null,
-        motivo: observacion || null,
-        metadata: {
-          grupo_pago_id: grupoPagoId || null,
-          caja_movimiento_id: tesoreria.caja_movimiento_id,
-          cuota_remanente_id: filaRemanente?.id || null
-        },
-        ip_origen: ipOrigen
+        grupo_pago_id: grupoPagoId || null,
+        idempotency_key: idempotencyKey || null,
+        observacion: observacion || detalle.observacion,
+        fecha_pago: nowIso,
+        estado: 'PAGADO',
+        updated_at: nowIso
       })
+      .where(eq(schema.cuentas_por_pagar_detalle.id, detalle.id))
 
-      return { cuenta: cuentaActualizada, cuota_remanente: filaRemanente }
+    // 2. Si es abono parcial, crear fila remanente con nueva fecha recalculada (R83)
+    let filaRemanente = null
+    if (split.esParcial) {
+      const [rem] = await tx
+        .insert(schema.cuentas_por_pagar_detalle)
+        .values({
+          branch_id: cuenta.branch_id,
+          cuenta_por_pagar_id: cuenta.id,
+          cuota_padre_id: detalle.cuota_padre_id || detalle.id,
+          id_usuario: userId,
+          numero_cuota: detalle.numero_cuota,
+          subcuota: Number(detalle.subcuota || 0) + 1,
+          monto: split.montoRemanente,
+          monto_pagado: 0,
+          fecha_programada: split.fechaRemanente,
+          estado: 'PENDIENTE'
+        })
+        .returning()
+      filaRemanente = rem
+    }
+
+    // 3. Recalcular invariante de cabecera desde filas activas (R76)
+    const todosDetalles = await repo.obtenerDetallesPorCuentaTx(tx, cuenta.id)
+    const sumaPagada = sumarMontosPagados(todosDetalles)
+
+    const nuevoCalc = calcularEstadoCuenta(cuenta.monto_total, sumaPagada)
+    const [cuentaActualizada] = await tx
+      .update(schema.cuentas_por_pagar)
+      .set({
+        monto_pagado: nuevoCalc.monto_pagado,
+        saldo_pendiente: nuevoCalc.saldo_pendiente,
+        estado: nuevoCalc.estado,
+        updated_at: nowIso
+      })
+      .where(eq(schema.cuentas_por_pagar.id, cuenta.id))
+      .returning()
+
+    // Sincronizar compra.estado_pago cuando origen = COMPRA (R76)
+    if (cuenta.origen === 'COMPRA' && cuenta.compra_id) {
+      await tx
+        .update(schema.compra)
+        .set({ estado_pago: nuevoCalc.estado, updated_at: nowIso })
+        .where(eq(schema.compra.id, cuenta.compra_id))
+    }
+
+    // 4. Auditoría inmutable (R86)
+    await repo.insertarAuditoriaTx(tx, {
+      branch_id: cuenta.branch_id,
+      cuenta_por_pagar_id: cuenta.id,
+      detalle_id: detalle.id,
+      usuario_id: userId,
+      accion: grupoPagoId ? 'PAGO_MASIVO' : split.esParcial ? 'ABONO_PARCIAL' : 'PAGO_CUOTA',
+      saldo_anterior: Number(cuenta.saldo_pendiente || 0),
+      monto_afectado: abonoInt,
+      saldo_nuevo: nuevoCalc.saldo_pendiente,
+      estado_anterior: cuenta.estado,
+      estado_nuevo: nuevoCalc.estado,
+      origen_fondo: tesoreria.origen_fondo,
+      banco_id: tesoreria.banco_id,
+      numero_operacion: numeroOperacion || null,
+      motivo: observacion || null,
+      metadata: {
+        grupo_pago_id: grupoPagoId || null,
+        caja_movimiento_id: tesoreria.caja_movimiento_id,
+        cuota_remanente_id: filaRemanente?.id || null
+      },
+      ip_origen: ipOrigen
     })
+
+    return { cuenta: cuentaActualizada, cuota_remanente: filaRemanente }
+  },
+
+  async registrarPagoCuota(params) {
+    if (!params.metodoPagoId) throw createHttpError('metodo_pago_id es obligatorio para registrar un pago (R77).', 400)
+    const { factorPrecio } = await getFactores()
+    return db.transaction(async (tx) => this._registrarPagoCuotaTx(tx, { ...params, factorPrecio }))
   },
 
   /**
-   * R77: Pago masivo de múltiples cuotas agrupadas bajo un único `grupo_pago_id`.
+   * R77: Pago masivo atómico de múltiples cuotas del mismo proveedor agrupadas bajo un único `grupo_pago_id`.
    */
   async registrarPagoMasivo({ items = [], metodoPagoId, origenFondo, bancoId, nuevoBanco, numeroOperacion, observacion, ctx }) {
     if (!Array.isArray(items) || items.length === 0) {
       throw createHttpError('Debe enviar al menos una cuota para el pago masivo (R77).', 400)
     }
+    if (!metodoPagoId) throw createHttpError('metodo_pago_id es obligatorio para registrar un pago (R77).', 400)
+    const { factorPrecio } = await getFactores()
     const grupoPagoId = crypto.randomUUID()
-    const resultados = []
-    for (const item of items) {
-      const res = await this.registrarPagoCuota({
-        cuentaId: item.cuenta_por_pagar_id,
-        detalleId: item.detalle_id,
-        monto: item.monto,
-        metodoPagoId,
-        origenFondo,
-        bancoId,
-        nuevoBanco,
-        numeroOperacion,
-        observacion,
-        grupoPagoId,
-        ...ctx
-      })
-      resultados.push(res)
-    }
-    return { grupo_pago_id: grupoPagoId, pagos_procesados: resultados.length, resultados }
+
+    // Orden canónico para prevenir deadlocks (R22)
+    const sortedItems = [...items].sort((a, b) => {
+      const cmpCuenta = String(a.cuenta_por_pagar_id || '').localeCompare(String(b.cuenta_por_pagar_id || ''))
+      if (cmpCuenta !== 0) return cmpCuenta
+      return String(a.detalle_id || '').localeCompare(String(b.detalle_id || ''))
+    })
+
+    return db.transaction(async (tx) => {
+      let proveedorEsperado = null
+      const resultados = []
+      for (let i = 0; i < sortedItems.length; i++) {
+        const item = sortedItems[i]
+        const cuentaChk = await repo.obtenerCuentaForUpdateTx(tx, item.cuenta_por_pagar_id)
+        if (!cuentaChk) throw createHttpError('Cuenta por pagar no encontrada.', 404)
+        if (proveedorEsperado === null) {
+          proveedorEsperado = cuentaChk.id_proveedor
+        } else if (cuentaChk.id_proveedor !== proveedorEsperado) {
+          throw createHttpError('El pago masivo solo puede agrupar obligaciones de un mismo proveedor (R77).', 400)
+        }
+
+        const res = await this._registrarPagoCuotaTx(tx, {
+          cuentaId: item.cuenta_por_pagar_id,
+          detalleId: item.detalle_id,
+          monto: item.monto,
+          metodoPagoId,
+          origenFondo,
+          bancoId,
+          nuevoBanco,
+          numeroOperacion,
+          observacion,
+          grupoPagoId,
+          ...ctx,
+          idempotencyKey: i === 0 ? ctx?.idempotencyKey || null : null,
+          factorPrecio
+        })
+        resultados.push(res)
+      }
+      return { grupo_pago_id: grupoPagoId, pagos_procesados: resultados.length, resultados }
+    })
   },
 
   /**
@@ -558,6 +646,67 @@ const cuentasPorPagarService = {
         .set({ estado: 'ANULADO', motivo_anulacion: String(motivoAnulacion).trim(), updated_at: nowIso })
         .where(eq(schema.cuentas_por_pagar_detalle.id, detalle.id))
 
+      // 1b. R79: Movimiento compensatorio en caja si el pago salió de CAJA_TURNO o CAJA_CHICA
+      if (detalle.origen_fondo === 'CAJA_CHICA') {
+        const [sesion] = await tx
+          .select({
+            sesion_id: schema.caja_chica_sesiones.id,
+            caja_chica_id: schema.caja_chica_sesiones.caja_chica_id,
+            monto_gastado: schema.caja_chica_sesiones.monto_gastado
+          })
+          .from(schema.caja_chica_sesiones)
+          .where(and(eq(schema.caja_chica_sesiones.branch_id, cuenta.branch_id), eq(schema.caja_chica_sesiones.estado, 'ABIERTA')))
+          .for('update')
+          .limit(1)
+        if (!sesion) {
+          throw createHttpError('No existe una sesión ABIERTA de Caja Chica para registrar la devolución del extorno (R79).', 409)
+        }
+        const [cajaChica] = await tx
+          .select()
+          .from(schema.caja_chica)
+          .where(eq(schema.caja_chica.id, sesion.caja_chica_id))
+          .for('update')
+          .limit(1)
+        if (cajaChica) {
+          await tx
+            .update(schema.caja_chica)
+            .set({ monto_actual: Number(cajaChica.monto_actual || 0) + montoExtornado, updated_at: nowIso })
+            .where(eq(schema.caja_chica.id, cajaChica.id))
+        }
+        await tx
+          .update(schema.caja_chica_sesiones)
+          .set({ monto_gastado: Math.max(0, Number(sesion.monto_gastado || 0) - montoExtornado), updated_at: nowIso })
+          .where(eq(schema.caja_chica_sesiones.id, sesion.sesion_id))
+
+        await tx.insert(schema.caja_chica_movimientos).values({
+          branch_id: cuenta.branch_id,
+          caja_chica_sesion_id: sesion.sesion_id,
+          usuario_id: userId,
+          tipo_movimiento: 'INGRESO',
+          concepto: `EXTORNO CxP CUOTA #${detalle.numero_cuota} (${String(motivoAnulacion).trim()})`,
+          total: montoExtornado,
+          estado: 'ACTIVO'
+        })
+      } else if (detalle.origen_fondo === 'CAJA_TURNO') {
+        const [turnoAbierto] = await tx
+          .select()
+          .from(schema.caja_turnos)
+          .where(and(eq(schema.caja_turnos.branch_id, cuenta.branch_id), eq(schema.caja_turnos.estado, 'ABIERTA')))
+          .for('update')
+          .limit(1)
+        if (!turnoAbierto) {
+          throw createHttpError('Debe existir un turno ABIERTA en Caja POS para registrar el ingreso compensatorio del extorno (R79).', 409)
+        }
+        await tx.insert(schema.caja_movimientos).values({
+          branch_id: cuenta.branch_id,
+          caja_turno_id: turnoAbierto.id,
+          usuario_id: userId,
+          tipo_movimiento: 'INGRESO',
+          concepto: `EXTORNO CxP CUOTA #${detalle.numero_cuota} (${String(motivoAnulacion).trim()})`,
+          monto_total: montoExtornado
+        })
+      }
+
       // 2. Regenerar cuota PENDIENTE por el monto extornado para preservar la suma del cronograma
       await tx.insert(schema.cuentas_por_pagar_detalle).values({
         branch_id: cuenta.branch_id,
@@ -588,6 +737,13 @@ const cuentasPorPagarService = {
         })
         .where(eq(schema.cuentas_por_pagar.id, cuenta.id))
         .returning()
+
+      if (cuenta.origen === 'COMPRA' && cuenta.compra_id) {
+        await tx
+          .update(schema.compra)
+          .set({ estado_pago: nuevoCalc.estado, updated_at: nowIso })
+          .where(eq(schema.compra.id, cuenta.compra_id))
+      }
 
       await repo.insertarAuditoriaTx(tx, {
         branch_id: cuenta.branch_id,
@@ -624,10 +780,13 @@ const cuentasPorPagarService = {
     }))
   },
 
-  async obtenerPorId(id) {
+  async obtenerPorId(id, { branchId = null, esSuperAdmin = false } = {}) {
     const { factorPrecio } = await getFactores()
     const data = await repo.obtenerPorId(id)
     if (!data) throw createHttpError('Cuenta por pagar no encontrada.', 404)
+    if (!esSuperAdmin && branchId && data.branch_id !== branchId) {
+      throw createHttpError('Sin acceso a esta cuenta por pagar.', 403)
+    }
     return {
       ...data,
       monto_total_visual: toPrecioVisual(data.monto_total, factorPrecio),
@@ -664,7 +823,12 @@ const cuentasPorPagarService = {
     }))
   },
 
-  async listarAuditoria(cuentaId) {
+  async listarAuditoria(cuentaId, { branchId = null, esSuperAdmin = false } = {}) {
+    if (!esSuperAdmin && branchId) {
+      const cuenta = await repo.obtenerPorId(cuentaId)
+      if (!cuenta) throw createHttpError('Cuenta por pagar no encontrada.', 404)
+      if (cuenta.branch_id !== branchId) throw createHttpError('Sin acceso a esta cuenta por pagar.', 403)
+    }
     return repo.listarAuditoria(cuentaId)
   },
 

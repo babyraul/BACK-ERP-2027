@@ -35,6 +35,7 @@
    - [2.23 Cuentas por Pagar Centralizadas (`/api/cuepagar`)](#223-cuentas-por-pagar-centralizadas-apicuepagar-alias-apicuentas-por-pagar)
    - [2.24 Caja Chica Enterprise (`/api/caja-chica`)](#224-caja-chica-enterprise-apicaja-chica)
    - [2.25 Compras Enterprise y Conciliación SIRE (`/api/compras`)](#225-compras-enterprise-y-conciliación-sire-apicompras-alias-apilistcompras)
+   - [2.26 Cuentas por Cobrar Centralizadas (`/api/cuecobrar`)](#226-cuentas-por-cobrar-centralizadas-apicuecobrar-alias-apicuentas-por-cobrar)
 3. [Ubicación de Módulos, Controladores, Servicios y Repositorios](#3-ubicación-de-módulos-controladores-servicios-y-repositorios)
    - [3.1 Capa de Módulos de Dominio (`src/modules/`)](#31-capa-de-módulos-de-dominio-srcmodules)
    - [3.2 Regla de Negocio Crítica: Inactivación Visual (No Physical Delete)](#32-regla-de-negocio-crítica-inactivación-visual-no-physical-delete)
@@ -73,19 +74,17 @@ BACK/
 │
 ├── tests/                            # Pruebas automatizadas con Vitest
 │   └── unit/
-│       ├── auth.routes.test.js            # Pruebas de rutas HTTP de autenticación
-│       ├── auth_service.test.js           # Pruebas del servicio de autenticación y árbol de menú
-│       ├── cajas.routes.test.js           # Pruebas de rutas de cajas, turnos y arqueos
-│       ├── combos.routes.test.js          # Pruebas de rutas de combos promocionales
-│       ├── movimientosAlmacen.routes.test.js # Pruebas de movimientos de almacén y transferencias
-│       ├── notificaciones.routes.test.js  # Pruebas de notificaciones in-app y WhatsApp
-│       ├── preventas.routes.test.js       # Pruebas de rutas de pre-ventas
-│       ├── productos.routes.test.js       # Pruebas de catálogo de productos y precios masivos
-│       ├── rbac.permissions.test.js       # Pruebas de autorización RBAC dinámica
-│       ├── rls.isolation.test.js          # Pruebas de aislamiento multi-tenant (RLS)
-│       ├── stock.routes.test.js           # Pruebas de stock operativo y kárdex
-│       ├── usuarios.security.test.js      # Pruebas de jerarquía de niveles en usuarios
-│       └── ventas.routes.test.js          # Pruebas de emisión y anulación de ventas
+│       ├── auth_service.test.js                  # Pruebas del servicio de autenticación y árbol de menú
+│       ├── cajaChica.test.js                     # Pruebas de Caja Chica Enterprise
+│       ├── compras.test.js                       # Pruebas de Compras Enterprise y SIRE
+│       ├── conciliacion.almacen_productos.test.js # Pruebas de conciliación almacén/productos
+│       ├── cuentasPorPagar.test.js               # Pruebas de Cuentas por Pagar (R64, R76-R86)
+│       ├── kardex.tributario.test.js             # Pruebas de Kárdex Tributario 13.1
+│       ├── notificaciones.engine.test.js         # Pruebas de motor de notificaciones
+│       ├── rbac.permissions.test.js              # Pruebas de autorización RBAC dinámica
+│       ├── rls.isolation.test.js                 # Pruebas de aislamiento multi-tenant (RLS)
+│       ├── usuarios.security.test.js             # Pruebas de jerarquía de niveles en usuarios
+│       └── whatsapp.evolution.test.js            # Pruebas de integración WhatsApp Evolution API
 │
 └── src/                              # Código fuente del servidor
     ├── app.js                        # Factoría Fastify y registro central de plugins/rutas
@@ -98,9 +97,9 @@ BACK/
     │
     ├── db/                           # Capa de persistencia y esquemas ORM
     │   ├── index.js                  # Inicialización de Drizzle con cliente Postgres y esquemas
-    │   ├── schema.js                 # Definición completa de 105 tablas Drizzle (PostgreSQL 18)
+    │   ├── schema.js                 # Definición completa de tablas Drizzle (PostgreSQL 18)
     │   ├── relations.js              # Relaciones entre tablas Drizzle
-    │   └── migrations/               # Migraciones SQL incrementales (0000 a 0011) y snapshots
+    │   └── migrations/               # Migraciones SQL incrementales (0000 a 0002_cuentas_por_cobrar.sql) y snapshots
     │
     ├── plugins/                      # Plugins modulares de Fastify
     │   ├── auth.js                   # Plugin JWT, decorators: authenticate, authenticateApiKey, authorize
@@ -178,6 +177,15 @@ BACK/
         │   │   └── compras.service.js
         │   └── repositories/
         │       └── compras.repository.js
+        │
+        ├── cuentasPorCobrar/         # Dominio de Cuentas por Cobrar Centralizadas (Cuotas, Cobros, Extornos)
+        │   ├── cuentasPorCobrar.routes.js
+        │   ├── controllers/
+        │   │   └── cuentasPorCobrar.controller.js
+        │   ├── services/
+        │   │   └── cuentasPorCobrar.service.js
+        │   └── repositories/
+        │       └── cuentasPorCobrar.repository.js
         │
         ├── cuentasPorPagar/          # Dominio de Cuentas por Pagar Centralizadas (Cuotas, Pagos, Extornos)
         │   ├── cuentasPorPagar.routes.js
@@ -671,6 +679,24 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 
 ---
 
+### 2.26 Cuentas por Cobrar Centralizadas (`/api/cuecobrar`, alias `/api/cuentas-por-cobrar`)
+*Módulo: `src/modules/cuentasPorCobrar/cuentasPorCobrar.routes.js`*
+
+| Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/cuecobrar` | Bearer JWT | `cuecobrar.ver` | Lista créditos y cuentas por cobrar con filtros de estado, cliente, vencimiento y fechas. |
+| `GET` | `/api/cuecobrar/antiguedad` | Bearer JWT | `cuecobrar.ver` | Reporte de aging / antigüedad de saldos pendientes por cliente y tramos vencidos. |
+| `GET` | `/api/cuecobrar/reporte-detallado` | Bearer JWT | `cuecobrar.ver` | Reporte analítico detallado de cuentas por cobrar, cuotas cobradas y saldos. |
+| `GET` | `/api/cuecobrar/bancos` | Bearer JWT | `cuecobrar.ver` | Lista cuentas bancarias y catálogo de bancos disponibles para recaudación. |
+| `GET` | `/api/cuecobrar/:id` | Bearer JWT | `cuecobrar.ver` | Detalle completo de una cuenta por cobrar y su cronograma de cuotas (`cuentas_por_cobrar_detalle`). |
+| `GET` | `/api/cuecobrar/:id/auditoria` | Bearer JWT | `cuecobrar.ver` | Historial inmutable de eventos y cambios (`auditoria_cuentas_por_cobrar`). |
+| `POST` | `/api/cuecobrar/:id/cuotas/:detalleId/cobrar` | Bearer JWT | `cuecobrar.cobrar` | **Cobro de Cuota:** Cobro total o abono parcial con soporte de banco, caja POS o caja chica. Soporta `Idempotency-Key`. |
+| `POST` | `/api/cuecobrar/cobro-masivo` | Bearer JWT | `cuecobrar.cobrar` | **Cobro Masivo:** Liquidación atómica en lote de múltiples cuotas de un cliente. Soporta `Idempotency-Key`. |
+| `PUT` | `/api/cuecobrar/:id/reprogramar` | Bearer JWT | `cuecobrar.reprogramar` | Reprogramación controlada de fechas de vencimiento y cuotas pendientes con auditoría. |
+| `POST` | `/api/cuecobrar/:id/cuotas/:detalleId/extornar` | Bearer JWT | `cuecobrar.extornar` | **Extorno Contable:** Reversión trazable de cobro aplicado restaurando saldo pendiente. Soporta `Idempotency-Key`. |
+
+---
+
 ## 3. Ubicación de Módulos, Controladores, Servicios y Repositorios
 
 El backend implementa el patrón **Vertical Slice Architecture** por dominios delimitados:
@@ -701,7 +727,7 @@ Cada módulo encapsula sus responsabilidades sin acoplamientos horizontales ríg
 - **`index.js`**: Inicializa el pool de conexión `postgres.js` (`max: 10`) y la instancia `db` de Drizzle ORM con `schema` y `relations`.
 - **`schema.js`**: Definición declarativa de las **105 tablas** PostgreSQL 18 del ERP (incluyendo dominios transaccionales, catálogos SUNAT, SIRE, Kárdex Tributario PEPS/Promedio, Cuentas por Pagar, Caja Chica, WhatsApp Evolution API y bitácoras de auditoría).
 - **`relations.js`**: Relaciones Drizzle ORM para consultas relacionales y joins tipados.
-- **`migrations/`**: Historial incremental de migraciones SQL (`0000` a `0011_compras_enterprise.sql`) gestionadas con `drizzle-kit`.
+- **`migrations/`**: Historial incremental de migraciones SQL (`0000_initial_schema.sql`, `0001_constraints_and_indexes.sql`, `0002_cuentas_por_cobrar.sql`) gestionadas con `drizzle-kit`.
 
 ### 3.4 Capa de Plugins Fastify (`src/plugins/`)
 - **`auth.js`**: Registra `@fastify/jwt` y decora `fastify.authenticate`, `fastify.authenticateApiKey` (para `/api/sync`) y `fastify.authorize` (validación RBAC $O(1)$ e inyección de `empresa_id`, `branch_id` y `rol_nivel`).
@@ -759,7 +785,7 @@ Iniciados automáticamente en `server.js` con apagado limpio ante señales `SIGI
 - Ejecución atómica de compras, ventas, movimientos de almacén, amortizaciones y aperturas/cierres en bloques `db.transaction()`.
 
 ### 5.5 Idempotencia HTTP (`Idempotency-Key`)
-- El middleware `src/core/idempotency.hook.js` protege las mutaciones financieras e inventariables críticas (`ventas`, `stock`, `movalmacen`, `compras`, `cuepagar`, `caja-chica`).
+- El middleware `src/core/idempotency.hook.js` protege las mutaciones financieras e inventariables críticas (`ventas`, `stock`, `movalmacen`, `compras`, `cuepagar`, `cuecobrar`, `caja-chica`).
 - Calcula hash `SHA-256` del payload por tenant y ruta: rechaza reutilización de llave con distinto cuerpo (`HTTP 409 Conflict`), bloquea ejecuciones duplicadas en vuelo (`HTTP 425 Too Early`), responde con replay determinista (`X-Idempotent-Replayed: true`) y propaga `request.idempotencyKey` hacia índices únicos parciales en PostgreSQL.
 
 ### 5.6 Patrón Transactional Outbox y Advisory Locks
@@ -767,7 +793,7 @@ Iniciados automáticamente en `server.js` con apagado limpio ante señales `SIGI
 - Tareas periódicas globales como `InventarioAlertasWorker` utilizan `pg_try_advisory_lock` para garantizar ejecución única incluso en despliegues multi-proceso con PM2.
 
 ### 5.7 Bitácoras de Auditoría Inmutables
-- Los dominios críticos registran trazabilidad append-only con estado previo/nuevo, usuario e IP de origen en `auditoria_movimiento_stock`, `auditoria_compras`, `auditoria_cuentas_por_pagar` y `auditoria_caja_chica`.
+- Los dominios críticos registran trazabilidad append-only con estado previo/nuevo, usuario e IP de origen en `auditoria_movimiento_stock`, `auditoria_compras`, `auditoria_cuentas_por_pagar`, `auditoria_cuentas_por_cobrar` y `auditoria_caja_chica`.
 
 ---
 

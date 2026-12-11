@@ -104,7 +104,11 @@ const cuentasPorCobrarController = {
 
   async listarAuditoria(request, reply) {
     try {
-      const data = await service.listarAuditoria(request.params.id)
+      const ctx = getCtx(request)
+      const data = await service.listarAuditoria(request.params.id, {
+        branchId: ctx.branchId,
+        esSuperAdmin: ctx.esSuperAdmin
+      })
       return reply.code(200).send({ success: true, data })
     } catch (error) {
       return handleErr(request, reply, error)
