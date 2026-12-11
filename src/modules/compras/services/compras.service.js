@@ -1,6 +1,6 @@
 'use strict'
 
-const { eq, sql, inArray } = require('drizzle-orm')
+const { eq, and, desc, sql, inArray } = require('drizzle-orm')
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const repo = require('../repositories/compras.repository')
@@ -314,6 +314,20 @@ function formatearCompraVisual(c, factorPrecio = 100, factorVolumen = 1000000) {
   }
 }
 
+async function validarNoCombos(items = []) {
+  const prodIds = [...new Set(items.map((i) => i.producto_id).filter((id) => isUUID(id)))]
+  if (prodIds.length === 0) return
+  const prods = await repo.obtenerProductosPorIds(db, prodIds)
+  const combo = prods.find((p) => p.es_combo === true)
+  if (combo) {
+    throw createError(
+      400,
+      `El producto "${combo.nombre}" es un combo y no puede incluirse en compras (R51)`,
+      'COMPRA_COMBO_NO_PERMITIDO'
+    )
+  }
+}
+
 async function enriquecerItemsConAfectacionProducto(items = []) {
   const prodIdsFaltantes = [
     ...new Set(
@@ -355,14 +369,26 @@ class ComprasService {
     const compra = await repo.obtenerCompraPorId(db, compraId, branchId)
     if (!compra) throw createError(404, 'Compra no encontrada', 'COMPRA_NOT_FOUND')
 
-    const [detalles, movimientos] = await Promise.all([
+    const [detalles, movimientos, cxp] = await Promise.all([
       repo.obtenerDetallesPorCompra(db, compra.id),
       repo.obtenerMovimientosVinculados(db, compra.id),
+      repo.obtenerCxpPorCompra(db, compra.id),
     ])
 
     return {
       ...formatearCompraVisual({ ...compra, detalles }, factorPrecio, factorVolumen),
-      movimientos_almacen: movimientos,
+      movimientos_almacen: (movimientos || []).map((m) => ({
+        ...m,
+        total: toPrecioVisual(m.total, factorPrecio),
+      })),
+      cuenta_por_pagar: cxp
+        ? {
+            ...cxp,
+            monto_total: toPrecioVisual(cxp.monto_total, factorPrecio),
+            monto_pagado: toPrecioVisual(cxp.monto_pagado, factorPrecio),
+            saldo_pendiente: toPrecioVisual(cxp.saldo_pendiente, factorPrecio),
+          }
+        : null,
     }
   }
 
@@ -388,6 +414,7 @@ class ComprasService {
       metodoPagoId = '1',
       origenFondo = 'BANCO',
       bancoId = null,
+      nuevoBanco = null,
       numeroOperacion = null,
       cantCuotas = 1,
       cantDias = 0,
@@ -423,6 +450,7 @@ class ComprasService {
     const fechaEmisionNorm = fechaEmision || new Date().toISOString().slice(0, 10)
     const periodo = fechaEmisionNorm.replace(/-/g, '').slice(0, 6)
 
+    await validarNoCombos(items)
     const itemsConAfectacion = await enriquecerItemsConAfectacionProducto(items)
     const calculo = calcularTotalesCompra({
       items: itemsConAfectacion,
@@ -580,9 +608,31 @@ class ComprasService {
         indicadorPasos: idOrdenCompra ? 3 : 1,
       })
 
-      // R64 / R70 / R72: Crear obligación centralizada en cuentas_por_pagar
+      // R64 / R70 / R72 / R85: Validar tesorería en contado y crear obligación centralizada en cuentas_por_pagar
       let cxp = null
       if (detraccion.monto_neto_cxp > 0) {
+        const origenFondoNorm = String(origenFondo || 'BANCO').toUpperCase()
+        let resolvedBancoId = bancoId
+        let resolvedCajaMovId = null
+
+        if (!esCredito) {
+          const tesoreria = await cuentasPorPagarService._aplicarTesoreriaTx(tx, {
+            origenFondo: origenFondoNorm,
+            montoInt: detraccion.monto_neto_cxp,
+            branchId,
+            userId: user.id,
+            permisos: user.permisos || [],
+            esSuperAdmin: Boolean(user.es_super_admin),
+            bancoId,
+            nuevoBanco,
+            numeroOperacion,
+            observacion: origenFondoNorm === 'OTRO' ? observacion : (observacion || `Compra ${serieNorm}-${correlativoNorm}`),
+            concepto: `COMPRA ${serieNorm}-${correlativoNorm}`,
+          })
+          resolvedBancoId = tesoreria.banco_id
+          resolvedCajaMovId = tesoreria.caja_movimiento_id
+        }
+
         cxp = await cuentasPorPagarService.crearObligacionTx(tx, {
           branchId,
           userId: user.id,
@@ -591,8 +641,9 @@ class ComprasService {
           compraId: compraCreada.id,
           tipoPagoId: String(tipoPago),
           metodoPagoId: String(metodoPagoId || '1'),
-          origenFondo: String(origenFondo || 'BANCO').toUpperCase(),
-          bancoId,
+          origenFondo: origenFondoNorm,
+          bancoId: resolvedBancoId,
+          cajaMovimientoId: resolvedCajaMovId,
           numeroOperacion,
           moneda: monedaNorm,
           tipoCambio: tcInt,
@@ -648,6 +699,294 @@ class ComprasService {
       cuenta_por_pagar_id: resultado.cxp?.id || null,
       alerta_sire: resultado.alertaSire,
     }
+  }
+
+  /**
+   * R74 / R86: Edición de compra (solo mientras PENDIENTE de recepción y 0 pagos en CxP).
+   */
+  async editarCompra(compraId, payload, user, ipOrigen) {
+    const {
+      branchId,
+      idOrdenCompra = null,
+      proveedorId,
+      tipoComprobanteId = '01',
+      serie,
+      correlativo,
+      idMoneda = 'PEN',
+      tipoCambio = 1,
+      fechaEmision,
+      fechaVencimiento = null,
+      montoFlete = 0,
+      totalDeclarado = null,
+      toleranciaRedondeo = 0.05,
+      tipoPago = '12',
+      metodoPagoId = '1',
+      origenFondo = 'BANCO',
+      bancoId = null,
+      nuevoBanco = null,
+      numeroOperacion = null,
+      cantCuotas = 1,
+      cantDias = 0,
+      aplicaDetraccion = false,
+      codigoDetraccion = null,
+      montoDetraccion = null,
+      esFormal = true,
+      archivoXml = null,
+      archivoCdr = null,
+      archivoPdf = null,
+      observacion = null,
+      items = [],
+    } = payload
+
+    if (!proveedorId) throw createError(400, 'id_proveedor es obligatorio', 'COMPRA_PROVEEDOR_REQUERIDO')
+    if (!serie || !correlativo) {
+      throw createError(400, 'serie y correlativo son obligatorios', 'COMPRA_DOCUMENTO_REQUERIDO')
+    }
+
+    const { idMoneda: monedaNorm, tipoCambioNum } = validarMonedaYTipoCambio({ idMoneda, tipoCambio })
+    const { factorPrecio, factorVolumen } = await getFactores()
+
+    const serieNorm = String(serie).trim().toUpperCase()
+    const correlativoNorm = String(correlativo).trim()
+    const fechaEmisionNorm = fechaEmision || new Date().toISOString().slice(0, 10)
+    const periodo = fechaEmisionNorm.replace(/-/g, '').slice(0, 6)
+
+    await validarNoCombos(items)
+    const itemsConAfectacion = await enriquecerItemsConAfectacionProducto(items)
+    const calculo = calcularTotalesCompra({
+      items: itemsConAfectacion,
+      totalDeclaradoInt: totalDeclarado !== null && totalDeclarado !== undefined ? toPrecioInt(totalDeclarado, factorPrecio) : null,
+      toleranciaRedondeoInt: toPrecioInt(toleranciaRedondeo, factorPrecio),
+      factorPrecio,
+      factorVolumen,
+    })
+
+    const fleteInt = montoFlete ? toPrecioInt(montoFlete, factorPrecio) : 0
+    if (fleteInt < 0) throw createError(400, 'monto_flete no puede ser negativo (R73)', 'COMPRA_FLETE_INVALIDO')
+    const tcInt = Math.round(tipoCambioNum * factorPrecio)
+
+    const resultado = await db.transaction(async (tx) => {
+      const compra = await repo.obtenerCompraForUpdate(tx, compraId, branchId)
+      const cxp = compra ? await repo.obtenerCxpPorCompraForUpdateTx(tx, compra.id) : null
+
+      validarBloqueoCicloVida(compra, cxp)
+
+      if (esFormal) {
+        const dup = await repo.verificarComprobanteFormalDuplicadoTx(tx, {
+          branchId,
+          proveedorId,
+          tipoComprobanteId: String(tipoComprobanteId),
+          serie: serieNorm,
+          correlativo: correlativoNorm,
+          excluirId: compra.id,
+        })
+        if (dup) {
+          throw createError(
+            409,
+            `El comprobante formal ${tipoComprobanteId} ${serieNorm}-${correlativoNorm} ya está registrado para este proveedor (R68)`,
+            'COMPRA_COMPROBANTE_DUPLICADO'
+          )
+        }
+      }
+
+      let porcentajeDetraccion = 0
+      if (aplicaDetraccion) {
+        if (!codigoDetraccion) {
+          throw createError(400, 'codigo_detraccion es obligatorio cuando aplica_detraccion = true (R70)', 'COMPRA_DETRACCION_CODIGO_REQUERIDO')
+        }
+        const catDet = await repo.obtenerCodigoDetraccion(tx, String(codigoDetraccion).trim())
+        if (!catDet) {
+          throw createError(400, `Código de detracción ${codigoDetraccion} no válido o inactivo (R70)`, 'COMPRA_DETRACCION_INVALIDA')
+        }
+        porcentajeDetraccion = Number(catDet.porcentaje || 0)
+      }
+
+      const detraccion = calcularDetraccion({
+        aplicaDetraccion,
+        codigoDetraccion,
+        porcentaje: porcentajeDetraccion,
+        montoDetraccionManualInt:
+          montoDetraccion !== null && montoDetraccion !== undefined ? toPrecioInt(montoDetraccion, factorPrecio) : null,
+        totalInt: calculo.total,
+      })
+
+      const esCredito = String(tipoPago) === '6'
+      const estadoPagoNuevo = detraccion.monto_neto_cxp === 0 ? 'PAGADO' : esCredito ? 'PENDIENTE' : 'PAGADO'
+
+      const updated = await repo.actualizarCompraTx(tx, compra.id, {
+        id_orden_compra: idOrdenCompra !== undefined ? idOrdenCompra : compra.id_orden_compra,
+        id_proveedor: proveedorId,
+        tipo_comprobante_id: String(tipoComprobanteId),
+        serie: serieNorm,
+        correlativo: correlativoNorm,
+        id_moneda: monedaNorm,
+        fecha_emision: fechaEmisionNorm,
+        fecha_vencimiento: fechaVencimiento || fechaEmisionNorm,
+        tipo_cambio: tcInt,
+        subtotal: calculo.subtotal,
+        igv: calculo.igv,
+        monto_flete: fleteInt,
+        ajuste_redondeo: calculo.ajuste_redondeo,
+        total: calculo.total,
+        tipo_pago: String(tipoPago),
+        aplica_detraccion: detraccion.aplica_detraccion,
+        codigo_detraccion: detraccion.codigo_detraccion,
+        monto_detraccion: detraccion.monto_detraccion,
+        es_formal: Boolean(esFormal),
+        estado_pago: estadoPagoNuevo,
+        archivo_xml: archivoXml !== undefined ? archivoXml : compra.archivo_xml,
+        archivo_cdr: archivoCdr !== undefined ? archivoCdr : compra.archivo_cdr,
+        archivo_pdf: archivoPdf !== undefined ? archivoPdf : compra.archivo_pdf,
+        observacion: observacion !== undefined ? observacion : compra.observacion,
+        periodo,
+      })
+
+      const detallesInsertados = await repo.reemplazarDetallesTx(
+        tx,
+        compra.id,
+        calculo.lineas.map((l) => ({ ...l, id_compra: compra.id }))
+      )
+
+      if (cxp && cxp.estado !== 'ANULADO') {
+        if (detraccion.monto_neto_cxp > 0) {
+          const origenFondoNorm = String(origenFondo || 'BANCO').toUpperCase()
+          let resolvedBancoId = bancoId
+          let resolvedCajaMovId = null
+          if (!esCredito) {
+            const tesoreria = await cuentasPorPagarService._aplicarTesoreriaTx(tx, {
+              origenFondo: origenFondoNorm,
+              montoInt: detraccion.monto_neto_cxp,
+              branchId,
+              userId: user.id,
+              permisos: user.permisos || [],
+              esSuperAdmin: Boolean(user.es_super_admin),
+              bancoId,
+              nuevoBanco,
+              numeroOperacion,
+              observacion: origenFondoNorm === 'OTRO' ? observacion : (observacion || `Compra ${serieNorm}-${correlativoNorm}`),
+              concepto: `COMPRA ${serieNorm}-${correlativoNorm}`,
+            })
+            resolvedBancoId = tesoreria.banco_id
+            resolvedCajaMovId = tesoreria.caja_movimiento_id
+          }
+
+          const cronograma = cuentasPorPagarService.construirCronogramaCuotas({
+            montoTotalInt: detraccion.monto_neto_cxp,
+            tipoPagoId: String(tipoPago),
+            cantCuotas,
+            cantDias,
+            fechaEmision: fechaEmisionNorm,
+          })
+          const montoPagadoNuevo = esCredito ? 0 : detraccion.monto_neto_cxp
+          const calcCxp = cuentasPorPagarService.calcularEstadoCuenta(detraccion.monto_neto_cxp, montoPagadoNuevo)
+          const fechaVenc = cronograma[cronograma.length - 1]?.fecha_programada || fechaEmisionNorm
+
+          await tx
+            .update(schema.cuentas_por_pagar)
+            .set({
+              id_proveedor: proveedorId,
+              tipo_pago_id: String(tipoPago),
+              id_moneda: monedaNorm,
+              tipo_cambio: tcInt,
+              monto_total: calcCxp.monto_total,
+              monto_pagado: calcCxp.monto_pagado,
+              saldo_pendiente: calcCxp.saldo_pendiente,
+              cant_cuotas: cronograma.length,
+              fecha_emision: fechaEmisionNorm,
+              fecha_vencimiento: fechaVenc,
+              estado: calcCxp.estado,
+              updated_at: sql`now()`,
+            })
+            .where(eq(schema.cuentas_por_pagar.id, cxp.id))
+
+          await tx.delete(schema.cuentas_por_pagar_detalle).where(eq(schema.cuentas_por_pagar_detalle.cuenta_por_pagar_id, cxp.id))
+
+          const nowIso = new Date().toISOString()
+          await tx.insert(schema.cuentas_por_pagar_detalle).values(
+            cronograma.map((c) => ({
+              branch_id: branchId,
+              cuenta_por_pagar_id: cxp.id,
+              id_usuario: user.id,
+              numero_cuota: c.numero_cuota,
+              subcuota: 0,
+              metodo_pago_id: esCredito ? null : String(metodoPagoId || '1'),
+              origen_fondo: esCredito ? 'BANCO' : origenFondoNorm,
+              banco_id: esCredito ? null : resolvedBancoId,
+              caja_movimiento_id: esCredito ? null : resolvedCajaMovId,
+              numero_operacion: esCredito ? null : numeroOperacion,
+              monto: c.monto,
+              monto_pagado: esCredito ? 0 : c.monto,
+              fecha_programada: c.fecha_programada,
+              fecha_pago: esCredito ? null : nowIso,
+              estado: c.estado,
+            }))
+          )
+        } else {
+          await tx
+            .update(schema.cuentas_por_pagar)
+            .set({
+              estado: 'ANULADO',
+              saldo_pendiente: 0,
+              motivo_anulacion: 'Edición de compra sin neto a pagar',
+              updated_at: sql`now()`,
+            })
+            .where(eq(schema.cuentas_por_pagar.id, cxp.id))
+        }
+      } else if (detraccion.monto_neto_cxp > 0) {
+        await cuentasPorPagarService.crearObligacionTx(tx, {
+          branchId,
+          userId: user.id,
+          proveedorId,
+          origen: 'COMPRA',
+          compraId: compra.id,
+          tipoPagoId: String(tipoPago),
+          metodoPagoId: String(metodoPagoId || '1'),
+          origenFondo: String(origenFondo || 'BANCO').toUpperCase(),
+          bancoId,
+          numeroOperacion,
+          moneda: monedaNorm,
+          tipoCambio: tcInt,
+          montoTotalInt: detraccion.monto_neto_cxp,
+          cantCuotas,
+          cantDias,
+          fechaEmision: fechaEmisionNorm,
+          observacion: `Edición Compra ${serieNorm}-${correlativoNorm}`,
+          ipOrigen,
+        })
+      }
+
+      await repo.insertarAuditoriaTx(tx, {
+        branch_id: branchId,
+        compra_id: compra.id,
+        usuario_id: user.id,
+        accion: 'EDICION',
+        estado_anterior: compra.estado,
+        estado_nuevo: updated.estado,
+        estado_recepcion_anterior: compra.estado_recepcion,
+        estado_recepcion_nuevo: updated.estado_recepcion,
+        datos_anteriores: {
+          serie: compra.serie,
+          correlativo: compra.correlativo,
+          id_proveedor: compra.id_proveedor,
+          total: compra.total,
+          tipo_pago: compra.tipo_pago,
+        },
+        datos_nuevos: {
+          serie: serieNorm,
+          correlativo: correlativoNorm,
+          id_proveedor: proveedorId,
+          total: calculo.total,
+          tipo_pago: String(tipoPago),
+          items_count: detallesInsertados.length,
+        },
+        motivo: observacion || 'Edición de compra',
+        ip_origen: ipOrigen || null,
+      })
+
+      return { compra: updated, detalles: detallesInsertados }
+    })
+
+    return formatearCompraVisual({ ...resultado.compra, detalles: resultado.detalles }, factorPrecio, factorVolumen)
   }
 
   /**
@@ -745,6 +1084,7 @@ class ComprasService {
     }
 
     const { factorPrecio, factorVolumen } = await getFactores()
+    await validarNoCombos(items)
     const itemsConAfectacion = await enriquecerItemsConAfectacionProducto(items)
     const calculo = calcularTotalesCompra({
       items: itemsConAfectacion,
@@ -807,10 +1147,19 @@ class ComprasService {
         calculo.lineas.map((l) => ({ ...l, id_compra: nc.id }))
       )
 
-      // Reducir saldo pendiente de CxP de la compra origen si existe
+      // R80: Reducir saldo pendiente de CxP de la compra origen si existe (sin exceder saldo_pendiente)
       const cxp = await repo.obtenerCxpPorCompraForUpdateTx(tx, compraOrigen.id)
       if (cxp && cxp.estado !== 'ANULADO') {
-        const reduccion = Math.min(Number(cxp.saldo_pendiente) || 0, calculo.total)
+        const saldoActualCxp = Number(cxp.saldo_pendiente) || 0
+        if (calculo.total > saldoActualCxp) {
+          throw createError(
+            400,
+            `El monto de la Nota de Crédito (${toPrecioVisual(calculo.total, factorPrecio)}) excede el saldo pendiente en Cuentas por Pagar (${toPrecioVisual(saldoActualCxp, factorPrecio)}) (R80)`,
+            'NC_EXCEDE_SALDO_CXP'
+          )
+        }
+
+        const reduccion = calculo.total
         const nuevoTotal = Math.max(0, (Number(cxp.monto_total) || 0) - reduccion)
         const nuevoSaldo = Math.max(0, nuevoTotal - (Number(cxp.monto_pagado) || 0))
         const nuevoEstadoCxp = nuevoSaldo === 0 ? 'PAGADO' : Number(cxp.monto_pagado) > 0 ? 'PARCIAL' : 'PENDIENTE'
@@ -824,6 +1173,63 @@ class ComprasService {
             updated_at: sql`now()`,
           })
           .where(eq(schema.cuentas_por_pagar.id, cxp.id))
+
+        // Ajustar cuotas PENDIENTE en orden inverso para conservar la suma exacta
+        if (reduccion > 0) {
+          const cuotasPendientes = await tx
+            .select()
+            .from(schema.cuentas_por_pagar_detalle)
+            .where(
+              and(
+                eq(schema.cuentas_por_pagar_detalle.cuenta_por_pagar_id, cxp.id),
+                eq(schema.cuentas_por_pagar_detalle.estado, 'PENDIENTE')
+              )
+            )
+            .orderBy(desc(schema.cuentas_por_pagar_detalle.numero_cuota), desc(schema.cuentas_por_pagar_detalle.subcuota))
+            .for('update')
+
+          let porDescontar = reduccion
+          for (const cuota of cuotasPendientes) {
+            if (porDescontar <= 0) break
+            const montoCuota = Number(cuota.monto) || 0
+            if (montoCuota <= porDescontar) {
+              await tx
+                .update(schema.cuentas_por_pagar_detalle)
+                .set({
+                  monto: 0,
+                  estado: 'ANULADO',
+                  motivo_anulacion: `Nota de Crédito 07 ${serieNorm}-${correlativoNorm}`,
+                  updated_at: sql`now()`,
+                })
+                .where(eq(schema.cuentas_por_pagar_detalle.id, cuota.id))
+              porDescontar -= montoCuota
+            } else {
+              await tx
+                .update(schema.cuentas_por_pagar_detalle)
+                .set({
+                  monto: montoCuota - porDescontar,
+                  updated_at: sql`now()`,
+                })
+                .where(eq(schema.cuentas_por_pagar_detalle.id, cuota.id))
+              porDescontar = 0
+            }
+          }
+        }
+
+        await tx.insert(schema.auditoria_cuentas_por_pagar).values({
+          branch_id: branchId,
+          cuenta_por_pagar_id: cxp.id,
+          usuario_id: user.id,
+          accion: 'APLICACION_NC',
+          saldo_anterior: saldoActualCxp,
+          monto_afectado: reduccion,
+          saldo_nuevo: nuevoSaldo,
+          estado_anterior: cxp.estado,
+          estado_nuevo: nuevoEstadoCxp,
+          motivo: motivo || `Aplicación NC 07 ${serieNorm}-${correlativoNorm}`,
+          metadata: { nota_credito_id: nc.id, serie: serieNorm, correlativo: correlativoNorm },
+          ip_origen: ipOrigen || null,
+        })
 
         await repo.actualizarCompraTx(tx, compraOrigen.id, { estado_pago: nuevoEstadoCxp })
       }
@@ -901,14 +1307,20 @@ class ComprasService {
           )
         }
 
+        const cantOrig = Number(det.cantidad) || 1
+        const ratio = Math.min(1, cantRecibirInt / cantOrig)
         const precioUnitPenInt = det.es_bonificacion ? 0 : Math.round(Number(det.precio_unitario) * tcFactor)
-        const totalPenInt = det.es_bonificacion ? 0 : Math.round((cantRecibirInt / factorVolumen) * precioUnitPenInt)
+        const subtotalPenInt = det.es_bonificacion ? 0 : Math.round(Number(det.subtotal || 0) * tcFactor * ratio)
+        const igvPenInt = det.es_bonificacion ? 0 : Math.round(Number(det.igv || 0) * tcFactor * ratio)
+        const totalPenInt = det.es_bonificacion ? 0 : Math.round(Number(det.total || 0) * tcFactor * ratio) || Math.round((cantRecibirInt / factorVolumen) * precioUnitPenInt)
 
         lineasParaIngreso.push({
           det,
           cantidad: cantRecibirInt,
           es_bonificacion: det.es_bonificacion,
           precio_unitario_pen: precioUnitPenInt,
+          subtotal_pen: subtotalPenInt,
+          igv_pen: igvPenInt,
           total: totalPenInt,
         })
       }
@@ -920,6 +1332,20 @@ class ComprasService {
         modo: modoProrrateo,
       })
 
+      let totalGravadasPen = 0
+      let totalIgvPen = 0
+      let totalInafectosPen = 0
+      let totalExoneradasPen = 0
+      for (const l of lineasConFlete) {
+        if (l.es_bonificacion) continue
+        const grupo = getGrupoAfectacion(l.det.tipo_afectacion_igv_id || '10')
+        if (grupo === 'EXONERADA') totalExoneradasPen += l.subtotal_pen
+        else if (grupo === 'INAFECTA' || grupo === 'EXPORTACION') totalInafectosPen += l.subtotal_pen
+        else {
+          totalGravadasPen += l.subtotal_pen
+          totalIgvPen += l.igv_pen
+        }
+      }
       const totalIngresoInt = lineasConFlete.reduce((acc, l) => acc + l.total + l.flete_asignado, 0)
 
       const [movimiento] = await tx
@@ -929,18 +1355,24 @@ class ComprasService {
           id_almacen_destino: almacenDestinoId,
           id_usuario: user.id,
           id_proveedor: compra.id_proveedor,
-          id_tipo_transaccion: '02', // Compra SUNAT Tabla 12
+          id_tipo_transaccion: '1', // Ingreso Compra Nacional
           id_compra: compra.id,
           id_orden_compra: compra.id_orden_compra,
+          numero: `MA-${Date.now().toString().slice(-8)}`,
           tipo_comprobante_id: compra.tipo_comprobante_id,
           serie: compra.serie,
           correlativo: compra.correlativo,
           nro_documento_sunat: `${compra.serie}-${compra.correlativo}`,
           id_tipo_pago: compra.tipo_pago,
-          tipo_movimiento: 'INGRESO',
+          fecha_movimiento: compra.fecha_emision || new Date().toISOString().slice(0, 10),
+          tipo_movimiento: 1,
+          total_gravadas: totalGravadasPen,
+          total_igv: totalIgvPen,
+          total_inafectos: totalInafectosPen,
+          total_exoneradas: totalExoneradasPen,
           total: totalIngresoInt,
           observacion: observacion || `Recepción generada desde Compra ${compra.serie}-${compra.correlativo}`,
-          estado: 'Pendiente',
+          estado: 'Sin procesar',
         })
         .returning()
 
@@ -953,14 +1385,14 @@ class ComprasService {
           movimiento_almacen_id: movimiento.id,
           producto_id: l.det.producto_id,
           presentacion_id: l.det.presentacion_id,
-          id_tipo_transaccion: '02',
+          id_tipo_transaccion: '1',
           cantidad: l.cantidad,
           precio_unitario: l.precio_unitario_pen,
           precio_costo: precioCostoPen,
           monto_flete: l.flete_asignado,
           tipo_afectacion_igv_id: l.det.tipo_afectacion_igv_id || '10',
-          subtotal: l.total,
-          igv: 0,
+          subtotal: l.subtotal_pen,
+          igv: l.igv_pen,
           total: l.total + l.flete_asignado,
           activo: true,
         })
@@ -1226,6 +1658,20 @@ class ComprasService {
 
   async listarCodigosDetraccion() {
     return repo.listarCodigosDetraccion()
+  }
+
+  async obtenerCatalogos({ branchId }) {
+    const [{ factorPrecio }, cat] = await Promise.all([
+      getFactores(),
+      repo.listarCatalogosCompra(branchId),
+    ])
+    return {
+      ...cat,
+      movimientos_sin_compra: (cat.movimientos_sin_compra || []).map((m) => ({
+        ...m,
+        total: toPrecioVisual(m.total, factorPrecio),
+      })),
+    }
   }
 }
 

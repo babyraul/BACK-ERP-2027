@@ -1,6 +1,6 @@
 'use strict'
 
-const { eq, and, ne, gte, lte, desc, asc, sql, inArray } = require('drizzle-orm')
+const { eq, and, ne, gte, lte, desc, asc, sql, inArray, or, isNull } = require('drizzle-orm')
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 
@@ -42,7 +42,7 @@ class ComprasRepository {
         proveedor_razon_social: schema.proveedores.razon_social,
         proveedor_ruc: schema.proveedores.ruc,
         id_usuario: schema.compra.id_usuario,
-        usuario_nombre: schema.usuarios.nombre_completo,
+        usuario_nombre: schema.usuarios.nombre,
         tipo_comprobante_id: schema.compra.tipo_comprobante_id,
         serie: schema.compra.serie,
         correlativo: schema.compra.correlativo,
@@ -82,8 +82,50 @@ class ComprasRepository {
 
   async obtenerCompraPorId(dbOrTx, id, branchId) {
     const [row] = await dbOrTx
-      .select()
+      .select({
+        id: schema.compra.id,
+        branch_id: schema.compra.branch_id,
+        id_orden_compra: schema.compra.id_orden_compra,
+        id_proveedor: schema.compra.id_proveedor,
+        proveedor_razon_social: schema.proveedores.razon_social,
+        proveedor_ruc: schema.proveedores.ruc,
+        id_usuario: schema.compra.id_usuario,
+        usuario_nombre: schema.usuarios.nombre,
+        tipo_comprobante_id: schema.compra.tipo_comprobante_id,
+        serie: schema.compra.serie,
+        correlativo: schema.compra.correlativo,
+        id_moneda: schema.compra.id_moneda,
+        tipo_cambio: schema.compra.tipo_cambio,
+        fecha_emision: schema.compra.fecha_emision,
+        fecha_vencimiento: schema.compra.fecha_vencimiento,
+        subtotal: schema.compra.subtotal,
+        igv: schema.compra.igv,
+        monto_flete: schema.compra.monto_flete,
+        ajuste_redondeo: schema.compra.ajuste_redondeo,
+        total: schema.compra.total,
+        tipo_pago: schema.compra.tipo_pago,
+        aplica_detraccion: schema.compra.aplica_detraccion,
+        codigo_detraccion: schema.compra.codigo_detraccion,
+        monto_detraccion: schema.compra.monto_detraccion,
+        compra_referencia_id: schema.compra.compra_referencia_id,
+        es_formal: schema.compra.es_formal,
+        tipo_origen: schema.compra.tipo_origen,
+        estado: schema.compra.estado,
+        estado_pago: schema.compra.estado_pago,
+        estado_recepcion: schema.compra.estado_recepcion,
+        estado_sunat: schema.compra.estado_sunat,
+        archivo_xml: schema.compra.archivo_xml,
+        archivo_cdr: schema.compra.archivo_cdr,
+        archivo_pdf: schema.compra.archivo_pdf,
+        observacion: schema.compra.observacion,
+        sire_id: schema.compra.sire_id,
+        periodo: schema.compra.periodo,
+        created_at: schema.compra.created_at,
+        updated_at: schema.compra.updated_at,
+      })
       .from(schema.compra)
+      .leftJoin(schema.proveedores, eq(schema.proveedores.id, schema.compra.id_proveedor))
+      .leftJoin(schema.usuarios, eq(schema.usuarios.id, schema.compra.id_usuario))
       .where(and(eq(schema.compra.id, id), eq(schema.compra.branch_id, branchId)))
       .limit(1)
     return row || null
@@ -107,6 +149,9 @@ class ComprasRepository {
         producto_id: schema.compra_detalle.producto_id,
         producto_nombre: schema.productos.nombre,
         presentacion_id: schema.compra_detalle.presentacion_id,
+        presentacion_nombre: schema.presentaciones.nombre,
+        multiplica_por: schema.presentaciones.multiplica_por,
+        unidad_medida_id: schema.presentaciones.unidad_medida_id,
         tipo_afectacion_igv_id: schema.compra_detalle.tipo_afectacion_igv_id,
         es_bonificacion: schema.compra_detalle.es_bonificacion,
         cantidad: schema.compra_detalle.cantidad,
@@ -120,6 +165,7 @@ class ComprasRepository {
       })
       .from(schema.compra_detalle)
       .leftJoin(schema.productos, eq(schema.productos.id, schema.compra_detalle.producto_id))
+      .leftJoin(schema.presentaciones, eq(schema.presentaciones.id, schema.compra_detalle.presentacion_id))
       .where(eq(schema.compra_detalle.id_compra, compraId))
       .orderBy(asc(schema.compra_detalle.created_at))
   }
@@ -205,6 +251,87 @@ class ComprasRepository {
       .where(eq(schema.compra_detalle.id, detalleId))
       .returning()
     return row || null
+  }
+
+  async obtenerCxpPorCompra(dbOrTx, compraId) {
+    const [row] = await dbOrTx
+      .select()
+      .from(schema.cuentas_por_pagar)
+      .where(eq(schema.cuentas_por_pagar.compra_id, compraId))
+      .limit(1)
+    return row || null
+  }
+
+  async obtenerProductosPorIds(dbOrTx, ids) {
+    if (!Array.isArray(ids) || ids.length === 0) return []
+    return dbOrTx
+      .select({
+        id: schema.productos.id,
+        nombre: schema.productos.nombre,
+        es_combo: schema.productos.es_combo,
+      })
+      .from(schema.productos)
+      .where(inArray(schema.productos.id, ids))
+  }
+
+  async listarCatalogosCompra(branchId) {
+    const [almacenes, bancos, detracciones, movimientosSinCompra] = await Promise.all([
+      db
+        .select({
+          id: schema.almacenes.id,
+          nombre: schema.almacenes.nombre,
+          direccion: schema.almacenes.direccion,
+          codigo: schema.almacenes.codigo,
+          es_principal: schema.almacenes.es_principal,
+        })
+        .from(schema.almacenes)
+        .where(and(eq(schema.almacenes.branch_id, branchId), eq(schema.almacenes.activo, true)))
+        .orderBy(desc(schema.almacenes.es_principal), asc(schema.almacenes.nombre)),
+      db
+        .select()
+        .from(schema.bancos)
+        .where(or(eq(schema.bancos.branch_id, branchId), isNull(schema.bancos.branch_id)))
+        .orderBy(asc(schema.bancos.banco)),
+      db
+        .select()
+        .from(schema.tipo_codigos_detraccion)
+        .where(eq(schema.tipo_codigos_detraccion.activo, true))
+        .orderBy(asc(schema.tipo_codigos_detraccion.codigo)),
+      db
+        .select({
+          id: schema.movimiento_almacen.id,
+          id_proveedor: schema.movimiento_almacen.id_proveedor,
+          proveedor_razon_social: schema.proveedores.razon_social,
+          proveedor_ruc: schema.proveedores.ruc,
+          tipo_comprobante_id: schema.movimiento_almacen.tipo_comprobante_id,
+          serie: schema.movimiento_almacen.serie,
+          correlativo: schema.movimiento_almacen.correlativo,
+          nro_documento_sunat: schema.movimiento_almacen.nro_documento_sunat,
+          numero: schema.movimiento_almacen.numero,
+          fecha_movimiento: schema.movimiento_almacen.fecha_movimiento,
+          total: schema.movimiento_almacen.total,
+          estado: schema.movimiento_almacen.estado,
+        })
+        .from(schema.movimiento_almacen)
+        .leftJoin(schema.proveedores, eq(schema.proveedores.id, schema.movimiento_almacen.id_proveedor))
+        .where(
+          and(
+            eq(schema.movimiento_almacen.branch_id, branchId),
+            eq(schema.movimiento_almacen.tipo_movimiento, 1),
+            eq(schema.movimiento_almacen.estado, 'Procesado'),
+            isNull(schema.movimiento_almacen.id_compra)
+          )
+        )
+        .orderBy(desc(schema.movimiento_almacen.fecha_movimiento))
+        .limit(100),
+    ])
+
+    return {
+      almacenes,
+      bancos,
+      detracciones,
+      movimientos_sin_compra: movimientosSinCompra,
+    }
   }
 
   async obtenerCxpPorCompraForUpdateTx(tx, compraId) {
@@ -379,7 +506,7 @@ class ComprasRepository {
         branch_id: schema.auditoria_compras.branch_id,
         compra_id: schema.auditoria_compras.compra_id,
         usuario_id: schema.auditoria_compras.usuario_id,
-        usuario_nombre: schema.usuarios.nombre_completo,
+        usuario_nombre: schema.usuarios.nombre,
         accion: schema.auditoria_compras.accion,
         estado_anterior: schema.auditoria_compras.estado_anterior,
         estado_nuevo: schema.auditoria_compras.estado_nuevo,

@@ -78,14 +78,20 @@ const movimientosAlmacenService = {
     }
   },
 
-  async getCatalogos({ branchId, esSuperAdmin }) {
-    return repo.getCatalogos(branchId, esSuperAdmin)
+  async getCatalogos({ branchId, empresaId, esSuperAdmin }) {
+    return repo.getCatalogos(branchId, esSuperAdmin, empresaId)
   },
 
   async getDetalleMovimiento({ id, branchId, esSuperAdmin }) {
     const mov = await repo.getById(id)
     if (!mov) throw createHttpError('Movimiento de almacén no encontrado.', 404)
-    if (!esSuperAdmin && branchId && mov.branch_id !== branchId) {
+    const tieneAccesoSucursal =
+      esSuperAdmin ||
+      !branchId ||
+      mov.branch_id === branchId ||
+      mov.almacen_destino_branch_id === branchId ||
+      mov.almacen_origen_branch_id === branchId
+    if (!tieneAccesoSucursal) {
       throw createHttpError('No tienes acceso a este movimiento.', 403)
     }
 
@@ -99,9 +105,10 @@ const movimientosAlmacenService = {
 
     let lotesDisponibles = []
     if (mov.tipo_movimiento === 2 && detalles.length > 0) {
+      const almacenStockId = mov.id_almacen_origen || mov.id_almacen_destino
       const prodIds = [...new Set(detalles.map((d) => d.producto_id))]
       const stockRows = await repo.getStockActualPorAlmacen({
-        almacenId: mov.id_almacen_destino,
+        almacenId: almacenStockId,
         productoIds: prodIds
       })
       const stockMap = {}
@@ -116,9 +123,13 @@ const movimientosAlmacenService = {
         }
       })
 
-      if (sucursal?.abastecimiento) {
+      const requiereLotes =
+        Boolean(sucursal?.abastecimiento) ||
+        detalles.some((d) => d.producto_maneja_lotes || d.producto_maneja_series)
+
+      if (requiereLotes) {
         const lotesRaw = await repo.getLotesDisponibles({
-          almacenId: mov.id_almacen_destino,
+          almacenId: almacenStockId,
           productoIds: prodIds
         })
         lotesDisponibles = lotesRaw.map((l) => ({
@@ -156,6 +167,52 @@ const movimientosAlmacenService = {
 
   async createCabecera({ payload, userId, branchId, empresaId, esSuperAdmin }) {
     const almacenes = await repo.getAlmacenesByBranch(branchId, esSuperAdmin)
+    const esTransferencia = Boolean(payload.id_almacen_origen)
+
+    if (esTransferencia) {
+      const almacenOrigen = almacenes.find((a) => a.id === payload.id_almacen_origen)
+      if (!almacenOrigen) {
+        throw createHttpError('Almacén origen no válido para la sucursal actual.', 400)
+      }
+
+      const almacenesEmpresa = empresaId
+        ? await repo.getAlmacenesByEmpresa(empresaId)
+        : await repo.getAlmacenesByBranch(branchId, true)
+      const almacenDestino = almacenesEmpresa.find((a) => a.id === payload.id_almacen_destino)
+      if (!almacenDestino) {
+        throw createHttpError('Almacén destino no válido para la empresa.', 400)
+      }
+      if (almacenOrigen.id === almacenDestino.id) {
+        throw createHttpError('El almacén origen y destino no pueden ser el mismo (R124).', 400)
+      }
+
+      const { factorPrecio } = await getFactores()
+      const numeroTemporal = `TR-${Date.now().toString().slice(-8)}`
+      const [created] = await db
+        .insert(schema.movimiento_almacen)
+        .values({
+          branch_id: almacenOrigen.branch_id,
+          id_almacen_destino: almacenDestino.id,
+          id_almacen_origen: almacenOrigen.id,
+          id_usuario: userId,
+          id_proveedor: null,
+          id_tipo_transaccion: '5',
+          numero: numeroTemporal,
+          tipo_comprobante_id: '53',
+          serie: null,
+          correlativo: null,
+          nro_documento_sunat: null,
+          fecha_movimiento: payload.fecha_movimiento,
+          tipo_movimiento: 2,
+          total: toPrecioInt(0, factorPrecio),
+          observacion: payload.observacion || null,
+          estado: 'Sin procesar'
+        })
+        .returning()
+
+      return created
+    }
+
     const almacenDestino = payload.id_almacen_destino
       ? almacenes.find((a) => a.id === payload.id_almacen_destino)
       : almacenes[0]
@@ -342,7 +399,7 @@ const movimientosAlmacenService = {
     return created
   },
 
-  async updateCabecera({ id, payload, branchId, esSuperAdmin }) {
+  async updateCabecera({ id, payload, branchId, empresaId, esSuperAdmin }) {
     const mov = await repo.getById(id)
     if (!mov) throw createHttpError('Movimiento no encontrado.', 404)
     if (!esSuperAdmin && branchId && mov.branch_id !== branchId) {
@@ -350,6 +407,21 @@ const movimientosAlmacenService = {
     }
     if (mov.estado !== 'Sin procesar') {
       throw createHttpError('Solo se pueden editar movimientos en estado Sin procesar.', 400)
+    }
+
+    let nextAlmacenDestino = mov.id_almacen_destino
+    if (mov.id_almacen_origen && payload.id_almacen_destino && payload.id_almacen_destino !== mov.id_almacen_destino) {
+      if (payload.id_almacen_destino === mov.id_almacen_origen) {
+        throw createHttpError('El almacén origen y destino no pueden ser el mismo (R124).', 400)
+      }
+      const almacenesEmpresa = empresaId
+        ? await repo.getAlmacenesByEmpresa(empresaId)
+        : await repo.getAlmacenesByBranch(branchId, true)
+      const destValido = almacenesEmpresa.find((a) => a.id === payload.id_almacen_destino)
+      if (!destValido) {
+        throw createHttpError('Almacén destino no válido para la empresa.', 400)
+      }
+      nextAlmacenDestino = destValido.id
     }
 
     const tipoComp = payload.tipo_comprobante_id ?? mov.tipo_comprobante_id
@@ -361,7 +433,7 @@ const movimientosAlmacenService = {
 
     if (nroDocumentoSunat) {
       const dup = await repo.findDuplicateComprobante({
-        almacenId: mov.id_almacen_destino,
+        almacenId: nextAlmacenDestino,
         nroDocumentoSunat,
         proveedorId: payload.id_proveedor ?? mov.id_proveedor,
         excludeId: id
@@ -373,7 +445,8 @@ const movimientosAlmacenService = {
     const [updated] = await db
       .update(schema.movimiento_almacen)
       .set({
-        id_proveedor: payload.id_proveedor ?? mov.id_proveedor,
+        id_almacen_destino: nextAlmacenDestino,
+        id_proveedor: payload.id_proveedor !== undefined ? payload.id_proveedor : mov.id_proveedor,
         tipo_comprobante_id: tipoComp,
         serie,
         correlativo,
@@ -398,7 +471,7 @@ const movimientosAlmacenService = {
     if (!esSuperAdmin && branchId && mov.branch_id !== branchId) {
       throw createHttpError('Sin acceso a este movimiento.', 403)
     }
-    if (mov.estado === 'Procesado' || mov.estado === 'Anulado') {
+    if (mov.estado !== 'Sin procesar') {
       throw createHttpError(`No se pueden agregar ítems a un movimiento en estado ${mov.estado}.`, 400)
     }
 
@@ -428,7 +501,9 @@ const movimientosAlmacenService = {
         pres: schema.presentaciones,
         producto_nombre: schema.productos.nombre,
         tipo_tributo: schema.productos.tipo_tributo,
-        es_combo: schema.productos.es_combo
+        es_combo: schema.productos.es_combo,
+        maneja_lotes: schema.productos.maneja_lotes,
+        maneja_series: schema.productos.maneja_series
       })
       .from(schema.presentaciones)
       .innerJoin(schema.productos, eq(schema.presentaciones.producto_uuid, schema.productos.id))
@@ -436,7 +511,7 @@ const movimientosAlmacenService = {
       .limit(1)
 
     if (!presRows[0]) throw createHttpError('Presentación no encontrada.', 404)
-    const { pres, producto_nombre, tipo_tributo, es_combo } = presRows[0]
+    const { pres, producto_nombre, tipo_tributo, es_combo, maneja_lotes, maneja_series } = presRows[0]
     if (es_combo) {
       throw createHttpError('No se pueden agregar combos a un movimiento de almacén.', 400)
     }
@@ -471,8 +546,9 @@ const movimientosAlmacenService = {
 
     let stockActual = null
     if (mov.tipo_movimiento === 2) {
+      const almacenStockId = mov.id_almacen_origen || mov.id_almacen_destino
       const stockRows = await repo.getStockActualPorAlmacen({
-        almacenId: mov.id_almacen_destino,
+        almacenId: almacenStockId,
         productoIds: [payload.producto_id]
       })
       const saldoInt = stockRows.reduce((acc, s) => acc + Number(s.saldo_actual || 0), 0)
@@ -483,6 +559,8 @@ const movimientosAlmacenService = {
     return {
       ...mapDetalleVisual(created, factorPrecio, factorVolumen),
       producto_nombre,
+      producto_maneja_lotes: Boolean(maneja_lotes),
+      producto_maneja_series: Boolean(maneja_series),
       presentacion_nombre: pres.nombre,
       multiplica_por: pres.multiplica_por,
       tipo_transaccion_nombre: tipoTx.nombre,
@@ -497,7 +575,7 @@ const movimientosAlmacenService = {
     if (!esSuperAdmin && branchId && mov.branch_id !== branchId) {
       throw createHttpError('Sin acceso a este movimiento.', 403)
     }
-    if (mov.estado === 'Procesado' || mov.estado === 'Anulado') {
+    if (mov.estado !== 'Sin procesar') {
       throw createHttpError(`No se pueden modificar ítems de un movimiento en estado ${mov.estado}.`, 400)
     }
 
@@ -528,7 +606,9 @@ const movimientosAlmacenService = {
 
       if (mov.tipo_movimiento === 2 && item.cantidad > 0) {
         const cantBaseRequerida = toVolumenInt(item.cantidad * Math.max(1, Number(det.multiplica_por || 1)), factorVolumen)
-        if (abastecimiento) {
+        const requiereLoteItem = abastecimiento || Boolean(det.producto_maneja_lotes) || Boolean(det.producto_maneja_series)
+        const almacenStockId = mov.id_almacen_origen || mov.id_almacen_destino
+        if (requiereLoteItem) {
           const loteId = item.lote_id || det.lote_id
           if (!loteId) {
             throw createHttpError(`Debe seleccionar un lote para ${det.producto_nombre || 'el producto'}.`, 400)
@@ -543,7 +623,7 @@ const movimientosAlmacenService = {
             .from(schema.stock_actual)
             .where(
               and(
-                eq(schema.stock_actual.almacen_id, mov.id_almacen_destino),
+                eq(schema.stock_actual.almacen_id, almacenStockId),
                 eq(schema.stock_actual.producto_id, det.producto_id)
               )
             )
@@ -606,7 +686,7 @@ const movimientosAlmacenService = {
     if (!esSuperAdmin && branchId && mov.branch_id !== branchId) {
       throw createHttpError('Sin acceso a este movimiento.', 403)
     }
-    if (mov.estado === 'Procesado' || mov.estado === 'Anulado') {
+    if (mov.estado !== 'Sin procesar') {
       throw createHttpError(`No se pueden eliminar ítems de un movimiento en estado ${mov.estado}.`, 400)
     }
 
@@ -632,7 +712,7 @@ const movimientosAlmacenService = {
     if (!esSuperAdmin && branchId && mov.branch_id !== branchId) {
       throw createHttpError('Sin acceso a este movimiento.', 403)
     }
-    if (mov.estado === 'Procesado' || mov.estado === 'Anulado') {
+    if (mov.estado !== 'Sin procesar') {
       throw createHttpError(`No se puede anular un movimiento en estado ${mov.estado}.`, 400)
     }
 

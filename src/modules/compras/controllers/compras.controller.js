@@ -3,7 +3,10 @@
 const service = require('../services/compras.service')
 
 function getBranchId(request) {
-  return request.user?.branch_id || request.headers['x-branch-id'] || request.query?.branch_id || request.body?.branch_id
+  if (request.user?.es_super_admin) {
+    return request.query?.branch_id || request.body?.branch_id || request.headers['x-branch-id'] || request.user?.branch_id
+  }
+  return request.user?.branch_id
 }
 
 function getIp(request) {
@@ -79,6 +82,7 @@ class ComprasController {
           metodoPagoId: b.metodo_pago_id,
           origenFondo: b.origen_fondo,
           bancoId: b.banco_id,
+          nuevoBanco: b.nuevo_banco || null,
           numeroOperacion: b.numero_operacion,
           cantCuotas: b.cant_cuotas,
           cantDias: b.cant_dias,
@@ -99,6 +103,53 @@ class ComprasController {
         getIp(request)
       )
       return reply.code(201).send({ ok: true, data })
+    } catch (err) {
+      return handleError(reply, err)
+    }
+  }
+
+  async editar(request, reply) {
+    try {
+      const branchId = getBranchId(request)
+      const b = request.body || {}
+      const data = await service.editarCompra(
+        request.params.id,
+        {
+          branchId,
+          idOrdenCompra: b.id_orden_compra,
+          proveedorId: b.id_proveedor || b.proveedor_id,
+          tipoComprobanteId: b.tipo_comprobante_id,
+          serie: b.serie,
+          correlativo: b.correlativo,
+          idMoneda: b.id_moneda,
+          tipoCambio: b.tipo_cambio,
+          fechaEmision: b.fecha_emision,
+          fechaVencimiento: b.fecha_vencimiento,
+          montoFlete: b.monto_flete,
+          totalDeclarado: b.total_declarado,
+          toleranciaRedondeo: b.tolerancia_redondeo,
+          tipoPago: b.tipo_pago,
+          metodoPagoId: b.metodo_pago_id,
+          origenFondo: b.origen_fondo,
+          bancoId: b.banco_id,
+          nuevoBanco: b.nuevo_banco || null,
+          numeroOperacion: b.numero_operacion,
+          cantCuotas: b.cant_cuotas,
+          cantDias: b.cant_dias,
+          aplicaDetraccion: b.aplica_detraccion,
+          codigoDetraccion: b.codigo_detraccion,
+          montoDetraccion: b.monto_detraccion,
+          esFormal: b.es_formal,
+          archivoXml: b.archivo_xml,
+          archivoCdr: b.archivo_cdr,
+          archivoPdf: b.archivo_pdf,
+          observacion: b.observacion,
+          items: b.items || b.detalles || [],
+        },
+        request.user,
+        getIp(request)
+      )
+      return reply.send({ ok: true, data })
     } catch (err) {
       return handleError(reply, err)
     }
@@ -259,6 +310,16 @@ class ComprasController {
   async listarCodigosDetraccion(request, reply) {
     try {
       const data = await service.listarCodigosDetraccion()
+      return reply.send({ ok: true, data })
+    } catch (err) {
+      return handleError(reply, err)
+    }
+  }
+
+  async obtenerCatalogos(request, reply) {
+    try {
+      const branchId = getBranchId(request)
+      const data = await service.obtenerCatalogos({ branchId })
       return reply.send({ ok: true, data })
     } catch (err) {
       return handleError(reply, err)

@@ -663,19 +663,21 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 
 | Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/api/compras` | Bearer JWT | `fastify.authorize` (`compras.ver` / `listcompras.ver`) | Lista compras registradas con filtros por proveedor, estado, pago, recepción, formalidad, origen y periodo. |
-| `GET` | `/api/compras/detracciones` | Bearer JWT | `fastify.authorize` (`compras.ver` / `listcompras.ver`) | Lista catálogo SUNAT de códigos y porcentajes de detracción aplicables. |
-| `GET` | `/api/compras/auditoria` | Bearer JWT | `fastify.authorize` (`compras.ver` / `listcompras.ver`) | Consulta general de bitácora inmutable de compras (`auditoria_compras`). |
-| `GET` | `/api/compras/sire` | Bearer JWT | `fastify.authorize` (`compras.ver` / `listcompras.ver`) | Lista propuestas de comprobantes importadas en `compras_sire` y su estado de conciliación. |
-| `POST` | `/api/compras/sire/importar` | Bearer JWT | `fastify.authorize` (`compras.crear` / `listcompras.crear`) | Importa lote de registros del RVIE/RCE SIRE SUNAT para cruce tributario. |
-| `POST` | `/api/compras/sire/:sireId/conciliar` | Bearer JWT | `fastify.authorize` (`compras.crear` / `listcompras.crear`) | Concilia manualmente o vincula un registro SIRE con una compra del ERP. |
-| `POST` | `/api/compras` | Bearer JWT | `fastify.authorize` (`compras.crear` / `listcompras.crear`) | **Registro Atómico de Compra:** Valida cálculos tributarios globales (`Operaciones.js`)/flete/detracción, liquida contado o genera `cuentas_por_pagar` y concilia con SIRE. Soporta `Idempotency-Key`. |
-| `GET` | `/api/compras/:id` | Bearer JWT | `fastify.authorize` (`compras.ver` / `listcompras.ver`) | Obtiene detalle integral de la compra, ítems, pagos, CxP vinculada y trazabilidad de almacén. |
-| `GET` | `/api/compras/:id/auditoria` | Bearer JWT | `fastify.authorize` (`compras.ver` / `listcompras.ver`) | Historial de auditoría específico de una compra. |
-| `POST` | `/api/compras/:id/anular` | Bearer JWT | `fastify.authorize` (`compras.crear` / `listcompras.crear`) | **Anulación lógica:** Marca `estado = 'ANULADO'` validando dependencias de recepción y pagos. Soporta `Idempotency-Key`. |
-| `POST` | `/api/compras/:id/nota-credito` | Bearer JWT | `fastify.authorize` (`compras.crear` / `listcompras.crear`) | Registra Nota de Crédito de proveedor ajustando saldo pendiente en CxP y trazabilidad. Soporta `Idempotency-Key`. |
-| `POST` | `/api/compras/:id/recepcionar` | Bearer JWT | `fastify.authorize` (`compras.crear` / `listcompras.crear`) | Genera o procesa la recepción física en almacén a partir de la compra. Soporta `Idempotency-Key`. |
-| `POST` | `/api/compras/:id/vincular-movimiento` | Bearer JWT | `fastify.authorize` (`compras.crear` / `listcompras.crear`) | **Flujo Inverso:** Vincula un ingreso de almacén previo con la factura de compra recibida posteriormente, consolidando CxP. |
+| `GET` | `/api/compras` | Bearer JWT | `fastify.authorize` (`listcompras.ver` / `compras.ver`) | Lista compras registradas con filtros por proveedor, estado, pago, recepción, formalidad, origen y periodo. |
+| `GET` | `/api/compras/catalogos` | Bearer JWT | `fastify.authorize` (`listcompras.ver` / `compras.ver`) | Retorna almacenes activos de la sede, cuentas bancarias, códigos de detracción e ingresos procesados sin compra para flujo inverso. |
+| `GET` | `/api/compras/detracciones` | Bearer JWT | `fastify.authorize` (`listcompras.ver` / `compras.ver`) | Lista catálogo SUNAT de códigos y porcentajes de detracción aplicables. |
+| `GET` | `/api/compras/auditoria` | Bearer JWT | `fastify.authorize` (`listcompras.ver` / `compras.ver`) | Consulta general de bitácora inmutable de compras (`auditoria_compras`). |
+| `GET` | `/api/compras/sire` | Bearer JWT | `fastify.authorize` (`listcompras.ver` / `compras.ver`) | Lista propuestas de comprobantes importadas en `compras_sire` y su estado de conciliación. |
+| `POST` | `/api/compras/sire/importar` | Bearer JWT | `fastify.authorize` (`listcompras.sire_sync` / `compras.sire_sync` / `listcompras.crear`) | Importa lote de registros del RVIE/RCE SIRE SUNAT para cruce tributario. |
+| `POST` | `/api/compras/sire/:sireId/conciliar` | Bearer JWT | `fastify.authorize` (`listcompras.sire_sync` / `compras.sire_sync` / `listcompras.crear`) | Concilia manualmente o vincula un registro SIRE con una compra del ERP. |
+| `POST` | `/api/compras` | Bearer JWT | `fastify.authorize` (`listcompras.crear` / `compras.crear`) | **Registro Atómico de Compra:** Valida no-combos (R51), cálculos tributarios (`Operaciones.js`)/flete/detracción, tesorería al contado o `cuentas_por_pagar` y concilia con SIRE. Soporta `Idempotency-Key`. |
+| `GET` | `/api/compras/:id` | Bearer JWT | `fastify.authorize` (`listcompras.ver` / `compras.ver`) | Obtiene detalle integral de la compra, ítems, CxP vinculada y trazabilidad de almacén. |
+| `PUT` | `/api/compras/:id` | Bearer JWT | `fastify.authorize` (`listcompras.editar` / `compras.editar`) | Edita cabecera, ítems y CxP de una compra mientras siga `PENDIENTE` de recepción y con 0 pagos (R74). |
+| `GET` | `/api/compras/:id/auditoria` | Bearer JWT | `fastify.authorize` (`listcompras.ver` / `compras.ver`) | Historial de auditoría específico de una compra. |
+| `POST` | `/api/compras/:id/anular` | Bearer JWT | `fastify.authorize` (`listcompras.anular` / `compras.anular` / `listcompras.eliminar`) | **Anulación lógica:** Marca `estado = 'ANULADO'` validando dependencias de recepción y pagos. Soporta `Idempotency-Key`. |
+| `POST` | `/api/compras/:id/nota-credito` | Bearer JWT | `fastify.authorize` (`listcompras.anular` / `compras.anular` / `listcompras.eliminar`) | Registra Nota de Crédito de proveedor ajustando saldo pendiente y cuotas en CxP sin exceder saldo (R80). Soporta `Idempotency-Key`. |
+| `POST` | `/api/compras/:id/recepcionar` | Bearer JWT | `fastify.authorize` (`listcompras.recepcionar` / `compras.recepcionar` / `movalmacen.crear`) | Genera recepción física en `movimiento_almacen` (`tipo_movimiento=1`, `estado='Sin procesar'`) a partir de la compra. Soporta `Idempotency-Key`. |
+| `POST` | `/api/compras/:id/vincular-movimiento` | Bearer JWT | `fastify.authorize` (`listcompras.recepcionar` / `compras.recepcionar` / `movalmacen.crear`) | **Flujo Inverso:** Vincula un ingreso de almacén previo con la factura de compra recibida posteriormente, consolidando CxP. |
 
 ---
 

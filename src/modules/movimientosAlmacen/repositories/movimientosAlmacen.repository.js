@@ -2,7 +2,7 @@
 
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
-const { eq, and, ne, gte, lte, desc, asc, sql, inArray } = require('drizzle-orm')
+const { eq, and, ne, or, gte, lte, desc, asc, sql, inArray } = require('drizzle-orm')
 
 const movimientosAlmacenRepository = {
   async getAlmacenesByBranch(branchId, esSuperAdmin = false) {
@@ -16,12 +16,33 @@ const movimientosAlmacenRepository = {
         branch_id: schema.almacenes.branch_id,
         nombre: schema.almacenes.nombre,
         es_principal: schema.almacenes.es_principal,
-        abastecimiento: schema.sucursales.abastecimiento
+        abastecimiento: schema.sucursales.abastecimiento,
+        sucursal_nombre: schema.sucursales.nombre
       })
       .from(schema.almacenes)
       .leftJoin(schema.sucursales, eq(schema.almacenes.branch_id, schema.sucursales.id))
       .where(and(...conds))
       .orderBy(desc(schema.almacenes.es_principal), asc(schema.almacenes.nombre))
+  },
+
+  async getAlmacenesByEmpresa(empresaId) {
+    const conds = [eq(schema.almacenes.activo, true)]
+    if (empresaId) {
+      conds.push(eq(schema.sucursales.empresa_id, empresaId))
+    }
+    return db
+      .select({
+        id: schema.almacenes.id,
+        branch_id: schema.almacenes.branch_id,
+        nombre: schema.almacenes.nombre,
+        es_principal: schema.almacenes.es_principal,
+        abastecimiento: schema.sucursales.abastecimiento,
+        sucursal_nombre: schema.sucursales.nombre
+      })
+      .from(schema.almacenes)
+      .leftJoin(schema.sucursales, eq(schema.almacenes.branch_id, schema.sucursales.id))
+      .where(and(...conds))
+      .orderBy(asc(schema.sucursales.nombre), desc(schema.almacenes.es_principal), asc(schema.almacenes.nombre))
   },
 
   async getSucursalById(branchId) {
@@ -49,10 +70,15 @@ const movimientosAlmacenRepository = {
   async getListado({ branchId, almacenId, desde, hasta, estado, esSuperAdmin }) {
     const conds = []
     if (!esSuperAdmin && branchId) {
-      conds.push(eq(schema.movimiento_almacen.branch_id, branchId))
+      conds.push(or(eq(schema.movimiento_almacen.branch_id, branchId), eq(schema.almacenes.branch_id, branchId)))
     }
     if (almacenId) {
-      conds.push(eq(schema.movimiento_almacen.id_almacen_destino, almacenId))
+      conds.push(
+        or(
+          eq(schema.movimiento_almacen.id_almacen_destino, almacenId),
+          eq(schema.movimiento_almacen.id_almacen_origen, almacenId)
+        )
+      )
     }
     if (desde) {
       conds.push(gte(schema.movimiento_almacen.fecha_movimiento, `${desde} 00:00:00`))
@@ -69,6 +95,10 @@ const movimientosAlmacenRepository = {
         id: schema.movimiento_almacen.id,
         branch_id: schema.movimiento_almacen.branch_id,
         id_almacen_destino: schema.movimiento_almacen.id_almacen_destino,
+        id_almacen_origen: schema.movimiento_almacen.id_almacen_origen,
+        id_usuario: schema.movimiento_almacen.id_usuario,
+        almacen_destino_nombre: schema.almacenes.nombre,
+        almacen_destino_branch_id: schema.almacenes.branch_id,
         id_proveedor: schema.movimiento_almacen.id_proveedor,
         proveedor_nombre: schema.proveedores.razon_social,
         proveedor_ruc: schema.proveedores.ruc,
@@ -92,6 +122,7 @@ const movimientosAlmacenRepository = {
         created_at: schema.movimiento_almacen.created_at
       })
       .from(schema.movimiento_almacen)
+      .leftJoin(schema.almacenes, eq(schema.movimiento_almacen.id_almacen_destino, schema.almacenes.id))
       .leftJoin(schema.proveedores, eq(schema.movimiento_almacen.id_proveedor, schema.proveedores.id))
       .leftJoin(schema.tipo_comprobante, eq(schema.movimiento_almacen.tipo_comprobante_id, schema.tipo_comprobante.id))
       .leftJoin(schema.tipo_pago, eq(schema.movimiento_almacen.id_tipo_pago, schema.tipo_pago.id))
@@ -101,22 +132,44 @@ const movimientosAlmacenRepository = {
     if (rows.length === 0) return []
 
     const movIds = rows.map((r) => r.id)
-    const detCounts = await db
-      .select({
-        movimiento_almacen_id: schema.movimiento_almacen_detalle.movimiento_almacen_id,
-        cant_movs: sql`count(*)::int`
-      })
-      .from(schema.movimiento_almacen_detalle)
-      .where(
-        and(
-          inArray(schema.movimiento_almacen_detalle.movimiento_almacen_id, movIds),
-          eq(schema.movimiento_almacen_detalle.activo, true)
+    const origenIds = [...new Set(rows.map((r) => r.id_almacen_origen).filter(Boolean))]
+    const [detCounts, almacenesOrigen] = await Promise.all([
+      db
+        .select({
+          movimiento_almacen_id: schema.movimiento_almacen_detalle.movimiento_almacen_id,
+          cant_movs: sql`count(*)::int`
+        })
+        .from(schema.movimiento_almacen_detalle)
+        .where(
+          and(
+            inArray(schema.movimiento_almacen_detalle.movimiento_almacen_id, movIds),
+            eq(schema.movimiento_almacen_detalle.activo, true)
+          )
         )
-      )
-      .groupBy(schema.movimiento_almacen_detalle.movimiento_almacen_id)
+        .groupBy(schema.movimiento_almacen_detalle.movimiento_almacen_id),
+      origenIds.length > 0
+        ? db
+            .select({
+              id: schema.almacenes.id,
+              nombre: schema.almacenes.nombre,
+              branch_id: schema.almacenes.branch_id
+            })
+            .from(schema.almacenes)
+            .where(inArray(schema.almacenes.id, origenIds))
+        : Promise.resolve([])
+    ])
 
     const countMap = new Map(detCounts.map((c) => [c.movimiento_almacen_id, Number(c.cant_movs || 0)]))
-    return rows.map((r) => ({ ...r, cant_movs: countMap.get(r.id) || 0 }))
+    const origenMap = new Map(almacenesOrigen.map((a) => [a.id, a]))
+    return rows.map((r) => {
+      const almOrigen = r.id_almacen_origen ? origenMap.get(r.id_almacen_origen) : null
+      return {
+        ...r,
+        almacen_origen_nombre: almOrigen?.nombre || null,
+        almacen_origen_branch_id: almOrigen?.branch_id || null,
+        cant_movs: countMap.get(r.id) || 0
+      }
+    })
   },
 
   async getById(id) {
@@ -126,7 +179,8 @@ const movimientosAlmacenRepository = {
         proveedor_nombre: schema.proveedores.razon_social,
         proveedor_ruc: schema.proveedores.ruc,
         tipo_comprobante_desc: schema.tipo_comprobante.descripcion,
-        almacen_nombre: schema.almacenes.nombre
+        almacen_nombre: schema.almacenes.nombre,
+        almacen_destino_branch_id: schema.almacenes.branch_id
       })
       .from(schema.movimiento_almacen)
       .leftJoin(schema.proveedores, eq(schema.movimiento_almacen.id_proveedor, schema.proveedores.id))
@@ -136,12 +190,29 @@ const movimientosAlmacenRepository = {
       .limit(1)
 
     if (!rows[0]) return null
+    let almOrigen = null
+    if (rows[0].mov.id_almacen_origen) {
+      const origRows = await db
+        .select({
+          id: schema.almacenes.id,
+          nombre: schema.almacenes.nombre,
+          branch_id: schema.almacenes.branch_id
+        })
+        .from(schema.almacenes)
+        .where(eq(schema.almacenes.id, rows[0].mov.id_almacen_origen))
+        .limit(1)
+      almOrigen = origRows[0] || null
+    }
     return {
       ...rows[0].mov,
       proveedor_nombre: rows[0].proveedor_nombre,
       proveedor_ruc: rows[0].proveedor_ruc,
       tipo_comprobante_desc: rows[0].tipo_comprobante_desc,
-      almacen_nombre: rows[0].almacen_nombre
+      almacen_nombre: rows[0].almacen_nombre,
+      almacen_destino_nombre: rows[0].almacen_nombre,
+      almacen_destino_branch_id: rows[0].almacen_destino_branch_id,
+      almacen_origen_nombre: almOrigen?.nombre || null,
+      almacen_origen_branch_id: almOrigen?.branch_id || null
     }
   },
 
@@ -153,6 +224,8 @@ const movimientosAlmacenRepository = {
         producto_id: schema.movimiento_almacen_detalle.producto_id,
         producto_nombre: schema.productos.nombre,
         producto_tipo_tributo: schema.productos.tipo_tributo,
+        producto_maneja_lotes: schema.productos.maneja_lotes,
+        producto_maneja_series: schema.productos.maneja_series,
         presentacion_id: schema.movimiento_almacen_detalle.presentacion_id,
         presentacion_nombre: schema.presentaciones.nombre,
         multiplica_por: schema.presentaciones.multiplica_por,
@@ -218,9 +291,10 @@ const movimientosAlmacenRepository = {
     return rows[0] || null
   },
 
-  async getCatalogos(branchId, esSuperAdmin) {
-    const [almacenes, tiposTransaccion, notasEgreso, ordenesCompra] = await Promise.all([
+  async getCatalogos(branchId, esSuperAdmin, empresaId = null) {
+    const [almacenes, almacenesEmpresa, tiposTransaccion, notasEgreso, ordenesCompra] = await Promise.all([
       this.getAlmacenesByBranch(branchId, esSuperAdmin),
+      empresaId ? this.getAlmacenesByEmpresa(empresaId) : this.getAlmacenesByBranch(branchId, true),
       db.select().from(schema.tipo_transaccion_almacen).where(eq(schema.tipo_transaccion_almacen.activo, true)),
       db
         .select({
@@ -260,7 +334,7 @@ const movimientosAlmacenRepository = {
         .limit(50)
     ])
 
-    return { almacenes, tiposTransaccion, notasEgreso, ordenesCompra }
+    return { almacenes, almacenesEmpresa, tiposTransaccion, notasEgreso, ordenesCompra }
   },
 
   async getProductosPorProveedor(proveedorId) {
@@ -294,7 +368,8 @@ const movimientosAlmacenRepository = {
         producto_id: schema.lotes.producto_id,
         codigo_lote: schema.lotes.codigo_lote,
         fecha_vencimiento: schema.lotes.fecha_vencimiento,
-        cantidad_disponible: schema.lotes.cantidad_disponible
+        cantidad_disponible: schema.lotes.cantidad_disponible,
+        es_serie: schema.lotes.es_serie
       })
       .from(schema.lotes)
       .innerJoin(schema.movimiento_almacen, eq(schema.lotes.movimiento_almacen_id, schema.movimiento_almacen.id))

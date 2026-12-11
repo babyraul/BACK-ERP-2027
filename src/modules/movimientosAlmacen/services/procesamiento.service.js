@@ -907,7 +907,13 @@ const procesamientoService = {
   async getAuditoria({ id, branchId, esSuperAdmin }) {
     const mov = await repo.getById(id)
     if (!mov) throw createHttpError('Movimiento no encontrado.', 404)
-    if (!esSuperAdmin && branchId && mov.branch_id !== branchId) {
+    const tieneAcceso =
+      esSuperAdmin ||
+      !branchId ||
+      mov.branch_id === branchId ||
+      mov.almacen_destino_branch_id === branchId ||
+      mov.almacen_origen_branch_id === branchId
+    if (!tieneAcceso) {
       throw createHttpError('Sin acceso a este movimiento.', 403)
     }
     if (mov.estado !== 'Procesado') {

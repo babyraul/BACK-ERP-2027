@@ -2278,7 +2278,7 @@ INSERT INTO modulos (codigo, nombre, descripcion, padre_id, ruta, tipo, orden, i
 SELECT v.codigo, v.nombre, v.descripcion, p.id, v.ruta, 'MENU', v.orden, v.icon, true
 FROM (
   VALUES
-    ('ADMINISTRACION', 'CAJA', 'CAJA', NULL, '/caja', 0, 'fa-solid fa-cash-register'),
+    ('ADMINISTRACION', 'CAJAS', 'CAJAS', NULL, '/cajas', 0, 'fa-solid fa-cash-register'),
     ('ADMINISTRACION', 'PRODUCTOS', 'PRODUCTOS', NULL, '/productos', 1, 'fa-solid fa-boxes-stacked'),
     ('ADMINISTRACION', 'PROVEEDORES', 'PROVEEDORES', NULL, '/proveedores', 2, 'fa-solid fa-warehouse'),
     ('ADMINISTRACION', 'CAJA-CHICA', 'CAJA CHICA', NULL, '/caja-chica', 3, NULL),
@@ -2293,7 +2293,7 @@ FROM (
     ('CONFIGURACION', 'MODULOS', 'Modulos', NULL, '/modulos', 2, NULL),
     ('CONFIGURACION', 'ROLES', 'Roles', NULL, '/roles', 2, NULL),
     ('CONFIGURACION', 'EMPRESAS', 'Empresas', NULL, '/empresas', 3, NULL),
-    ('CONFIGURACION', 'CAJAS', 'CAJAS', NULL, '/cajas', 4, NULL),
+    ('CONFIGURACION', 'CAJA', 'CAJA', NULL, '/caja', 4, NULL),
     ('CONFIGURACION', 'SUCURSALES', 'Sucursales', NULL, '/sucursales', 4, NULL),
     ('CONFIGURACION', 'USUARIOS', 'Usuarios', NULL, '/usuarios', 5, NULL),
     ('CONFIGURACION', 'ALMACENES', 'Almacenes', NULL, '/almacenes', 7, NULL),
@@ -2364,7 +2364,7 @@ FROM (
     ('CAJA-CHICA', 'caja_chica.anular', 'Anular movimientos de caja chica', 'Permite anular lógicamente movimientos dentro de una sesión abierta'),
     ('CAJA-CHICA', 'caja_chica.administrar', 'Administrar fondos fijos y responsables', 'Permite crear cajas chicas, ajustar fondo fijo y operar cajas de otros responsables'),
 
-    ('CAJA', 'caja.ver_totales_cierre', 'Ver totales teóricos al cerrar caja', 'Sin este permiso el cajero realiza Cierre a Ciegas (R36)'),
+    ('CAJAS', 'caja.ver_totales_cierre', 'Ver totales teóricos al cerrar caja', 'Sin este permiso el cajero realiza Cierre a Ciegas (R36)'),
     ('MOVALMACEN', 'movalmacen.procesar', 'Procesar y despachar movimientos', 'Permite procesar movimientos de almacén e impactar stock y CxP'),
     ('MOVALMACEN', 'movalmacen.aprobar', 'Recepcionar y revertir transferencias', 'Permite confirmar recepción o revertir transferencias en tránsito entre almacenes'),
     ('MOVALMACEN', 'movalmacen.filtrar_sucursal', 'Filtrar movimientos por sucursal', 'Permite consultar movimientos de almacenes de otras sucursales'),

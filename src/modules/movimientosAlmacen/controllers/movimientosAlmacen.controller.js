@@ -44,7 +44,11 @@ const movimientosAlmacenController = {
   async catalogos(request, reply) {
     try {
       const ctx = getContext(request)
-      const data = await service.getCatalogos({ branchId: ctx.branchId, esSuperAdmin: ctx.esSuperAdmin })
+      const data = await service.getCatalogos({
+        branchId: ctx.branchId,
+        empresaId: ctx.empresaId,
+        esSuperAdmin: ctx.esSuperAdmin
+      })
       return reply.code(200).send({ success: true, data })
     } catch (error) {
       return handleError(request, reply, error)
@@ -68,7 +72,20 @@ const movimientosAlmacenController = {
   async createCabecera(request, reply) {
     try {
       const body = request.body || {}
-      if (!body.id_proveedor || !body.tipo_comprobante_id || !body.fecha_movimiento || ![1, 2].includes(Number(body.tipo_movimiento))) {
+      const esTransferencia = Boolean(body.id_almacen_origen)
+      if (esTransferencia) {
+        if (!body.id_almacen_destino || !body.fecha_movimiento) {
+          return reply.code(400).send({
+            success: false,
+            message: 'id_almacen_origen, id_almacen_destino y fecha_movimiento son obligatorios para una transferencia.'
+          })
+        }
+      } else if (
+        !body.id_proveedor ||
+        !body.tipo_comprobante_id ||
+        !body.fecha_movimiento ||
+        ![1, 2].includes(Number(body.tipo_movimiento))
+      ) {
         return reply.code(400).send({
           success: false,
           message: 'tipo_movimiento (1|2), id_proveedor, tipo_comprobante_id y fecha_movimiento son obligatorios.'
@@ -76,7 +93,8 @@ const movimientosAlmacenController = {
       }
       const payload = {
         ...body,
-        tipo_movimiento: Number(body.tipo_movimiento),
+        tipo_movimiento: esTransferencia ? 2 : Number(body.tipo_movimiento),
+        tipo_comprobante_id: esTransferencia ? '53' : body.tipo_comprobante_id,
         total: Number(body.total || 0)
       }
       const ctx = getContext(request)
@@ -115,6 +133,7 @@ const movimientosAlmacenController = {
         id: request.params.id,
         payload: request.body || {},
         branchId: ctx.branchId,
+        empresaId: ctx.empresaId,
         esSuperAdmin: ctx.esSuperAdmin
       })
       return reply.code(200).send({ success: true, data })

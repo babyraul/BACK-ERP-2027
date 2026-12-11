@@ -37,7 +37,7 @@ const CATALOGO_OFICIAL_ESPECIALES = [
   { modulos: ['CAJA_CHICA', 'CAJA-CHICA'], codigo: 'caja_chica.anular', nombre: 'Anular movimientos de caja chica', descripcion: 'Permite anular lógicamente movimientos dentro de una sesión abierta' },
   { modulos: ['CAJA_CHICA', 'CAJA-CHICA'], codigo: 'caja_chica.administrar', nombre: 'Administrar fondos fijos y responsables', descripcion: 'Permite crear cajas chicas, ajustar fondo fijo y operar cajas de otros responsables' },
 
-  { modulos: ['CAJA'], codigo: 'caja.ver_totales_cierre', nombre: 'Ver totales teóricos al cerrar caja', descripcion: 'Sin este permiso el cajero realiza Cierre a Ciegas (R36)' },
+  { modulos: ['CAJAS', 'CAJA'], codigo: 'caja.ver_totales_cierre', nombre: 'Ver totales teóricos al cerrar caja', descripcion: 'Sin este permiso el cajero realiza Cierre a Ciegas (R36)' },
   { modulos: ['MOVALMACEN'], codigo: 'movalmacen.procesar', nombre: 'Procesar y despachar movimientos', descripcion: 'Permite procesar movimientos de almacén e impactar stock y CxP' },
   { modulos: ['MOVALMACEN'], codigo: 'movalmacen.aprobar', nombre: 'Recepcionar y revertir transferencias', descripcion: 'Permite confirmar recepción o revertir transferencias en tránsito entre almacenes' },
   { modulos: ['MOVALMACEN'], codigo: 'movalmacen.filtrar_sucursal', nombre: 'Filtrar movimientos por sucursal', descripcion: 'Permite consultar movimientos de almacenes de otras sucursales' },
