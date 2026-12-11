@@ -464,36 +464,6 @@ const productosRepository = {
       .orderBy(schema.productos.nombre, schema.presentaciones.multiplica_por)
       .limit(limit)
       .offset(offset)
-  },
-
-  // Validar existencia y pertenencia multi-tenant de presentaciones en transacción
-  async getPresentacionesParaActualizarTx(tx, presentacionIds = [], { empresaId, esSuperAdmin = false } = {}) {
-    if (!presentacionIds.length) return []
-    const conditions = [inArray(schema.presentaciones.id, presentacionIds)]
-    if (!esSuperAdmin && empresaId) {
-      conditions.push(or(eq(schema.productos.empresa_id, empresaId), sql`${schema.productos.empresa_id} IS NULL`))
-    }
-
-    return tx
-      .select({
-        id: schema.presentaciones.id,
-        producto_uuid: schema.presentaciones.producto_uuid,
-        empresa_id: schema.productos.empresa_id,
-        es_combo: schema.productos.es_combo
-      })
-      .from(schema.presentaciones)
-      .innerJoin(schema.productos, eq(schema.presentaciones.producto_uuid, schema.productos.id))
-      .where(and(...conditions))
-  },
-
-  // Actualizar precios de una presentación dentro de transacción
-  async updatePresentacionPreciosTx(tx, presentacionId, campos) {
-    const [updated] = await tx
-      .update(schema.presentaciones)
-      .set({ ...campos, updated_at: sql`NOW()` })
-      .where(eq(schema.presentaciones.id, presentacionId))
-      .returning()
-    return updated || null
   }
 }
 

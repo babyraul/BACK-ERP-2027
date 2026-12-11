@@ -231,12 +231,13 @@ BACK/
         │       ├── notificaciones.repository.js
         │       └── whatsapp.repository.js
         │
-        ├── productos/                # Dominio de Catálogo de Productos, Presentaciones y Precios Masivos
+        ├── productos/                # Dominio de Catálogo de Productos, Presentaciones y Carga Masiva
         │   ├── productos.routes.js
         │   ├── controllers/
         │   │   └── productos.controller.js
         │   ├── services/
-        │   │   └── productos.service.js
+        │   │   ├── productos.service.js
+        │   │   └── cargaMasivaProductos.service.js
         │   └── repositories/
         │       └── productos.repository.js
         │
@@ -465,8 +466,10 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 | Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/api/productos` | Bearer JWT | `productos.ver` | Lista productos con sus presentaciones y stocks por sede en tiempo real. |
-| `GET` | `/api/productos/precios` | Bearer JWT | `productos.ver` | Lista precios por presentación para edición masiva. |
-| `PUT` | `/api/productos/precios/masivo` | Bearer JWT | `productos.editar` | Actualización masiva atómica de precios (`precio_costo`, `precio_venta`, `precio_mayor`, `precio_especial`, `precio_otros`, `descuento_predefinido`) por presentación. |
+| `GET` | `/api/productos/precios` | Bearer JWT | `productos.ver` | Lista precios por presentación para el consultador rápido de precios. |
+| `GET` | `/api/productos/carga-masiva/catalogos` | Bearer JWT | `productos.carga_masiva` | Retorna almacenes activos, unidades, categorías, subcategorías, tipos de existencia y afectación IGV para la plantilla Excel. |
+| `POST` | `/api/productos/carga-masiva/validar` | Bearer JWT | `productos.carga_masiva` | Simulación (dry-run) de carga masiva: valida reglas, conciliación de catálogos y retorna filas válidas vs rechazadas con detalle. |
+| `POST` | `/api/productos/carga-masiva` | Bearer JWT | `productos.carga_masiva` | Ejecuta creación atómica de filas válidas con código autogenerado (`P0000001`) y stock inicial opcional en Kárdex. Soporta `Idempotency-Key`. |
 | `GET` | `/api/productos/:id` | Bearer JWT | `productos.ver` | Detalle completo de producto y desglose de presentaciones comerciales. |
 | `GET` | `/api/productos/:id/kardex` | Bearer JWT | `productos.ver` | Consulta kárdex histórico de movimientos del producto. |
 | `POST` | `/api/productos` | Bearer JWT | `productos.crear` | Crea producto y presentaciones en transacción atómica con validación de código de barras. |

@@ -45,6 +45,7 @@ const CATALOGO_OFICIAL_ESPECIALES = [
   { modulos: ['MOVALMACEN'], codigo: 'movalmacen.modificar_precio_venta', nombre: 'Modificar precio de venta en ingreso', descripcion: 'Permite editar el precio de venta al registrar movimientos de almacén' },
   { modulos: ['EMPRESAS'], codigo: 'empresas.modulos', nombre: 'Asignar módulos y configuraciones a empresas', descripcion: 'Permite habilitar módulos contratados y banderas operativas por empresa' },
   { modulos: ['PRODUCTOS'], codigo: 'productos.vender_bajo_costo', nombre: 'Autorizar precio de venta bajo costo', descripcion: 'Permite guardar precios de venta menores al precio de costo cuando aplica restricción' },
+  { modulos: ['PRODUCTOS'], codigo: 'productos.carga_masiva', nombre: 'Carga masiva de productos', descripcion: 'Permite validar e importar productos, presentaciones, precios y stock inicial masivamente desde Excel' },
   { modulos: ['LISTVENTAS'], codigo: 'listventas.anular', nombre: 'Anular comprobantes de venta', descripcion: 'Permite anular ventas emitidas y restituir atómicamente el stock' },
   { modulos: ['LISTVENTAS'], codigo: 'listventas.ver_totales', nombre: 'Ver totales y exportar ventas', descripcion: 'Permite ver tarjetas resumen de totales y exportar el reporte de ventas a Excel' },
   { modulos: ['LISTVENTAS'], codigo: 'listventas.ver_columna_total', nombre: 'Ver columna Total y detalle en ventas', descripcion: 'Permite visualizar columna Total, abrir detalle del comprobante y reimprimir historial completo' },

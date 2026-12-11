@@ -1,6 +1,7 @@
 'use strict'
 
 const productosService = require('../services/productos.service')
+const cargaMasivaProductosService = require('../services/cargaMasivaProductos.service')
 
 /**
  * Controlador HTTP para el Módulo de Productos
@@ -76,39 +77,6 @@ const productosController = {
     }
   },
 
-  // PUT /api/productos/precios/masivo
-  async actualizarPreciosMasivo(request, reply) {
-    try {
-      const { items, motivo } = request.body || {}
-      const empresaId = request.user?.empresa_id || request.user?.branch_id
-      const branchId = request.user?.branch_id || null
-      const usuarioId = request.user?.id || null
-      const permisos = request.user?.permisos || []
-      const esSuperAdmin = Boolean(request.user?.es_super_admin)
-
-      const result = await productosService.actualizarPreciosMasivo(items, {
-        empresaId,
-        branchId,
-        usuarioId,
-        ipOrigen: request.ip || null,
-        permisos,
-        esSuperAdmin,
-        motivo
-      })
-      return reply.code(200).send({
-        message: `${result.actualizados} presentaciones actualizadas correctamente`,
-        data: result
-      })
-    } catch (error) {
-      request.log.error(error)
-      const statusCode = error.statusCode || 500
-      return reply.code(statusCode).send({
-        success: false,
-        message: error.message
-      })
-    }
-  },
-
   // GET /api/productos/:id
   async obtenerPorId(request, reply) {
     try {
@@ -117,70 +85,6 @@ const productosController = {
 
       const data = await productosService.obtenerPorId(id, { branchId })
       return reply.code(200).send({ data })
-    } catch (error) {
-      request.log.error(error)
-      const statusCode = error.statusCode || 500
-      return reply.code(statusCode).send({
-        success: false,
-        message: error.message
-      })
-    }
-  },
-
-  // GET /api/productos/precios
-  async listarPrecios(request, reply) {
-    try {
-      const { q, categoria_id, activo, limit, offset } = request.query
-      const empresaId = request.user?.empresa_id || request.user?.branch_id
-      const esSuperAdmin = Boolean(request.user?.es_super_admin)
-
-      const safeLimit = limit !== undefined ? Math.min(Math.max(1, Number(limit) || 500), 2000) : 500
-      const safeOffset = offset !== undefined ? Math.max(0, Number(offset) || 0) : 0
-
-      const data = await productosService.listarPreciosPresentaciones({
-        q,
-        categoriaId: categoria_id,
-        activo,
-        empresaId,
-        esSuperAdmin,
-        limit: safeLimit,
-        offset: safeOffset
-      })
-
-      return reply.code(200).send({ data, total: data.length })
-    } catch (error) {
-      request.log.error(error)
-      const statusCode = error.statusCode || 500
-      return reply.code(statusCode).send({
-        success: false,
-        message: 'Error al listar precios: ' + error.message
-      })
-    }
-  },
-
-  // PUT /api/productos/precios/masivo
-  async actualizarPreciosMasivo(request, reply) {
-    try {
-      const { items, motivo } = request.body || {}
-      const empresaId = request.user?.empresa_id || request.user?.branch_id
-      const branchId = request.user?.branch_id || null
-      const usuarioId = request.user?.id || null
-      const permisos = request.user?.permisos || []
-      const esSuperAdmin = Boolean(request.user?.es_super_admin)
-
-      const result = await productosService.actualizarPreciosMasivo(items, {
-        empresaId,
-        branchId,
-        usuarioId,
-        ipOrigen: request.ip || null,
-        permisos,
-        esSuperAdmin,
-        motivo
-      })
-      return reply.code(200).send({
-        message: `${result.actualizados} presentaciones actualizadas correctamente`,
-        data: result
-      })
     } catch (error) {
       request.log.error(error)
       const statusCode = error.statusCode || 500
@@ -260,6 +164,95 @@ const productosController = {
       return reply.code(statusCode).send({
         message: 'Error al eliminar el producto',
         error: error.message
+      })
+    }
+  },
+
+  // GET /api/productos/carga-masiva/catalogos
+  async obtenerCatalogosCargaMasiva(request, reply) {
+    try {
+      const empresaId = request.user?.empresa_id || request.user?.branch_id || null
+      const branchId = request.user?.branch_id || null
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
+
+      const data = await cargaMasivaProductosService.obtenerCatalogos({
+        empresaId,
+        branchId,
+        esSuperAdmin
+      })
+
+      return reply.code(200).send({ success: true, data })
+    } catch (error) {
+      request.log.error(error)
+      const statusCode = error.statusCode || 500
+      return reply.code(statusCode).send({
+        success: false,
+        message: error.message
+      })
+    }
+  },
+
+  // POST /api/productos/carga-masiva/validar
+  async validarCargaMasiva(request, reply) {
+    try {
+      const { rows = [], almacen_id = null } = request.body || {}
+      const empresaId = request.user?.empresa_id || request.user?.branch_id || null
+      const branchId = request.user?.branch_id || null
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
+      const permisos = request.user?.permisos || []
+
+      const data = await cargaMasivaProductosService.validarLote({
+        rows,
+        almacenId: almacen_id,
+        empresaId,
+        branchId,
+        esSuperAdmin,
+        permisos
+      })
+
+      return reply.code(200).send({ success: true, data })
+    } catch (error) {
+      request.log.error(error)
+      const statusCode = error.statusCode || 500
+      return reply.code(statusCode).send({
+        success: false,
+        message: error.message
+      })
+    }
+  },
+
+  // POST /api/productos/carga-masiva
+  async ejecutarCargaMasiva(request, reply) {
+    try {
+      const { rows = [], almacen_id = null } = request.body || {}
+      const empresaId = request.user?.empresa_id || request.user?.branch_id || null
+      const branchId = request.user?.branch_id || null
+      const usuarioId = request.user?.id || null
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
+      const permisos = request.user?.permisos || []
+
+      const data = await cargaMasivaProductosService.ejecutarCargaMasiva({
+        rows,
+        almacenId: almacen_id,
+        branchId,
+        usuarioId,
+        empresaId,
+        esSuperAdmin,
+        permisos,
+        ipOrigen: request.ip || null
+      })
+
+      return reply.code(201).send({
+        success: true,
+        message: `Carga masiva completada: ${data.resumen.creados} producto(s) creado(s) y ${data.resumen.rechazados} rechazado(s).`,
+        data
+      })
+    } catch (error) {
+      request.log.error(error)
+      const statusCode = error.statusCode || 500
+      return reply.code(statusCode).send({
+        success: false,
+        message: error.message
       })
     }
   }

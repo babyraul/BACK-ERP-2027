@@ -54,7 +54,7 @@
 | `LISTVENTAS` | `MENU` | — | `listventas.ver`, `listventas.crear`, `listventas.editar`, `listventas.eliminar` |
 | `MODULOS` | `MENU` | — | `modulos.ver`, `modulos.crear`, `modulos.editar`, `modulos.eliminar` |
 | `MOVALMACEN` | `MENU` | `/movimientos-almacen` ⚠️ | `movalmacen.ver`, `movalmacen.crear`, `movalmacen.editar`, `movalmacen.eliminar`, `movalmacen.procesar`, `movalmacen.aprobar`, `movalmacen.filtrar_sucursal`, `movalmacen.modificar_precio_costo`, `movalmacen.modificar_precio_venta` |
-| `PRODUCTOS` | `MENU` | — | `productos.ver`, `productos.crear`, `productos.editar`, `productos.eliminar` |
+| `PRODUCTOS` | `MENU` | — | `productos.ver`, `productos.crear`, `productos.editar`, `productos.eliminar`, `productos.vender_bajo_costo`, `productos.carga_masiva` |
 | `PROVEEDORES` | `MENU` | — | `proveedores.ver`, `proveedores.crear`, `proveedores.editar`, `proveedores.eliminar` |
 | `ROLES` | `MENU` | — | `roles.ver`, `roles.crear`, `roles.editar`, `roles.eliminar` |
 | `STOCK` | `MENU` | — | `stock.ver`, `stock.crear`, `stock.editar`, `stock.eliminar`, `kardex.ver_valorizado`, `kardex.exportar_sunat`, `kardex.cerrar_periodo`, `kardex.recalcular`, `kardex.configurar_metodo`, `kardex.conciliar` |

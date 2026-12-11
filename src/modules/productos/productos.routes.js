@@ -1,6 +1,7 @@
 'use strict'
 
 const productosController = require('./controllers/productos.controller')
+const { createIdempotencyHook, registerIdempotencyOnSend } = require('../../core/idempotency.hook')
 
 /**
  * Rutas CRUD de Productos con Drizzle ORM
@@ -11,45 +12,57 @@ const productosController = require('./controllers/productos.controller')
 async function productosRoutes(fastify) {
   // Verificación de autenticación y autorización RBAC automática (productos.ver, etc.)
   fastify.addHook('preHandler', fastify.authorize)
+  registerIdempotencyOnSend(fastify)
+  const idempotency = createIdempotencyHook({ required: false })
 
   // 1. GET /api/productos - Listar catálogo con presentaciones y stock
   fastify.get('/', productosController.listar)
 
-  // 1.1 GET /api/productos/precios - Listar precios por presentación para edición masiva
+  // 1.1 GET /api/productos/precios - Listar precios por presentación para consultador de precios
   fastify.get('/precios', { config: { permission: 'productos.ver' } }, productosController.listarPrecios)
 
-  // 1.2 PUT /api/productos/precios/masivo - Actualización masiva atómica de precios
-  fastify.put(
-    '/precios/masivo',
+  // 1.2 Rutas de Carga Masiva de Productos (Permiso especial productos.carga_masiva)
+  fastify.get(
+    '/carga-masiva/catalogos',
+    { config: { permission: 'productos.carga_masiva' } },
+    productosController.obtenerCatalogosCargaMasiva
+  )
+
+  fastify.post(
+    '/carga-masiva/validar',
     {
-      config: { permission: 'productos.editar' },
+      config: { permission: 'productos.carga_masiva' },
       schema: {
         body: {
           type: 'object',
-          required: ['items'],
+          required: ['rows'],
           properties: {
-            items: {
-              type: 'array',
-              minItems: 1,
-              items: {
-                type: 'object',
-                required: ['presentacion_id'],
-                properties: {
-                  presentacion_id: { type: 'string' },
-                  precio_costo: { type: 'number', minimum: 0 },
-                  precio_venta: { type: 'number', minimum: 0 },
-                  precio_mayor: { type: 'number', minimum: 0 },
-                  precio_especial: { type: 'number', minimum: 0 },
-                  precio_otros: { type: 'number', minimum: 0 },
-                  descuento_predefinido: { type: 'number', minimum: 0 }
-                }
-              }
-            }
+            almacen_id: { type: ['string', 'null'] },
+            rows: { type: 'array', minItems: 1 }
           }
         }
       }
     },
-    productosController.actualizarPreciosMasivo
+    productosController.validarCargaMasiva
+  )
+
+  fastify.post(
+    '/carga-masiva',
+    {
+      preHandler: [idempotency],
+      config: { permission: 'productos.carga_masiva' },
+      schema: {
+        body: {
+          type: 'object',
+          required: ['rows'],
+          properties: {
+            almacen_id: { type: ['string', 'null'] },
+            rows: { type: 'array', minItems: 1 }
+          }
+        }
+      }
+    },
+    productosController.ejecutarCargaMasiva
   )
 
   // 2. GET /api/productos/:id - Detalle de producto y presentaciones

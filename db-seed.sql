@@ -2373,6 +2373,7 @@ FROM (
     ('EMPRESAS', 'empresas.modulos', 'Asignar módulos y configuraciones a empresas', 'Permite habilitar módulos contratados y banderas operativas por empresa'),
     ('EMPRESAS', 'configuracion.editar', 'Editar configuraciones del sistema', 'Permite editar parámetros y configuraciones operativas de comunicación/sistema'),
     ('PRODUCTOS', 'productos.vender_bajo_costo', 'Autorizar precio de venta bajo costo', 'Permite guardar precios de venta menores al precio de costo cuando aplica restricción'),
+    ('PRODUCTOS', 'productos.carga_masiva', 'Carga masiva de productos', 'Permite validar e importar productos, presentaciones, precios y stock inicial masivamente desde Excel'),
     ('LISTVENTAS', 'listventas.anular', 'Anular comprobantes de venta', 'Permite anular ventas emitidas y restituir atómicamente el stock'),
     ('LISTVENTAS', 'listventas.ver_totales', 'Ver totales y exportar ventas', 'Permite ver tarjetas resumen de totales y exportar el reporte de ventas a Excel'),
     ('LISTVENTAS', 'listventas.ver_columna_total', 'Ver columna Total y detalle en ventas', 'Permite visualizar columna Total, abrir detalle del comprobante y reimprimir historial completo'),
