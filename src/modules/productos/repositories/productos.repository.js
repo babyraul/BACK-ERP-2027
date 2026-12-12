@@ -4,46 +4,74 @@ const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const { eq, and, or, ilike, asc, desc, sql, inArray } = require('drizzle-orm')
 
+const PRODUCTOS_DESC_ORDER = [
+  desc(schema.productos.created_at),
+  desc(sql`CASE WHEN ${schema.productos.codigo} ~ '^P[0-9]+$' THEN CAST(SUBSTRING(${schema.productos.codigo} FROM 2) AS BIGINT) ELSE 0 END`),
+  desc(schema.productos.codigo),
+  desc(schema.productos.id)
+]
+
+function buildProductosConditions({ q, categoriaId, activo, empresaId }) {
+  const conditions = []
+
+  if (empresaId) {
+    conditions.push(or(eq(schema.productos.empresa_id, empresaId), sql`${schema.productos.empresa_id} IS NULL`))
+  }
+
+  if (activo !== undefined && activo !== '') {
+    conditions.push(eq(schema.productos.activo, activo === 'true' || activo === true))
+  }
+
+  if (categoriaId) {
+    conditions.push(eq(schema.productos.categoria, categoriaId))
+  }
+
+  if (q && q.trim() !== '') {
+    const terms = q.trim().split(/\s+/).filter(Boolean).slice(0, 5)
+    for (const term of terms) {
+      const search = `%${term}%`
+      conditions.push(
+        or(
+          ilike(schema.productos.nombre, search),
+          ilike(schema.productos.codigo, search),
+          ilike(schema.productos.codigo_barra, search),
+          ilike(schema.productos.palabra_clave, search),
+          sql`EXISTS (
+            SELECT 1 FROM presentaciones p
+            WHERE p.producto_uuid = ${schema.productos.id}
+              AND p.activo = true
+              AND p.cod_barra ILIKE ${search}
+          )`
+        )
+      )
+    }
+  }
+
+  return conditions
+}
+
 /**
  * Repositorio de Productos, Presentaciones y Kárdex (Persistencia Drizzle ORM)
  */
 const productosRepository = {
+  // Contar total de productos que coinciden con los filtros para paginación real server-side
+  async countProductos({ q, categoriaId, activo, empresaId, esSuperAdmin = false }) {
+    const conditions = buildProductosConditions({ q, categoriaId, activo, empresaId, esSuperAdmin })
+    let query = db
+      .select({ total: sql`COUNT(*)::int` })
+      .from(schema.productos)
+
+    if (conditions.length > 0) {
+      query = query.where(and(...conditions))
+    }
+
+    const [row] = await query
+    return Number(row?.total || 0)
+  },
+
   // Obtener catálogo de productos con joins a categorías, subcategorías y unidades
   async getProductos({ q, categoriaId, activo, empresaId, esSuperAdmin = false, limit, offset }) {
-    const conditions = []
-
-    if (!esSuperAdmin && empresaId) {
-      conditions.push(or(eq(schema.productos.empresa_id, empresaId), sql`${schema.productos.empresa_id} IS NULL`))
-    }
-
-    if (activo !== undefined) {
-      conditions.push(eq(schema.productos.activo, activo === 'true' || activo === true))
-    }
-
-    if (categoriaId) {
-      conditions.push(eq(schema.productos.categoria, categoriaId))
-    }
-
-    if (q && q.trim() !== '') {
-      const terms = q.trim().split(/\s+/).filter(Boolean).slice(0, 5)
-      for (const term of terms) {
-        const search = `%${term}%`
-        conditions.push(
-          or(
-            ilike(schema.productos.nombre, search),
-            ilike(schema.productos.codigo, search),
-            ilike(schema.productos.codigo_barra, search),
-            ilike(schema.productos.palabra_clave, search),
-            sql`EXISTS (
-              SELECT 1 FROM presentaciones p
-              WHERE p.producto_uuid = ${schema.productos.id}
-                AND p.activo = true
-                AND p.cod_barra ILIKE ${search}
-            )`
-          )
-        )
-      }
-    }
+    const conditions = buildProductosConditions({ q, categoriaId, activo, empresaId, esSuperAdmin })
 
     let query = db
       .select({
@@ -82,7 +110,7 @@ const productosRepository = {
       query = query.where(and(...conditions))
     }
 
-    query = query.orderBy(desc(schema.productos.created_at))
+    query = query.orderBy(...PRODUCTOS_DESC_ORDER)
 
     if (limit) {
       query = query.limit(limit)
@@ -240,6 +268,8 @@ const productosRepository = {
 
   // Generar código autoincrementado (P0000001) dentro de transacción
   async generarCodigoProductoTx(tx) {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('productos_codigo_seq'))`)
+
     const [ultimo] = await tx
       .select({ codigo: schema.productos.codigo })
       .from(schema.productos)
@@ -261,6 +291,12 @@ const productosRepository = {
   async insertProductoTx(tx, data) {
     const [nuevo] = await tx.insert(schema.productos).values(data).returning()
     return nuevo
+  },
+
+  // Insertar productos en lote dentro de transacción
+  async insertProductosBulkTx(tx, productos = []) {
+    if (!productos.length) return []
+    return tx.insert(schema.productos).values(productos).returning()
   },
 
   // Insertar presentaciones dentro de transacción
@@ -461,7 +497,7 @@ const productosRepository = {
     }
 
     return query
-      .orderBy(schema.productos.nombre, schema.presentaciones.multiplica_por)
+      .orderBy(...PRODUCTOS_DESC_ORDER, asc(schema.presentaciones.multiplica_por))
       .limit(limit)
       .offset(offset)
   }

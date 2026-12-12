@@ -19,7 +19,7 @@ async function productosRoutes(fastify) {
   fastify.get('/', productosController.listar)
 
   // 1.1 GET /api/productos/precios - Listar precios por presentación para consultador de precios
-  fastify.get('/precios', { config: { permission: 'productos.ver' } }, productosController.listarPrecios)
+  fastify.get('/precios', { config: { permission: ['precios.ver', 'productos.ver'] } }, productosController.listarPrecios)
 
   // 1.2 Rutas de Carga Masiva de Productos (Permiso especial productos.carga_masiva)
   fastify.get(
@@ -32,6 +32,7 @@ async function productosRoutes(fastify) {
     '/carga-masiva/validar',
     {
       config: { permission: 'productos.carga_masiva' },
+      bodyLimit: 25 * 1024 * 1024,
       schema: {
         body: {
           type: 'object',
@@ -51,6 +52,7 @@ async function productosRoutes(fastify) {
     {
       preHandler: [idempotency],
       config: { permission: 'productos.carga_masiva' },
+      bodyLimit: 25 * 1024 * 1024,
       schema: {
         body: {
           type: 'object',

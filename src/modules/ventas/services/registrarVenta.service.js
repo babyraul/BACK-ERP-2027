@@ -7,6 +7,7 @@ const cuentasPorCobrarService = require('../../cuentasPorCobrar/services/cuentas
 const { eq, and, sql, inArray, desc } = require('drizzle-orm')
 const ventasRepository = require('../repositories/ventas.repository')
 const stockRepository = require('../../stock/repositories/stock.repository')
+const clientesService = require('../../clientes/services/clientes.service')
 const {
   calcularTotalesVenta,
   construirCronogramaCreditoVenta,
@@ -34,6 +35,7 @@ const registrarVentaService = {
       preventa_id,
       tipo_documento, // 'factura', 'boleta', 'vale'
       cliente_id,
+      cliente_nuevo,
       placa,
       alias,
       observaciones,
@@ -78,10 +80,19 @@ const registrarVentaService = {
       throw error
     }
 
+    // Resolver/crear cliente nuevo si viene en payload
+    let resolvedClienteId = isUUID(cliente_id) ? cliente_id : null
+    if ((!resolvedClienteId || resolvedClienteId === '00000000-0000-0000-0000-000000000000') && cliente_nuevo) {
+      const clienteResuelto = await clientesService.resolverOCrearCliente(db, cliente_nuevo, { empresaId })
+      if (clienteResuelto?.id) {
+        resolvedClienteId = clienteResuelto.id
+      }
+    }
+
     // Validar monto >= 700 para clientes anónimos (Regla Fiscal SUNAT RN-V03)
     let clienteDoc = null
-    if (cliente_id && isUUID(cliente_id)) {
-      clienteDoc = await ventasRepository.getClienteDoc(cliente_id)
+    if (resolvedClienteId && isUUID(resolvedClienteId)) {
+      clienteDoc = await ventasRepository.getClienteDoc(resolvedClienteId)
     }
 
     const esClienteGenerico = !clienteDoc || clienteDoc === '99999999' || clienteDoc === '00000000'
@@ -98,7 +109,7 @@ const registrarVentaService = {
         error.statusCode = 422
         throw error
       }
-      if (!isUUID(cliente_id) || esClienteGenerico) {
+      if (!isUUID(resolvedClienteId) || esClienteGenerico) {
         const error = new Error('Para vender al crédito debe seleccionar un cliente real identificado (R167).')
         error.statusCode = 422
         throw error
@@ -253,7 +264,7 @@ const registrarVentaService = {
             cantidad_cuotas: schema.clientes.cantidad_cuotas
           })
           .from(schema.clientes)
-          .where(eq(schema.clientes.id, cliente_id))
+          .where(eq(schema.clientes.id, resolvedClienteId))
           .for('update')
           .limit(1)
 
@@ -346,8 +357,8 @@ const registrarVentaService = {
           preventa_id: isUUID(preventa_id) ? preventa_id : null,
           caja_turno_id: turnoActivo?.id || null,
           usuario_id: usuarioId,
-          cliente_id: isUUID(cliente_id) ? cliente_id : null,
-          alias: alias || placa || null,
+          cliente_id: isUUID(resolvedClienteId) ? resolvedClienteId : null,
+          alias: (alias || placa) ? String(alias || placa).trim().slice(0, 15) : null,
           tipo_comprobante_id: tipoComprobanteId,
           serie: serieAsignada,
           correlativo: correlativoAsignado,
@@ -728,7 +739,7 @@ const registrarVentaService = {
         const cxcRes = await cuentasPorCobrarService.crearCuentaPorCobrarTx(tx, {
           branchId,
           userId: usuarioId,
-          clienteId: cliente_id,
+          clienteId: resolvedClienteId,
           ventaId: nuevaVenta.id,
           moneda: 'PEN',
           tipoCambio: 1,
@@ -765,6 +776,7 @@ const registrarVentaService = {
           .update(schema.pre_ventas)
           .set({
             estado: 'PROCESADO',
+            ...(isUUID(resolvedClienteId) ? { cliente_id: resolvedClienteId } : {}),
             updated_at: sql`NOW()`
           })
           .where(eq(schema.pre_ventas.id, preventa_id))

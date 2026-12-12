@@ -10,31 +10,44 @@ const productosController = {
   // GET /api/productos
   async listar(request, reply) {
     try {
-      const { q, categoria_id, activo, limit, offset } = request.query
+      const { q, categoria_id, activo, page, limit, offset } = request.query
       const empresaId = request.user?.empresa_id || request.user?.branch_id
       const branchId = request.user?.branch_id
       const esSuperAdmin = Boolean(request.user?.es_super_admin)
 
-      // Límite defensivo de seguridad: default 200, máx 1000 productos
-      const safeLimit = limit !== undefined ? Math.min(Math.max(1, Number(limit) || 200), 1000) : 200
-      const safeOffset = offset !== undefined ? Math.max(0, Number(offset) || 0) : 0
+      const safeLimit = limit !== undefined ? Math.min(Math.max(1, Number(limit) || 50), 5000) : 200
+      const safeOffset =
+        page !== undefined && offset === undefined
+          ? (Math.max(1, Number(page) || 1) - 1) * safeLimit
+          : Math.max(0, Number(offset) || 0)
 
-      const data = await productosService.listarProductos({
-        q,
-        categoriaId: categoria_id,
-        activo,
-        empresaId,
-        branchId,
-        esSuperAdmin,
-        limit: safeLimit,
-        offset: safeOffset
-      })
+      const [data, total] = await Promise.all([
+        productosService.listarProductos({
+          q,
+          categoriaId: categoria_id,
+          activo,
+          empresaId,
+          branchId,
+          esSuperAdmin,
+          limit: safeLimit,
+          offset: safeOffset
+        }),
+        productosService.contarProductos({
+          q,
+          categoriaId: categoria_id,
+          activo,
+          empresaId,
+          esSuperAdmin
+        })
+      ])
 
       return reply.code(200).send({
         data,
-        total: data.length,
+        total,
+        page: Math.floor(safeOffset / safeLimit) + 1,
         limit: safeLimit,
-        offset: safeOffset
+        offset: safeOffset,
+        totalPages: Math.max(1, Math.ceil(total / safeLimit))
       })
     } catch (error) {
       request.log.error(error)
@@ -210,7 +223,15 @@ const productosController = {
         permisos
       })
 
-      return reply.code(200).send({ success: true, data })
+      return reply.code(200).send({
+        success: true,
+        data: {
+          resumen: data.resumen,
+          almacen_resuelto: data.almacen_resuelto,
+          rechazados: data.rechazados,
+          detalle: data.detalle
+        }
+      })
     } catch (error) {
       request.log.error(error)
       const statusCode = error.statusCode || 500

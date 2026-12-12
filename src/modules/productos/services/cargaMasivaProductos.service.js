@@ -1,13 +1,29 @@
 'use strict'
 
+const crypto = require('crypto')
 const { eq, and, or, asc, desc, inArray, sql } = require('drizzle-orm')
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const productosRepository = require('../repositories/productos.repository')
 const stockRepository = require('../../stock/repositories/stock.repository')
+const kardexTributarioService = require('../../stock/services/kardexTributario.service')
 const { getFactores, toPrecioInt, toVolumenInt } = require('../../../utils/factores')
+const { FACTOR_PRECIO_CENTIMOS } = require('../../../utils/Operaciones')
 
-const MAX_FILAS_LOTE = 1000
+const MAX_FILAS_LOTE = 15000
+const INSERT_CHUNK_SIZE = 200
+const PRES_CHUNK_SIZE = 500
+
+const UNIDADES_DECIMALES = new Set([
+  'KGM', 'GRM', 'MGM', 'LBR', 'ONZ', 'TNE', 'STN', 'LTN',
+  'LTR', 'MLT', 'GLI', 'GLL', 'HLT',
+  'MTR', 'CMT', 'MMT', 'KTM', 'MTK', 'MTQ', 'CMK', 'CMQ', 'MMK', 'MMQ',
+  'FTK', 'FTQ', 'FOT', 'INH', 'KWH', 'MWH'
+])
+
+function permiteDecimalesUnidad(codigoUnidad) {
+  return UNIDADES_DECIMALES.has(String(codigoUnidad || '').trim().toUpperCase())
+}
 
 function createHttpError(message, statusCode = 400) {
   const err = new Error(message)
@@ -119,33 +135,29 @@ function agruparFilasPorProducto(rows) {
  * Servicio de Carga Masiva de Productos (Validación / Conciliación + Creación Atómica)
  */
 const cargaMasivaProductosService = {
+  MAX_FILAS_LOTE,
+  INSERT_CHUNK_SIZE,
+
   /**
-   * Precarga catálogos y registros activos de la empresa en memoria (cero N+1).
+   * Precarga únicamente tablas maestras pequeñas para la plantilla y el selector de almacén (cero consultas a productos/presentaciones).
    */
-  async cargarContextoValidacion({ empresaId, branchId, esSuperAdmin = false }) {
+  async cargarCatalogosMaestros({ empresaId, branchId }) {
     const almacenConds = [eq(schema.almacenes.activo, true)]
     if (branchId) {
       almacenConds.push(eq(schema.almacenes.branch_id, branchId))
     }
 
     const catConds = [eq(schema.categorias.activo, true)]
-    if (!esSuperAdmin && empresaId) {
+    if (empresaId) {
       catConds.push(or(eq(schema.categorias.empresa_id, empresaId), sql`${schema.categorias.empresa_id} IS NULL`))
-    }
-
-    const prodConds = [eq(schema.productos.activo, true)]
-    if (!esSuperAdmin && empresaId) {
-      prodConds.push(or(eq(schema.productos.empresa_id, empresaId), sql`${schema.productos.empresa_id} IS NULL`))
     }
 
     const [
       almacenes,
       unidades,
       categorias,
-      subcategorias,
       tiposExistencia,
-      tiposAfectacion,
-      productosActivos
+      tiposAfectacion
     ] = await Promise.all([
       branchId
         ? db
@@ -178,15 +190,6 @@ const cargaMasivaProductosService = {
         .orderBy(asc(schema.categorias.nombre)),
       db
         .select({
-          id: schema.subcategoria.id,
-          idcategoria: schema.subcategoria.idcategoria,
-          nombre: schema.subcategoria.Nombre
-        })
-        .from(schema.subcategoria)
-        .where(eq(schema.subcategoria.activo, true))
-        .orderBy(asc(schema.subcategoria.Nombre)),
-      db
-        .select({
           id: schema.tipo_existencia.id,
           codigo: schema.tipo_existencia.codigo,
           descripcion: schema.tipo_existencia.descripcion
@@ -202,33 +205,26 @@ const cargaMasivaProductosService = {
         })
         .from(schema.tipo_afectacion_igv)
         .where(eq(schema.tipo_afectacion_igv.activo, true))
-        .orderBy(asc(schema.tipo_afectacion_igv.codigo)),
-      db
-        .select({
-          id: schema.productos.id,
-          nombre: schema.productos.nombre,
-          codigo: schema.productos.codigo,
-          codigo_barra: schema.productos.codigo_barra
-        })
-        .from(schema.productos)
-        .where(and(...prodConds))
+        .orderBy(asc(schema.tipo_afectacion_igv.codigo))
     ])
 
-    let presentacionesActivas = []
-    const prodIds = productosActivos.map((p) => p.id).filter(Boolean)
-    if (prodIds.length > 0) {
-      presentacionesActivas = await db
+    let subcategorias = []
+    const categoriaIds = categorias.map((c) => c.id).filter(Boolean)
+    if (categoriaIds.length > 0) {
+      subcategorias = await db
         .select({
-          producto_uuid: schema.presentaciones.producto_uuid,
-          cod_barra: schema.presentaciones.cod_barra
+          id: schema.subcategoria.id,
+          idcategoria: schema.subcategoria.idcategoria,
+          nombre: schema.subcategoria.Nombre
         })
-        .from(schema.presentaciones)
+        .from(schema.subcategoria)
         .where(
           and(
-            inArray(schema.presentaciones.producto_uuid, prodIds),
-            eq(schema.presentaciones.activo, true)
+            eq(schema.subcategoria.activo, true),
+            inArray(schema.subcategoria.idcategoria, categoriaIds)
           )
         )
+        .orderBy(asc(schema.subcategoria.Nombre))
     }
 
     return {
@@ -237,22 +233,55 @@ const cargaMasivaProductosService = {
       categorias,
       subcategorias,
       tipos_existencia: tiposExistencia,
-      tipos_afectacion: tiposAfectacion,
+      tipos_afectacion: tiposAfectacion
+    }
+  },
+
+  /**
+   * Precarga catálogos maestros y registros activos de la empresa en memoria sin límite de parámetros inArray.
+   */
+  async cargarContextoValidacion({ empresaId, branchId }) {
+    const prodConds = [eq(schema.productos.activo, true)]
+    if (empresaId) {
+      prodConds.push(or(eq(schema.productos.empresa_id, empresaId), sql`${schema.productos.empresa_id} IS NULL`))
+    }
+
+    const [catalogos, productosActivos, presentacionesActivas] = await Promise.all([
+      this.cargarCatalogosMaestros({ empresaId, branchId }),
+      db
+        .select({
+          id: schema.productos.id,
+          nombre: schema.productos.nombre,
+          codigo: schema.productos.codigo,
+          codigo_barra: schema.productos.codigo_barra
+        })
+        .from(schema.productos)
+        .where(and(...prodConds)),
+      db
+        .select({
+          producto_uuid: schema.presentaciones.producto_uuid,
+          cod_barra: schema.presentaciones.cod_barra
+        })
+        .from(schema.presentaciones)
+        .innerJoin(schema.productos, eq(schema.presentaciones.producto_uuid, schema.productos.id))
+        .where(
+          and(
+            eq(schema.presentaciones.activo, true),
+            ...prodConds,
+            sql`${schema.presentaciones.cod_barra} IS NOT NULL AND TRIM(${schema.presentaciones.cod_barra}) <> ''`
+          )
+        )
+    ])
+
+    return {
+      ...catalogos,
       productosActivos,
       presentacionesActivas
     }
   },
 
-  async obtenerCatalogos({ empresaId, branchId, esSuperAdmin = false }) {
-    const ctx = await this.cargarContextoValidacion({ empresaId, branchId, esSuperAdmin })
-    return {
-      almacenes: ctx.almacenes,
-      unidades: ctx.unidades,
-      categorias: ctx.categorias,
-      subcategorias: ctx.subcategorias,
-      tipos_existencia: ctx.tipos_existencia,
-      tipos_afectacion: ctx.tipos_afectacion
-    }
+  async obtenerCatalogos({ empresaId, branchId }) {
+    return this.cargarCatalogosMaestros({ empresaId, branchId })
   },
 
   async validarLote({ rows = [], almacenId = null, empresaId, branchId, esSuperAdmin = false, permisos = [] }) {
@@ -396,6 +425,7 @@ const cargaMasivaProductosService = {
         errores.push('El campo codigo_barra excede la longitud máxima de 100 caracteres (R174).')
       }
       const groupBarcodesSeen = new Set()
+      const productBarcodeKeys = new Set()
       for (const token of codBarraTokens) {
         const key = token.toLowerCase()
         if (existingBarcodesMap.has(key)) {
@@ -406,6 +436,7 @@ const cargaMasivaProductosService = {
           errores.push(`El código de barras "${token}" está duplicado en el archivo (fila ${seenFileBarcodes.get(key)}).`)
         }
         groupBarcodesSeen.add(key)
+        productBarcodeKeys.add(key)
       }
 
       // 4. Palabras clave y código SUNAT
@@ -488,6 +519,11 @@ const cargaMasivaProductosService = {
         if (parsedStock !== null) {
           stockInicial = parsedStock
           if (parsedStock > 0) {
+            if (!Number.isInteger(parsedStock) && !permiteDecimalesUnidad(unidadBaseId)) {
+              errores.push(
+                `La unidad de medida "${unidadBaseId}" solo admite cantidades enteras en stock_inicial (recibido: ${parsedStock}).`
+              )
+            }
             if (!branchId) {
               errores.push('No hay sucursal activa en la sesión para registrar stock inicial.')
             } else if (almacenError) {
@@ -512,10 +548,16 @@ const cargaMasivaProductosService = {
       if (manejaSeries && esCombo) {
         errores.push('Un producto combo no puede manejar números de serie (R138).')
       }
+      if ((manejaLotes || manejaSeries) && stockInicial !== null && stockInicial > 0) {
+        errores.push(
+          'Los productos con control de lotes o series no pueden ingresar stock_inicial en la carga masiva; déjelo vacío o en 0 y registre el ingreso con su lote/serie en Movimientos de Almacén (R136/R138).'
+        )
+      }
 
       // 10. Presentaciones y precios (R115, R122, R127, R135)
       const presNamesSeen = new Set()
       const presUmMultSeen = new Set()
+      const groupPresBarcodesSeen = new Map()
       const presentacionesLimpias = []
 
       for (const prRow of group.rows) {
@@ -588,7 +630,16 @@ const cargaMasivaProductosService = {
             )
           } else if (seenFileBarcodes.has(key)) {
             errores.push(`Fila ${filaPres}: el código de barras "${token}" está duplicado en el archivo (fila ${seenFileBarcodes.get(key)}).`)
+          } else if (groupPresBarcodesSeen.has(key)) {
+            errores.push(
+              `Fila ${filaPres}: el código de barras "${token}" está repetido en otra presentación del mismo producto (fila ${groupPresBarcodesSeen.get(key)}) (R122).`
+            )
+          } else if (multiplicaPor !== 1 && productBarcodeKeys.has(key)) {
+            errores.push(
+              `Fila ${filaPres}: el código de barras "${token}" coincide con el código de barras del producto principal; cada presentación debe tener un código único (R122).`
+            )
           }
+          groupPresBarcodesSeen.set(key, filaPres)
           groupBarcodesSeen.add(key)
         }
 
@@ -667,14 +718,17 @@ const cargaMasivaProductosService = {
       }
 
       if (errores.length > 0) {
-        const rechazadoItem = {
+        rechazados.push({
           ...baseItemResumen,
           estado: 'RECHAZADO',
           errores,
           raw: baseRow
-        }
-        rechazados.push(rechazadoItem)
-        detalle.push(rechazadoItem)
+        })
+        detalle.push({
+          ...baseItemResumen,
+          estado: 'RECHAZADO',
+          errores
+        })
         continue
       }
 
@@ -714,7 +768,11 @@ const cargaMasivaProductosService = {
       }
 
       validos.push(validoItem)
-      detalle.push(validoItem)
+      detalle.push({
+        ...baseItemResumen,
+        estado: 'VALIDO',
+        errores: []
+      })
     }
 
     return {
@@ -758,135 +816,267 @@ const cargaMasivaProductosService = {
     const { factorPrecio, factorVolumen } = await getFactores()
     const hayStockInicial = validacion.validos.some((item) => Number(item.stock_inicial || 0) > 0)
 
-    const resultadoTx = await db.transaction(async (tx) => {
-      // Lock consultivo para correlativo único de códigos P0000001
-      await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('productos_codigo_seq'))`)
+    let resultadoTx
+    try {
+      resultadoTx = await db.transaction(async (tx) => {
+        // Lock consultivo para correlativo único de códigos P0000001
+        await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext('productos_codigo_seq'))`)
 
-      const [ultimo] = await tx
-        .select({ codigo: schema.productos.codigo })
-        .from(schema.productos)
-        .where(sql`${schema.productos.codigo} ~ '^P[0-9]+$'`)
-        .orderBy(desc(sql`CAST(SUBSTRING(${schema.productos.codigo} FROM 2) AS INTEGER)`))
-        .limit(1)
+        const [ultimo] = await tx
+          .select({ codigo: schema.productos.codigo })
+          .from(schema.productos)
+          .where(sql`${schema.productos.codigo} ~ '^P[0-9]+$'`)
+          .orderBy(desc(sql`CAST(SUBSTRING(${schema.productos.codigo} FROM 2) AS INTEGER)`))
+          .limit(1)
 
-      let nextCorrelativo = 1
-      if (ultimo && ultimo.codigo) {
-        const match = ultimo.codigo.match(/^P(\d+)$/)
-        if (match) {
-          nextCorrelativo = parseInt(match[1], 10) + 1
-        }
-      }
-
-      let targetAlmacenId = null
-      if (hayStockInicial) {
-        targetAlmacenId = await stockRepository.getOrResolveAlmacenTx(tx, { almacenId, branchId })
-      }
-
-      const creados = []
-
-      for (const item of validacion.validos) {
-        const codigoGenerado = `P${String(nextCorrelativo++).padStart(7, '0')}`
-        const { presentaciones, ...prodFields } = item.payload
-
-        const nuevoProd = await productosRepository.insertProductoTx(tx, {
-          ...prodFields,
-          codigo: codigoGenerado,
-          empresa_id: empresaId || null
-        })
-
-        const filasPres = presentaciones.map((pres) => ({
-          producto_uuid: nuevoProd.id,
-          nombre: pres.nombre,
-          cod_barra: pres.cod_barra || null,
-          unidad_medida_id: pres.unidad_medida_id,
-          multiplica_por: pres.multiplica_por,
-          precio_costo: toPrecioInt(Number(pres.precio_costo || 0), factorPrecio),
-          precio_venta: toPrecioInt(Number(pres.precio_venta || 0), factorPrecio),
-          precio_mayor: toPrecioInt(Number(pres.precio_mayor || 0), factorPrecio),
-          precio_especial: toPrecioInt(Number(pres.precio_especial || 0), factorPrecio),
-          precio_otros: toPrecioInt(Number(pres.precio_otros || 0), factorPrecio),
-          descuento_predefinido: 0,
-          margen_minimo_porcentaje: '0',
-          activo: true
-        }))
-
-        const presInsertadas = await productosRepository.insertPresentacionesTx(tx, filasPres)
-
-        // Stock inicial opcional: solo impacta stock_actual, kárdex y auditoría si es > 0
-        const cantInicial = Number(item.stock_inicial || 0)
-        if (cantInicial > 0 && targetAlmacenId) {
-          const presBase =
-            presInsertadas.find((p) => Number(p.multiplica_por || 1) === 1) || presInsertadas[0]
-          const cantBaseInt = toVolumenInt(cantInicial, factorVolumen)
-
-          await tx.insert(schema.stock_actual).values({
-            branch_id: branchId,
-            almacen_id: targetAlmacenId,
-            producto_id: nuevoProd.id,
-            presentacion_id: presBase.id,
-            lotes_id: null,
-            saldo_actual: cantBaseInt,
-            updated_at: sql`NOW()`
-          })
-
-          await tx.insert(schema.stock).values({
-            producto_id: nuevoProd.id,
-            presentacion_id: presBase.id,
-            lotes_id: null,
-            cantidad: cantBaseInt,
-            multiplica_por: 1,
-            cantidad_base: cantBaseInt,
-            saldo: cantBaseInt,
-            documento_id: null,
-            documento: 'CARGA-MASIVA',
-            tipo_mov: 1,
-            concepto: `STOCK INICIAL - CARGA MASIVA PRODUCTOS (+${cantInicial} ${prodFields.unidad_medida_id})`,
-            usuario_id: usuarioId || null,
-            branch_id: branchId,
-            almacen_id: targetAlmacenId
-          })
-
-          await tx.insert(schema.auditoria_movimiento_stock).values({
-            tipo_evento: 'CARGA_MASIVA',
-            movimiento_almacen_id: null,
-            movimiento_detalle_id: null,
-            almacen_id: targetAlmacenId,
-            producto_id: nuevoProd.id,
-            presentacion_id: presBase.id,
-            lote_id: null,
-            usuario_id: usuarioId || null,
-            token_autorizacion_id: null,
-            cantidad_anterior: 0,
-            cantidad_modificada: cantBaseInt,
-            cantidad_actual: cantBaseInt,
-            cantidad_grabada: cantBaseInt,
-            precio_anterior: null,
-            precio_nuevo: null,
-            motivo: 'CARGA MASIVA PRODUCTOS',
-            ip_origen: ipOrigen || null
-          })
+        let nextCorrelativo = 1
+        if (ultimo && ultimo.codigo) {
+          const match = ultimo.codigo.match(/^P(\d+)$/)
+          if (match) {
+            nextCorrelativo = parseInt(match[1], 10) + 1
+          }
         }
 
-        creados.push({
-          fila: item.fila,
-          filas: item.filas,
-          id: nuevoProd.id,
-          codigo: codigoGenerado,
-          nombre: item.nombre,
-          unidad_medida_id: prodFields.unidad_medida_id,
-          categoria_nombre: item.categoria_nombre,
-          subcategoria_nombre: item.subcategoria_nombre,
-          presentaciones_count: presInsertadas.length,
-          precio_venta: item.precio_venta,
-          stock_inicial: cantInicial > 0 ? cantInicial : null
-        })
-      }
+        let targetAlmacenId = null
+        if (hayStockInicial) {
+          targetAlmacenId = await stockRepository.getOrResolveAlmacenTx(tx, { almacenId, branchId })
+        }
 
-      return {
-        targetAlmacenId,
-        creados
+        const batchDocumentoId = crypto.randomUUID()
+        const fechaProcesoIso = new Date().toISOString()
+        const creados = []
+
+        for (let start = 0; start < validacion.validos.length; start += INSERT_CHUNK_SIZE) {
+          const chunkSlice = validacion.validos.slice(start, start + INSERT_CHUNK_SIZE)
+          const chunkItems = chunkSlice.map((item) => {
+            const codigoGenerado = `P${String(nextCorrelativo++).padStart(7, '0')}`
+            const { presentaciones, ...prodFields } = item.payload
+            return {
+              item,
+              codigoGenerado,
+              prodFields,
+              presentaciones
+            }
+          })
+
+          // 1. Insertar productos del bloque en 1 query
+          const filasProductos = chunkItems.map((entry) => ({
+            ...entry.prodFields,
+            codigo: entry.codigoGenerado,
+            empresa_id: empresaId || null
+          }))
+          const prodsInsertados = await productosRepository.insertProductosBulkTx(tx, filasProductos)
+          const prodByCodigo = new Map()
+          prodsInsertados.forEach((p) => {
+            if (p?.codigo) prodByCodigo.set(p.codigo, p)
+          })
+
+          // 2. Construir presentaciones del bloque e insertar en sub-bloques (PRES_CHUNK_SIZE = 500)
+          const filasPresChunk = []
+          chunkItems.forEach((entry, idx) => {
+            const nuevoProd = prodByCodigo.get(entry.codigoGenerado) || prodsInsertados[idx]
+            entry.nuevoProd = nuevoProd
+            if (!nuevoProd?.id) {
+              throw createHttpError(`Error interno al insertar el producto ${entry.codigoGenerado}.`, 500)
+            }
+            entry.presentaciones.forEach((pres) => {
+              filasPresChunk.push({
+                producto_uuid: nuevoProd.id,
+                nombre: pres.nombre,
+                cod_barra: pres.cod_barra || null,
+                unidad_medida_id: pres.unidad_medida_id,
+                multiplica_por: pres.multiplica_por,
+                precio_costo: toPrecioInt(Number(pres.precio_costo || 0), factorPrecio),
+                precio_venta: toPrecioInt(Number(pres.precio_venta || 0), factorPrecio),
+                precio_mayor: toPrecioInt(Number(pres.precio_mayor || 0), factorPrecio),
+                precio_especial: toPrecioInt(Number(pres.precio_especial || 0), factorPrecio),
+                precio_otros: toPrecioInt(Number(pres.precio_otros || 0), factorPrecio),
+                descuento_predefinido: 0,
+                margen_minimo_porcentaje: '0',
+                activo: true
+              })
+            })
+          })
+
+          const presInsertadasChunk = []
+          for (let pStart = 0; pStart < filasPresChunk.length; pStart += PRES_CHUNK_SIZE) {
+            const presSlice = filasPresChunk.slice(pStart, pStart + PRES_CHUNK_SIZE)
+            const inserted = await productosRepository.insertPresentacionesTx(tx, presSlice)
+            presInsertadasChunk.push(...inserted)
+          }
+
+          const presByProdId = new Map()
+          presInsertadasChunk.forEach((pres) => {
+            if (!presByProdId.has(pres.producto_uuid)) {
+              presByProdId.set(pres.producto_uuid, [])
+            }
+            presByProdId.get(pres.producto_uuid).push(pres)
+          })
+
+          // 3. Preparar lotes de stock inicial, kárdex físico, outbox tributario y auditoría
+          const stockActualRows = []
+          const stockKardexRows = []
+          const kardexMetaByProdId = new Map()
+          const auditoriaRows = []
+
+          for (const entry of chunkItems) {
+            const { item, codigoGenerado, prodFields, nuevoProd } = entry
+            const presList = presByProdId.get(nuevoProd.id) || []
+            const cantInicial = Number(item.stock_inicial || 0)
+
+            if (cantInicial > 0 && targetAlmacenId) {
+              const presBase = presList.find((p) => Number(p.multiplica_por || 1) === 1) || presList[0]
+              const cantBaseInt = toVolumenInt(cantInicial, factorVolumen)
+              const conceptoTxt = `STOCK INICIAL - CARGA MASIVA PRODUCTOS (+${cantInicial} ${prodFields.unidad_medida_id})`
+
+              stockActualRows.push({
+                branch_id: branchId,
+                almacen_id: targetAlmacenId,
+                producto_id: nuevoProd.id,
+                presentacion_id: presBase.id,
+                lotes_id: null,
+                saldo_actual: cantBaseInt,
+                updated_at: sql`NOW()`
+              })
+
+              stockKardexRows.push({
+                producto_id: nuevoProd.id,
+                presentacion_id: presBase.id,
+                lotes_id: null,
+                cantidad: cantBaseInt,
+                multiplica_por: 1,
+                cantidad_base: cantBaseInt,
+                saldo: cantBaseInt,
+                documento_id: batchDocumentoId,
+                documento: 'CARGA-MASIVA',
+                tipo_mov: 1,
+                concepto: conceptoTxt,
+                usuario_id: usuarioId || null,
+                branch_id: branchId,
+                almacen_id: targetAlmacenId
+              })
+
+              kardexMetaByProdId.set(nuevoProd.id, {
+                presentacionId: presBase.id,
+                codigoGenerado,
+                cantBaseInt,
+                costoTotalPen: Math.max(0, Math.round(cantInicial * Number(item.precio_costo || 0) * FACTOR_PRECIO_CENTIMOS)),
+                concepto: conceptoTxt
+              })
+
+              auditoriaRows.push({
+                tipo_evento: 'CARGA_MASIVA',
+                movimiento_almacen_id: null,
+                movimiento_detalle_id: null,
+                almacen_id: targetAlmacenId,
+                producto_id: nuevoProd.id,
+                presentacion_id: presBase.id,
+                lote_id: null,
+                usuario_id: usuarioId || null,
+                token_autorizacion_id: null,
+                cantidad_anterior: 0,
+                cantidad_modificada: cantBaseInt,
+                cantidad_actual: cantBaseInt,
+                cantidad_grabada: cantBaseInt,
+                precio_anterior: null,
+                precio_nuevo: null,
+                motivo: 'CARGA MASIVA PRODUCTOS',
+                ip_origen: ipOrigen || null
+              })
+            }
+
+            creados.push({
+              fila: item.fila,
+              filas: item.filas,
+              id: nuevoProd.id,
+              codigo: codigoGenerado,
+              nombre: item.nombre,
+              unidad_medida_id: prodFields.unidad_medida_id,
+              categoria_nombre: item.categoria_nombre,
+              subcategoria_nombre: item.subcategoria_nombre,
+              presentaciones_count: presList.length || entry.presentaciones.length,
+              precio_venta: item.precio_venta,
+              stock_inicial: cantInicial > 0 ? cantInicial : null
+            })
+          }
+
+          if (stockActualRows.length > 0) {
+            await tx.insert(schema.stock_actual).values(stockActualRows)
+
+            const stockOps = await tx
+              .insert(schema.stock)
+              .values(stockKardexRows)
+              .returning({ id: schema.stock.id, producto_id: schema.stock.producto_id })
+
+            if (empresaId) {
+              const stockOpIdByProdId = new Map()
+              if (Array.isArray(stockOps)) {
+                stockOps.forEach((op) => {
+                  if (op?.producto_id) stockOpIdByProdId.set(op.producto_id, op.id)
+                })
+              }
+
+              const outboxEventos = []
+              for (const [prodId, meta] of kardexMetaByProdId.entries()) {
+                outboxEventos.push({
+                  empresaId,
+                  branchId,
+                  almacenId: targetAlmacenId,
+                  productoId: prodId,
+                  presentacionId: meta.presentacionId,
+                  multiplicaPor: 1,
+                  lotesId: null,
+                  stockOperativoId: stockOpIdByProdId.get(prodId) || null,
+                  documentoId: batchDocumentoId,
+                  tipoOrigen: 'CARGA_MASIVA',
+                  fechaDocumento: fechaProcesoIso,
+                  tipoComprobanteId: '00',
+                  serieDocumento: 'INV',
+                  numeroDocumento: meta.codigoGenerado,
+                  codigoOperacionSunat: '16',
+                  tipoMov: 1,
+                  cantidadPresentacion: meta.cantBaseInt,
+                  cantidadBase: meta.cantBaseInt,
+                  costoTotalPen: meta.costoTotalPen,
+                  concepto: meta.concepto,
+                  usuarioId: usuarioId || null
+                })
+              }
+              await kardexTributarioService.encolarEventosBulkTx(tx, outboxEventos)
+            }
+
+            await tx.insert(schema.auditoria_movimiento_stock).values(auditoriaRows)
+          }
+        }
+
+        return {
+          targetAlmacenId,
+          creados
+        }
+      })
+    } catch (err) {
+      const pgCode = err?.code || err?.cause?.code
+      if (pgCode === '23505') {
+        const constraint = String(err?.constraint || err?.cause?.constraint || '').toLowerCase()
+        if (constraint.includes('barra')) {
+          throw createHttpError(
+            'Conflicto de concurrencia: uno de los códigos de barras ya fue registrado por otra operación simultánea. Vuelva a validar el archivo e intente nuevamente.',
+            409
+          )
+        }
+        if (constraint.includes('codigo')) {
+          throw createHttpError(
+            'Conflicto de concurrencia al generar el correlativo del producto. Intente nuevamente.',
+            409
+          )
+        }
+        throw createHttpError(
+          'Conflicto de unicidad detectado durante la carga masiva (registro duplicado por otra operación simultánea). Vuelva a validar e intente nuevamente.',
+          409
+        )
       }
-    })
+      throw err
+    }
 
     return {
       fecha_proceso: new Date().toISOString(),

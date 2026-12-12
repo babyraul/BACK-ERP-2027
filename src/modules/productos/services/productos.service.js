@@ -155,6 +155,16 @@ function normalizarYValidarPresentaciones(presentacionesInput, unidadBaseId = 'N
  * Servicio de Dominio para Catálogo de Productos, Presentaciones y Factores de Conversión
  */
 const productosService = {
+  async contarProductos({ q, categoriaId, activo, empresaId, esSuperAdmin }) {
+    return productosRepository.countProductos({
+      q,
+      categoriaId,
+      activo,
+      empresaId,
+      esSuperAdmin
+    })
+  },
+
   // 1. Listar catálogo de productos enriquecido con presentaciones y stock
   async listarProductos({ q, categoriaId, activo, empresaId, branchId, esSuperAdmin, limit, offset }) {
     const productosRows = await productosRepository.getProductos({
@@ -171,6 +181,7 @@ const productosService = {
     const unidadesMap = await productosRepository.getUnidadesMedidaMap()
 
     const prodIds = productosRows.map((p) => p.id)
+    const prodById = new Map(productosRows.map((p) => [p.id, p]))
     let presentacionesRows = []
     let stockActualRows = []
 
@@ -194,7 +205,7 @@ const productosService = {
     // Componentes de Combos
     const comboPresIds = presentacionesRows
       .filter((pr) => {
-        const prodPadre = productosRows.find((p) => p.id === pr.producto_uuid)
+        const prodPadre = prodById.get(pr.producto_uuid)
         return prodPadre && prodPadre.es_combo
       })
       .map((pr) => pr.id)
@@ -228,7 +239,7 @@ const productosService = {
     const presMap = {}
     presentacionesRows.forEach((pres) => {
       if (!presMap[pres.producto_uuid]) presMap[pres.producto_uuid] = []
-      const prodPadre = productosRows.find((p) => p.id === pres.producto_uuid)
+      const prodPadre = prodById.get(pres.producto_uuid)
       const esCombo = Boolean(prodPadre && prodPadre.es_combo)
 
       let stockPres = 0

@@ -64,8 +64,9 @@ const preventasController = {
     try {
       const branchId = request.user?.branch_id
       const usuarioId = request.user?.id
+      const empresaId = request.user?.empresa_id || null
 
-      const result = await preventasService.crearPreventa(request.body, { branchId, usuarioId })
+      const result = await preventasService.crearPreventa(request.body, { branchId, usuarioId, empresaId })
 
       return reply.code(201).send({
         success: true,
@@ -87,7 +88,8 @@ const preventasController = {
   async actualizar(request, reply) {
     try {
       const { id } = request.params
-      const result = await preventasService.actualizarPreventa(id, request.body)
+      const empresaId = request.user?.empresa_id || null
+      const result = await preventasService.actualizarPreventa(id, request.body, { empresaId })
 
       return reply.code(200).send({
         success: true,

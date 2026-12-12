@@ -18,6 +18,16 @@ const kardexTributarioRepository = {
     return inserted[0] || null
   },
 
+  // Encolado masivo en outbox dentro de transacción (para cargas masivas de alto volumen)
+  async encolarOutboxBulkTx(tx, rows = []) {
+    if (!rows.length) return []
+    return tx
+      .insert(schema.kardex_tributario_outbox)
+      .values(rows)
+      .onConflictDoNothing()
+      .returning({ id: schema.kardex_tributario_outbox.id })
+  },
+
   // R99: Tomar micro-lotes con FOR UPDATE SKIP LOCKED (escalado horizontal PM2 sin colisiones)
   async tomarLoteOutboxForUpdateTx(tx, limite = 200) {
     const safeLimit = Math.min(Math.max(1, Number(limite) || 200), 500)

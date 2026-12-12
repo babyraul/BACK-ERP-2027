@@ -4,6 +4,7 @@ const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const { eq, and, sql, inArray } = require('drizzle-orm')
 const preventasRepository = require('../repositories/preventas.repository')
+const clientesService = require('../../clientes/services/clientes.service')
 const { calcularTotalesVenta } = require('../../../utils/Operaciones')
 const {
   getFactores,
@@ -13,6 +14,12 @@ const {
 
 const isUUID = (str) =>
   Boolean(str && typeof str === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str))
+
+const ZERO_UUID = '00000000-0000-0000-0000-000000000000'
+const normalizeAlias = (val) => {
+  const s = String(val || '').trim()
+  return s ? s.slice(0, 15) : null
+}
 
 /**
  * Servicio de Dominio para Gestión y Consulta de Pre-Ventas
@@ -65,9 +72,10 @@ const preventasService = {
   },
 
   // Crear nueva preventa transaccional
-  async crearPreventa(payload, { branchId, usuarioId }) {
+  async crearPreventa(payload, { branchId, usuarioId, empresaId = null }) {
     const {
       cliente_id,
+      cliente_nuevo,
       tipo_documento, // 'factura', 'boleta', 'vale'
       placa,
       alias,
@@ -100,6 +108,15 @@ const preventasService = {
     const { factorPrecio, factorVolumen } = await getFactores()
 
     return db.transaction(async (tx) => {
+      let resolvedClienteId = isUUID(cliente_id) ? cliente_id : null
+      let clienteResuelto = null
+      if ((!resolvedClienteId || resolvedClienteId === ZERO_UUID) && cliente_nuevo) {
+        clienteResuelto = await clientesService.resolverOCrearCliente(tx, cliente_nuevo, { empresaId })
+        if (clienteResuelto?.id) {
+          resolvedClienteId = clienteResuelto.id
+        }
+      }
+
       // Pre-cargar tipo_tributo de BD para productos si no vienen explícitos
       const prodIds = items.map((i) => i.producto_id).filter(isUUID)
       let prodsMap = {}
@@ -149,9 +166,9 @@ const preventasService = {
           branch_id: branchId,
           caja_turno_id: turnoActivo?.id || null,
           usuario_id: usuarioId,
-          cliente_id: isUUID(cliente_id) ? cliente_id : null,
+          cliente_id: resolvedClienteId,
           tipo_comprobante_id: tipoComprobanteId,
-          alias: alias || placa || null,
+          alias: normalizeAlias(alias || placa),
           moneda: 'PEN',
           tipo_cambio: 1,
           gravadas: gravadasInt,
@@ -259,14 +276,15 @@ const preventasService = {
         }
       }
 
-      return nuevaPreventa
+      return clienteResuelto ? { ...nuevaPreventa, cliente: clienteResuelto } : nuevaPreventa
     })
   },
 
   // Actualizar preventa existente
-  async actualizarPreventa(id, payload) {
+  async actualizarPreventa(id, payload, { empresaId = null } = {}) {
     const {
       cliente_id,
+      cliente_nuevo,
       tipo_documento,
       placa,
       alias,
@@ -296,7 +314,19 @@ const preventasService = {
 
     const { factorPrecio, factorVolumen } = await getFactores()
 
+    let finalClienteId = isUUID(cliente_id) ? cliente_id : (existente.cliente_id || null)
+    let clienteResuelto = null
+
     await db.transaction(async (tx) => {
+      let resolvedClienteId = isUUID(cliente_id) ? cliente_id : null
+      if ((!resolvedClienteId || resolvedClienteId === ZERO_UUID) && cliente_nuevo) {
+        clienteResuelto = await clientesService.resolverOCrearCliente(tx, cliente_nuevo, { empresaId })
+        if (clienteResuelto?.id) {
+          resolvedClienteId = clienteResuelto.id
+        }
+      }
+      finalClienteId = resolvedClienteId || existente.cliente_id || null
+
       // Pre-cargar tipo_tributo de BD para productos si no vienen explícitos
       const prodIds = items.map((i) => i.producto_id || i.id).filter(isUUID)
       let prodsMap = {}
@@ -384,11 +414,12 @@ const preventasService = {
       const totalVentaInt = Math.round(totalVisual * factorPrecio)
 
       // A. Actualizar cabecera
-      const aliasFinal = alias !== undefined ? alias : (placa !== undefined ? placa : existente.alias)
+      const aliasRaw = alias !== undefined ? alias : (placa !== undefined ? placa : existente.alias)
+      const aliasFinal = normalizeAlias(aliasRaw)
       await tx
         .update(schema.pre_ventas)
         .set({
-          cliente_id: isUUID(cliente_id) ? cliente_id : (existente.cliente_id || null),
+          cliente_id: finalClienteId,
           tipo_comprobante_id: tipoComprobanteId,
           alias: aliasFinal,
           gravadas: gravadasInt,
@@ -515,7 +546,11 @@ const preventasService = {
       }
     })
 
-    return { id }
+    return {
+      id,
+      cliente_id: finalClienteId,
+      ...(clienteResuelto ? { cliente: clienteResuelto } : {})
+    }
   },
 
   // Anulación lógica de preventa (Soft Delete / Inactivación)

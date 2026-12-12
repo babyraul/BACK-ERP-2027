@@ -466,7 +466,7 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 | Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/api/productos` | Bearer JWT | `productos.ver` | Lista productos con sus presentaciones y stocks por sede en tiempo real. |
-| `GET` | `/api/productos/precios` | Bearer JWT | `productos.ver` | Lista precios por presentación para el consultador rápido de precios. |
+| `GET` | `/api/productos/precios` | Bearer JWT | `precios.ver` / `productos.ver` | Lista precios por presentación para el consultador rápido de precios. |
 | `GET` | `/api/productos/carga-masiva/catalogos` | Bearer JWT | `productos.carga_masiva` | Retorna almacenes activos, unidades, categorías, subcategorías, tipos de existencia y afectación IGV para la plantilla Excel. |
 | `POST` | `/api/productos/carga-masiva/validar` | Bearer JWT | `productos.carga_masiva` | Simulación (dry-run) de carga masiva: valida reglas, conciliación de catálogos y retorna filas válidas vs rechazadas con detalle. |
 | `POST` | `/api/productos/carga-masiva` | Bearer JWT | `productos.carga_masiva` | Ejecuta creación atómica de filas válidas con código autogenerado (`P0000001`) y stock inicial opcional en Kárdex. Soporta `Idempotency-Key`. |

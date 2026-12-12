@@ -1,11 +1,72 @@
 'use strict'
 
+const { eq, and } = require('drizzle-orm')
+const schema = require('../../../db/schema')
 const clientesRepository = require('../repositories/clientes.repository')
+
+const CLIENTE_SELECT_FIELDS = {
+  id: schema.clientes.id,
+  tipo_documento_id: schema.clientes.tipo_documento_id,
+  numero_documento: schema.clientes.numero_documento,
+  nombre_razon_social: schema.clientes.nombre_razon_social,
+  direccion_1: schema.clientes.direccion_1,
+  estado_credito: schema.clientes.estado_credito
+}
 
 /**
  * Servicio de Dominio para Gestión y Crédito de Clientes
  */
 const clientesService = {
+  // Resolver o crear cliente de forma idempotente (para registro diferido desde preventas/ventas)
+  async resolverOCrearCliente(txOrDb, clienteNuevo, { empresaId = null } = {}) {
+    if (!clienteNuevo || typeof clienteNuevo !== 'object') return null
+
+    const numDoc = String(clienteNuevo.numero_documento || '').trim()
+    if (!numDoc || numDoc === '99999999' || numDoc === '00000000') return null
+
+    const tipoDoc = String(clienteNuevo.tipo_documento_id || (numDoc.length === 11 ? '6' : '1')).trim()
+    const nombre = String(clienteNuevo.nombre_razon_social || clienteNuevo.razonSocial || '').trim()
+    if (!nombre) return null
+
+    const [existente] = await txOrDb
+      .select(CLIENTE_SELECT_FIELDS)
+      .from(schema.clientes)
+      .where(and(eq(schema.clientes.tipo_documento_id, tipoDoc), eq(schema.clientes.numero_documento, numDoc)))
+      .limit(1)
+
+    if (existente) return existente
+
+    const direccion = String(clienteNuevo.direccion_1 || clienteNuevo.direccion || '').trim() || null
+
+    const inserted = await txOrDb
+      .insert(schema.clientes)
+      .values({
+        tipo_documento_id: tipoDoc,
+        numero_documento: numDoc,
+        nombre_razon_social: nombre,
+        direccion_1: direccion,
+        empresa_id: empresaId || null,
+        limite_credito_int: 0,
+        saldo_utilizado_int: 0,
+        dias_credito_pactado: 30,
+        cantidad_cuotas: 1,
+        estado_credito: 'NORMAL',
+        sincronizado: false
+      })
+      .onConflictDoNothing()
+      .returning(CLIENTE_SELECT_FIELDS)
+
+    if (inserted?.[0]) return inserted[0]
+
+    const [concurrente] = await txOrDb
+      .select(CLIENTE_SELECT_FIELDS)
+      .from(schema.clientes)
+      .where(and(eq(schema.clientes.tipo_documento_id, tipoDoc), eq(schema.clientes.numero_documento, numDoc)))
+      .limit(1)
+
+    return concurrente || null
+  },
+
   // Listar clientes con cálculo de saldo disponible y formateo de montos
   async listarClientes({ q, tipoDocumentoId, estadoCredito, soloActivos, empresaId, esSuperAdmin, limit, offset }) {
     const data = await clientesRepository.getClientes({

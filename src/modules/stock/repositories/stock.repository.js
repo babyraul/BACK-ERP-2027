@@ -131,7 +131,12 @@ const stockRepository = {
       .leftJoin(schema.categorias, eq(schema.productos.categoria, schema.categorias.id))
       .leftJoin(schema.subcategoria, eq(schema.productos.sub_categoria, schema.subcategoria.id))
       .where(prodConds.length > 0 ? and(...prodConds) : undefined)
-      .orderBy(desc(schema.productos.created_at))
+      .orderBy(
+        desc(schema.productos.created_at),
+        desc(sql`CASE WHEN ${schema.productos.codigo} ~ '^P[0-9]+$' THEN CAST(SUBSTRING(${schema.productos.codigo} FROM 2) AS BIGINT) ELSE 0 END`),
+        desc(schema.productos.codigo),
+        desc(schema.productos.id)
+      )
 
     if (limit) {
       query = query.limit(limit)

@@ -146,6 +146,46 @@ const kardexTributarioService = {
     })
   },
 
+  async encolarEventosBulkTx(tx, eventos = []) {
+    const rows = []
+    for (const ev of eventos) {
+      if (!ev) continue
+      const tipoComp = String(ev.tipoComprobanteId || '').trim().toUpperCase()
+      if (!TIPOS_COMPROBANTE_TRIBUTARIOS.has(tipoComp)) continue
+      if (!ev.empresaId || !ev.branchId || !ev.almacenId || !ev.productoId || !ev.documentoId) continue
+
+      rows.push({
+        empresa_id: ev.empresaId,
+        branch_id: ev.branchId,
+        almacen_id: ev.almacenId,
+        producto_id: ev.productoId,
+        stock_operativo_id: ev.stockOperativoId || null,
+        documento_id: ev.documentoId,
+        tipo_origen: ev.tipoOrigen,
+        fecha_documento: ev.fechaDocumento || new Date().toISOString(),
+        payload_jsonb: {
+          presentacion_id: ev.presentacionId ?? null,
+          multiplica_por: Math.max(1, Number(ev.multiplicaPor || 1)),
+          lotes_id: ev.lotesId ?? null,
+          tipo_comprobante_id: tipoComp,
+          serie_documento: ev.serieDocumento ?? null,
+          numero_documento: ev.numeroDocumento ?? null,
+          codigo_operacion_sunat: String(ev.codigoOperacionSunat || '99').padStart(2, '0'),
+          tipo_mov: Number(ev.tipoMov) === 1 ? 1 : 2,
+          cantidad_presentacion: Math.abs(Number(ev.cantidadPresentacion || 0)),
+          cantidad_base: Math.abs(Number(ev.cantidadBase || 0)),
+          costo_total_pen: Math.max(0, Math.round(Number(ev.costoTotalPen || 0))),
+          concepto: ev.concepto ?? null,
+          usuario_id: ev.usuarioId ?? null
+        },
+        estado: 'PENDIENTE'
+      })
+    }
+
+    if (rows.length === 0) return []
+    return repo.encolarOutboxBulkTx(tx, rows)
+  },
+
   // R99 / R102 / R103 / R108 / R109 / R110: Procesador por lotes del Outbox
   async procesarLoteOutbox({ limite = 200, logger = console } = {}) {
     const { factorVolumen } = await getFactores()
