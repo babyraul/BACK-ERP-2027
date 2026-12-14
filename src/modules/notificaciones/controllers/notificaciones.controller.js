@@ -9,9 +9,10 @@ const notificacionesController = {
   // GET /api/notificaciones
   async listar(request, reply) {
     try {
-      const { leido, tipo, categoria, severidad, estado, limit, offset } = request.query || {}
+      const { leido, tipo, categoria, severidad, estado, limit, offset, branch_id } = request.query || {}
       const userId = request.user?.id
-      const branchId = request.user?.active_acceso?.branch_id || request.user?.branch_id
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
+      const branchId = request.user?.active_acceso?.branch_id || request.user?.branch_id || (esSuperAdmin ? (branch_id || null) : null)
 
       const safeLimit = limit !== undefined ? Math.min(Math.max(1, Number(limit) || 50), 200) : 50
       const safeOffset = offset !== undefined ? Math.max(0, Number(offset) || 0) : 0
@@ -19,6 +20,7 @@ const notificacionesController = {
       const data = await notificacionesService.listar({
         userId,
         branchId,
+        esSuperAdmin,
         leido,
         tipo,
         categoria,
@@ -40,9 +42,10 @@ const notificacionesController = {
   async resumen(request, reply) {
     try {
       const userId = request.user?.id
-      const branchId = request.user?.active_acceso?.branch_id || request.user?.branch_id
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
+      const branchId = request.user?.active_acceso?.branch_id || request.user?.branch_id || (esSuperAdmin ? (request.query?.branch_id || null) : null)
 
-      const data = await notificacionesService.obtenerResumen({ userId, branchId })
+      const data = await notificacionesService.obtenerResumen({ userId, branchId, esSuperAdmin })
       return reply.code(200).send({ success: true, data })
     } catch (error) {
       request.log.error(error)
@@ -56,9 +59,10 @@ const notificacionesController = {
     try {
       const { id } = request.params
       const userId = request.user?.id
-      const branchId = request.user?.active_acceso?.branch_id || request.user?.branch_id
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
+      const branchId = request.user?.active_acceso?.branch_id || request.user?.branch_id || (esSuperAdmin ? (request.query?.branch_id || null) : null)
 
-      const data = await notificacionesService.marcarLeida(id, { userId, branchId })
+      const data = await notificacionesService.marcarLeida(id, { userId, branchId, esSuperAdmin })
       return reply.code(200).send({ success: true, data })
     } catch (error) {
       request.log.error(error)
@@ -71,9 +75,10 @@ const notificacionesController = {
   async marcarTodasLeidas(request, reply) {
     try {
       const userId = request.user?.id
-      const branchId = request.user?.active_acceso?.branch_id || request.user?.branch_id
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
+      const branchId = request.user?.active_acceso?.branch_id || request.user?.branch_id || (esSuperAdmin ? (request.query?.branch_id || null) : null)
 
-      const data = await notificacionesService.marcarTodasLeidas({ userId, branchId })
+      const data = await notificacionesService.marcarTodasLeidas({ userId, branchId, esSuperAdmin })
       return reply.code(200).send({ success: true, data })
     } catch (error) {
       request.log.error(error)

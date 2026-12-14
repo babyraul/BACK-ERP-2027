@@ -1,6 +1,6 @@
 {
-  "id": "d9e4b89f-72dd-4f6a-ab5a-7c8f8e58bba1",
-  "prevId": "8e074eb2-727e-4294-8a96-c6fc80435a22",
+  "id": "c8f7b98f-0614-4ec0-8a61-77a8fe611060",
+  "prevId": "cda447ce-3947-4846-b157-1ab1fed299db",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -533,6 +533,96 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {}
     },
+    "public.auditoria_guias_remision": {
+      "name": "auditoria_guias_remision",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "branch_id": {
+          "name": "branch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "guia_remision_id": {
+          "name": "guia_remision_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "usuario_id": {
+          "name": "usuario_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "accion": {
+          "name": "accion",
+          "type": "varchar(40)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "estado_anterior": {
+          "name": "estado_anterior",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "estado_nuevo": {
+          "name": "estado_nuevo",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "estado_sunat_anterior": {
+          "name": "estado_sunat_anterior",
+          "type": "varchar(30)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "estado_sunat_nuevo": {
+          "name": "estado_sunat_nuevo",
+          "type": "varchar(30)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "motivo": {
+          "name": "motivo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "metadata": {
+          "name": "metadata",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ip_origen": {
+          "name": "ip_origen",
+          "type": "varchar(45)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {}
+    },
     "public.auditoria_movimiento_stock": {
       "name": "auditoria_movimiento_stock",
       "schema": "",
@@ -891,6 +981,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "identificador_caja": {
+          "name": "identificador_caja",
+          "type": "varchar(30)",
+          "primaryKey": false,
+          "notNull": true
+        },
         "nombre": {
           "name": "nombre",
           "type": "varchar(150)",
@@ -902,6 +998,13 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": true
+        },
+        "moneda_id": {
+          "name": "moneda_id",
+          "type": "varchar(5)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'PEN'"
         },
         "monto_fondo_fijo": {
           "name": "monto_fondo_fijo",
@@ -916,6 +1019,27 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "monto_maximo_gasto": {
+          "name": "monto_maximo_gasto",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "monto_minimo_sustento": {
+          "name": "monto_minimo_sustento",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "porcentaje_alerta_reposicion": {
+          "name": "porcentaje_alerta_reposicion",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 20
         },
         "activo": {
           "name": "activo",
@@ -1015,6 +1139,76 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {}
     },
+    "public.caja_chica_categorias": {
+      "name": "caja_chica_categorias",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "empresa_id": {
+          "name": "empresa_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "nombre": {
+          "name": "nombre",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "descripcion": {
+          "name": "descripcion",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "requiere_sustento": {
+          "name": "requiere_sustento",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "orden": {
+          "name": "orden",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "activo": {
+          "name": "activo",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {}
+    },
     "public.caja_chica_movimientos": {
       "name": "caja_chica_movimientos",
       "schema": "",
@@ -1099,9 +1293,88 @@
           "primaryKey": false,
           "notNull": false
         },
+        "proveedor_ruc": {
+          "name": "proveedor_ruc",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "proveedor_nombre": {
           "name": "proveedor_nombre",
           "type": "varchar(200)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "categoria_id": {
+          "name": "categoria_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "area_destino": {
+          "name": "area_destino",
+          "type": "varchar(80)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fecha_comprobante": {
+          "name": "fecha_comprobante",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "origen_reposicion": {
+          "name": "origen_reposicion",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "caja_movimiento_origen_id": {
+          "name": "caja_movimiento_origen_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "vale_id": {
+          "name": "vale_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "compra_id": {
+          "name": "compra_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "estado_revision": {
+          "name": "estado_revision",
+          "type": "varchar(25)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'PENDIENTE_REVISION'"
+        },
+        "nota_revision": {
+          "name": "nota_revision",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revisado_por": {
+          "name": "revisado_por",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revisado_at": {
+          "name": "revisado_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "resolucion_diferencia": {
+          "name": "resolucion_diferencia",
+          "type": "varchar(30)",
           "primaryKey": false,
           "notNull": false
         },
@@ -1337,6 +1610,19 @@
           "notNull": true,
           "default": 0
         },
+        "monto_vales_pendientes": {
+          "name": "monto_vales_pendientes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "resolucion_diferencia": {
+          "name": "resolucion_diferencia",
+          "type": "varchar(30)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "observacion": {
           "name": "observacion",
           "type": "text",
@@ -1360,6 +1646,150 @@
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {}
+    },
+    "public.caja_chica_vales": {
+      "name": "caja_chica_vales",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "branch_id": {
+          "name": "branch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "caja_chica_id": {
+          "name": "caja_chica_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "caja_chica_sesion_id": {
+          "name": "caja_chica_sesion_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "correlativo": {
+          "name": "correlativo",
+          "type": "varchar(25)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "usuario_entrega_id": {
+          "name": "usuario_entrega_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "beneficiario_usuario_id": {
+          "name": "beneficiario_usuario_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "beneficiario_nombre": {
+          "name": "beneficiario_nombre",
+          "type": "varchar(150)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "concepto": {
+          "name": "concepto",
+          "type": "varchar(250)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "monto_entregado": {
+          "name": "monto_entregado",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "monto_rendido": {
+          "name": "monto_rendido",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "monto_vuelto": {
+          "name": "monto_vuelto",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "monto_reembolso_adicional": {
+          "name": "monto_reembolso_adicional",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "fecha_entrega": {
+          "name": "fecha_entrega",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "fecha_limite": {
+          "name": "fecha_limite",
+          "type": "date",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fecha_rendicion": {
+          "name": "fecha_rendicion",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "estado": {
+          "name": "estado",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'ENTREGADO'"
+        },
+        "observacion": {
+          "name": "observacion",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "varchar(128)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
@@ -1753,6 +2183,19 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "monto_vales_pendientes": {
+          "name": "monto_vales_pendientes",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "resolucion_diferencia": {
+          "name": "resolucion_diferencia",
+          "type": "varchar(30)",
+          "primaryKey": false,
+          "notNull": false
         },
         "observacion": {
           "name": "observacion",
@@ -5996,7 +6439,7 @@
           "name": "caja_turno_id",
           "type": "uuid",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "vehiculo_id": {
           "name": "vehiculo_id",
@@ -6142,6 +6585,18 @@
         },
         "observacion": {
           "name": "observacion",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "varchar(128)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "motivo_anulacion": {
+          "name": "motivo_anulacion",
           "type": "text",
           "primaryKey": false,
           "notNull": false

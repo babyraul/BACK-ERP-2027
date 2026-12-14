@@ -6,7 +6,10 @@ const schema = require('../../../db/schema')
 
 class CajaChicaRepository {
   async listarCajas({ branchId, soloActivas = true }) {
-    const conditions = [eq(schema.caja_chica.branch_id, branchId)]
+    const conditions = []
+    if (branchId) {
+      conditions.push(eq(schema.caja_chica.branch_id, branchId))
+    }
     if (soloActivas) {
       conditions.push(eq(schema.caja_chica.activo, true))
     }
@@ -15,10 +18,12 @@ class CajaChicaRepository {
       .select({
         id: schema.caja_chica.id,
         branch_id: schema.caja_chica.branch_id,
+        sucursal_nombre: schema.sucursales.nombre_comercial,
+        empresa_id: schema.sucursales.empresa_id,
         identificador_caja: schema.caja_chica.identificador_caja,
         nombre: schema.caja_chica.nombre,
         usuario_id: schema.caja_chica.usuario_id,
-        responsable_nombre: schema.usuarios.nombre_completo,
+        responsable_nombre: schema.usuarios.nombre,
         moneda_id: schema.caja_chica.moneda_id,
         monto_fondo_fijo: schema.caja_chica.monto_fondo_fijo,
         monto_actual: schema.caja_chica.monto_actual,
@@ -30,8 +35,9 @@ class CajaChicaRepository {
         updated_at: schema.caja_chica.updated_at,
       })
       .from(schema.caja_chica)
+      .leftJoin(schema.sucursales, eq(schema.sucursales.id, schema.caja_chica.branch_id))
       .leftJoin(schema.usuarios, eq(schema.usuarios.id, schema.caja_chica.usuario_id))
-      .where(and(...conditions))
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(asc(schema.caja_chica.nombre))
 
     if (cajas.length === 0) return []
@@ -56,10 +62,12 @@ class CajaChicaRepository {
   }
 
   async obtenerCajaPorId(dbOrTx, id, branchId) {
+    const conditions = [eq(schema.caja_chica.id, id)]
+    if (branchId) conditions.push(eq(schema.caja_chica.branch_id, branchId))
     const [row] = await dbOrTx
       .select()
       .from(schema.caja_chica)
-      .where(and(eq(schema.caja_chica.id, id), eq(schema.caja_chica.branch_id, branchId)))
+      .where(and(...conditions))
       .limit(1)
     return row || null
   }
@@ -83,10 +91,12 @@ class CajaChicaRepository {
   }
 
   async obtenerCajaForUpdate(tx, id, branchId) {
+    const conditions = [eq(schema.caja_chica.id, id)]
+    if (branchId) conditions.push(eq(schema.caja_chica.branch_id, branchId))
     const [row] = await tx
       .select()
       .from(schema.caja_chica)
-      .where(and(eq(schema.caja_chica.id, id), eq(schema.caja_chica.branch_id, branchId)))
+      .where(and(...conditions))
       .for('update')
       .limit(1)
     return row || null
@@ -149,6 +159,20 @@ class CajaChicaRepository {
     return row || null
   }
 
+  async obtenerSesionAbiertaPorBranch(dbOrTx, branchId) {
+    const [row] = await dbOrTx
+      .select()
+      .from(schema.caja_chica_sesiones)
+      .where(
+        and(
+          eq(schema.caja_chica_sesiones.branch_id, branchId),
+          eq(schema.caja_chica_sesiones.estado, 'ABIERTA')
+        )
+      )
+      .limit(1)
+    return row || null
+  }
+
   async crearSesionTx(tx, values) {
     const [row] = await tx.insert(schema.caja_chica_sesiones).values(values).returning()
     return row
@@ -183,7 +207,8 @@ class CajaChicaRepository {
   }
 
   async listarSesiones({ branchId, cajaChicaId, estado, usuarioId, fechaDesde, fechaHasta, page = 1, limit = 30 }) {
-    const conditions = [eq(schema.caja_chica_sesiones.branch_id, branchId)]
+    const conditions = []
+    if (branchId) conditions.push(eq(schema.caja_chica_sesiones.branch_id, branchId))
     if (cajaChicaId) conditions.push(eq(schema.caja_chica_sesiones.caja_chica_id, cajaChicaId))
     if (estado) conditions.push(eq(schema.caja_chica_sesiones.estado, String(estado).toUpperCase()))
     if (usuarioId) conditions.push(eq(schema.caja_chica_sesiones.usuario_id, usuarioId))
@@ -205,7 +230,7 @@ class CajaChicaRepository {
         caja_nombre: schema.caja_chica.nombre,
         monto_fondo_fijo: schema.caja_chica.monto_fondo_fijo,
         usuario_id: schema.caja_chica_sesiones.usuario_id,
-        usuario_nombre: schema.usuarios.nombre_completo,
+        usuario_nombre: schema.usuarios.nombre,
         fecha_apertura: schema.caja_chica_sesiones.fecha_apertura,
         fecha_cierre: schema.caja_chica_sesiones.fecha_cierre,
         monto_inicial: schema.caja_chica_sesiones.monto_inicial,
@@ -218,7 +243,7 @@ class CajaChicaRepository {
       .from(schema.caja_chica_sesiones)
       .innerJoin(schema.caja_chica, eq(schema.caja_chica.id, schema.caja_chica_sesiones.caja_chica_id))
       .leftJoin(schema.usuarios, eq(schema.usuarios.id, schema.caja_chica_sesiones.usuario_id))
-      .where(and(...conditions))
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(schema.caja_chica_sesiones.fecha_apertura))
       .limit(safeLimit)
       .offset(offset)
@@ -280,7 +305,8 @@ class CajaChicaRepository {
     page = 1,
     limit = 50,
   }) {
-    const conditions = [eq(schema.caja_chica_movimientos.branch_id, branchId)]
+    const conditions = []
+    if (branchId) conditions.push(eq(schema.caja_chica_movimientos.branch_id, branchId))
     if (cajaChicaId) conditions.push(eq(schema.caja_chica_sesiones.caja_chica_id, cajaChicaId))
     if (sesionId) conditions.push(eq(schema.caja_chica_movimientos.caja_chica_sesion_id, sesionId))
     if (usuarioId) conditions.push(eq(schema.caja_chica_movimientos.usuario_id, usuarioId))
@@ -312,7 +338,7 @@ class CajaChicaRepository {
         caja_chica_id: schema.caja_chica_sesiones.caja_chica_id,
         caja_nombre: schema.caja_chica.nombre,
         usuario_id: schema.caja_chica_movimientos.usuario_id,
-        usuario_nombre: schema.usuarios.nombre_completo,
+        usuario_nombre: schema.usuarios.nombre,
         tipo_movimiento: schema.caja_chica_movimientos.tipo_movimiento,
         comprobante_id: schema.caja_chica_movimientos.comprobante_id,
         tipo_comprobante_id: schema.caja_chica_movimientos.tipo_comprobante_id,
@@ -354,7 +380,7 @@ class CajaChicaRepository {
       .leftJoin(schema.usuarios, eq(schema.usuarios.id, schema.caja_chica_movimientos.usuario_id))
       .leftJoin(schema.proveedores, eq(schema.proveedores.id, schema.caja_chica_movimientos.proveedor_id))
       .leftJoin(schema.caja_chica_categorias, eq(schema.caja_chica_categorias.id, schema.caja_chica_movimientos.categoria_id))
-      .where(and(...conditions))
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(schema.caja_chica_movimientos.created_at))
       .limit(safeLimit)
       .offset(offset)
@@ -378,6 +404,22 @@ class CajaChicaRepository {
     return tx.insert(schema.caja_chica_totales).values(filas).returning()
   }
 
+  async resumirMovimientosPorMetodoSesionTx(tx, sesionId) {
+    return tx
+      .select({
+        metodo_pago_id: schema.caja_chica_movimientos.metodo_pago_id,
+        neto: sql`COALESCE(SUM(CASE WHEN ${schema.caja_chica_movimientos.tipo_movimiento} IN ('REEMBOLSO', 'DEVOLUCION', 'EXTORNO', 'AJUSTE_SOBRANTE') THEN ${schema.caja_chica_movimientos.total} ELSE -${schema.caja_chica_movimientos.total} END), 0)::bigint`,
+      })
+      .from(schema.caja_chica_movimientos)
+      .where(
+        and(
+          eq(schema.caja_chica_movimientos.caja_chica_sesion_id, sesionId),
+          eq(schema.caja_chica_movimientos.estado, 'APROBADO')
+        )
+      )
+      .groupBy(schema.caja_chica_movimientos.metodo_pago_id)
+  }
+
   async listarTotalesPorSesion(dbOrTx, sesionId) {
     return dbOrTx
       .select()
@@ -392,7 +434,8 @@ class CajaChicaRepository {
   }
 
   async listarAuditoria({ branchId, cajaChicaId, sesionId, accion, fechaDesde, fechaHasta, page = 1, limit = 50 }) {
-    const conditions = [eq(schema.auditoria_caja_chica.branch_id, branchId)]
+    const conditions = []
+    if (branchId) conditions.push(eq(schema.auditoria_caja_chica.branch_id, branchId))
     if (cajaChicaId) conditions.push(eq(schema.auditoria_caja_chica.caja_chica_id, cajaChicaId))
     if (sesionId) conditions.push(eq(schema.auditoria_caja_chica.caja_chica_sesion_id, sesionId))
     if (accion) conditions.push(eq(schema.auditoria_caja_chica.accion, String(accion).toUpperCase()))
@@ -414,7 +457,7 @@ class CajaChicaRepository {
         caja_chica_sesion_id: schema.auditoria_caja_chica.caja_chica_sesion_id,
         movimiento_id: schema.auditoria_caja_chica.movimiento_id,
         usuario_id: schema.auditoria_caja_chica.usuario_id,
-        usuario_nombre: schema.usuarios.nombre_completo,
+        usuario_nombre: schema.usuarios.nombre,
         accion: schema.auditoria_caja_chica.accion,
         saldo_anterior: schema.auditoria_caja_chica.saldo_anterior,
         monto_afectado: schema.auditoria_caja_chica.monto_afectado,
@@ -428,7 +471,7 @@ class CajaChicaRepository {
       })
       .from(schema.auditoria_caja_chica)
       .leftJoin(schema.usuarios, eq(schema.usuarios.id, schema.auditoria_caja_chica.usuario_id))
-      .where(and(...conditions))
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(schema.auditoria_caja_chica.created_at))
       .limit(safeLimit)
       .offset(offset)
@@ -443,6 +486,7 @@ class CajaChicaRepository {
   }
 
   async obtenerEmpresaIdPorBranch(dbOrTx, branchId) {
+    if (!branchId) return null
     const [row] = await dbOrTx
       .select({ empresa_id: schema.sucursales.empresa_id })
       .from(schema.sucursales)
@@ -470,22 +514,39 @@ class CajaChicaRepository {
 
   // R197: Categorías operativas de gasto
   async listarCategorias({ empresaId, soloActivas = true }) {
-    const conditions = [eq(schema.caja_chica_categorias.empresa_id, empresaId)]
+    const conditions = []
+    if (empresaId) {
+      conditions.push(eq(schema.caja_chica_categorias.empresa_id, empresaId))
+    }
     if (soloActivas) {
       conditions.push(eq(schema.caja_chica_categorias.activo, true))
     }
     return db
-      .select()
+      .select({
+        id: schema.caja_chica_categorias.id,
+        empresa_id: schema.caja_chica_categorias.empresa_id,
+        empresa_nombre: schema.empresas.razon_social,
+        nombre: schema.caja_chica_categorias.nombre,
+        descripcion: schema.caja_chica_categorias.descripcion,
+        requiere_sustento: schema.caja_chica_categorias.requiere_sustento,
+        orden: schema.caja_chica_categorias.orden,
+        activo: schema.caja_chica_categorias.activo,
+        created_at: schema.caja_chica_categorias.created_at,
+        updated_at: schema.caja_chica_categorias.updated_at,
+      })
       .from(schema.caja_chica_categorias)
-      .where(and(...conditions))
+      .leftJoin(schema.empresas, eq(schema.empresas.id, schema.caja_chica_categorias.empresa_id))
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(asc(schema.caja_chica_categorias.orden), asc(schema.caja_chica_categorias.nombre))
   }
 
   async obtenerCategoriaPorId(dbOrTx, id, empresaId) {
+    const conditions = [eq(schema.caja_chica_categorias.id, id)]
+    if (empresaId) conditions.push(eq(schema.caja_chica_categorias.empresa_id, empresaId))
     const [row] = await dbOrTx
       .select()
       .from(schema.caja_chica_categorias)
-      .where(and(eq(schema.caja_chica_categorias.id, id), eq(schema.caja_chica_categorias.empresa_id, empresaId)))
+      .where(and(...conditions))
       .limit(1)
     return row || null
   }
@@ -515,10 +576,12 @@ class CajaChicaRepository {
   }
 
   async actualizarCategoriaTx(tx, id, empresaId, values) {
+    const conditions = [eq(schema.caja_chica_categorias.id, id)]
+    if (empresaId) conditions.push(eq(schema.caja_chica_categorias.empresa_id, empresaId))
     const [row] = await tx
       .update(schema.caja_chica_categorias)
       .set({ ...values, updated_at: sql`now()` })
-      .where(and(eq(schema.caja_chica_categorias.id, id), eq(schema.caja_chica_categorias.empresa_id, empresaId)))
+      .where(and(...conditions))
       .returning()
     return row || null
   }
@@ -572,7 +635,8 @@ class CajaChicaRepository {
 
   // R200: Vales provisionales / entregas a rendir
   async listarVales({ branchId, sesionId, cajaChicaId, estado, limit = 100 }) {
-    const conditions = [eq(schema.caja_chica_vales.branch_id, branchId)]
+    const conditions = []
+    if (branchId) conditions.push(eq(schema.caja_chica_vales.branch_id, branchId))
     if (sesionId) conditions.push(eq(schema.caja_chica_vales.caja_chica_sesion_id, sesionId))
     if (cajaChicaId) conditions.push(eq(schema.caja_chica_vales.caja_chica_id, cajaChicaId))
     if (estado) conditions.push(eq(schema.caja_chica_vales.estado, String(estado).toUpperCase()))
@@ -586,7 +650,7 @@ class CajaChicaRepository {
         caja_chica_sesion_id: schema.caja_chica_vales.caja_chica_sesion_id,
         correlativo: schema.caja_chica_vales.correlativo,
         usuario_entrega_id: schema.caja_chica_vales.usuario_entrega_id,
-        usuario_entrega_nombre: schema.usuarios.nombre_completo,
+        usuario_entrega_nombre: schema.usuarios.nombre,
         beneficiario_usuario_id: schema.caja_chica_vales.beneficiario_usuario_id,
         beneficiario_nombre: schema.caja_chica_vales.beneficiario_nombre,
         concepto: schema.caja_chica_vales.concepto,
@@ -604,7 +668,7 @@ class CajaChicaRepository {
       .from(schema.caja_chica_vales)
       .innerJoin(schema.caja_chica, eq(schema.caja_chica.id, schema.caja_chica_vales.caja_chica_id))
       .leftJoin(schema.usuarios, eq(schema.usuarios.id, schema.caja_chica_vales.usuario_entrega_id))
-      .where(and(...conditions))
+      .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(schema.caja_chica_vales.created_at))
       .limit(Math.min(200, Math.max(1, Number(limit))))
   }

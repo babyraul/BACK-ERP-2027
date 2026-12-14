@@ -89,6 +89,22 @@ CREATE TABLE IF NOT EXISTS "auditoria_cuentas_por_pagar" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "auditoria_guias_remision" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"branch_id" uuid NOT NULL,
+	"guia_remision_id" uuid NOT NULL,
+	"usuario_id" uuid NOT NULL,
+	"accion" varchar(40) NOT NULL,
+	"estado_anterior" varchar(20),
+	"estado_nuevo" varchar(20),
+	"estado_sunat_anterior" varchar(30),
+	"estado_sunat_nuevo" varchar(30),
+	"motivo" text,
+	"metadata" jsonb,
+	"ip_origen" varchar(45),
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "auditoria_movimiento_stock" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"tipo_evento" varchar(30) DEFAULT 'MOVIMIENTO_ALMACEN' NOT NULL,
@@ -148,10 +164,15 @@ CREATE TABLE IF NOT EXISTS "caja_arqueos" (
 CREATE TABLE IF NOT EXISTS "caja_chica" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"branch_id" uuid NOT NULL,
+	"identificador_caja" varchar(30) NOT NULL,
 	"nombre" varchar(150) NOT NULL,
 	"usuario_id" uuid NOT NULL,
+	"moneda_id" varchar(5) DEFAULT 'PEN' NOT NULL,
 	"monto_fondo_fijo" bigint DEFAULT 0 NOT NULL,
 	"monto_actual" bigint DEFAULT 0 NOT NULL,
+	"monto_maximo_gasto" bigint DEFAULT 0 NOT NULL,
+	"monto_minimo_sustento" bigint DEFAULT 0 NOT NULL,
+	"porcentaje_alerta_reposicion" integer DEFAULT 20 NOT NULL,
 	"activo" boolean DEFAULT true,
 	"sincronizado" boolean DEFAULT false,
 	"created_at" timestamp DEFAULT now() NOT NULL,
@@ -169,6 +190,18 @@ CREATE TABLE IF NOT EXISTS "caja_chica_arqueos" (
 	"updated_at" timestamp DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "caja_chica_categorias" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"empresa_id" uuid NOT NULL,
+	"nombre" varchar(100) NOT NULL,
+	"descripcion" text,
+	"requiere_sustento" boolean DEFAULT false NOT NULL,
+	"orden" integer DEFAULT 0 NOT NULL,
+	"activo" boolean DEFAULT true NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "caja_chica_movimientos" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"branch_id" uuid NOT NULL,
@@ -183,7 +216,20 @@ CREATE TABLE IF NOT EXISTS "caja_chica_movimientos" (
 	"banco_id" uuid,
 	"numero_operacion" varchar(100),
 	"proveedor_id" uuid,
+	"proveedor_ruc" varchar(20),
 	"proveedor_nombre" varchar(200),
+	"categoria_id" uuid,
+	"area_destino" varchar(80),
+	"fecha_comprobante" date,
+	"origen_reposicion" varchar(20),
+	"caja_movimiento_origen_id" uuid,
+	"vale_id" uuid,
+	"compra_id" uuid,
+	"estado_revision" varchar(25) DEFAULT 'PENDIENTE_REVISION' NOT NULL,
+	"nota_revision" text,
+	"revisado_por" uuid,
+	"revisado_at" timestamp with time zone,
+	"resolucion_diferencia" varchar(30),
 	"subtotal" bigint DEFAULT 0 NOT NULL,
 	"igv" bigint DEFAULT 0 NOT NULL,
 	"total" bigint DEFAULT 0 NOT NULL,
@@ -222,10 +268,36 @@ CREATE TABLE IF NOT EXISTS "caja_chica_totales" (
 	"monto_sistema" bigint DEFAULT 0 NOT NULL,
 	"monto_declarado" bigint DEFAULT 0 NOT NULL,
 	"diferencia" bigint DEFAULT 0 NOT NULL,
+	"monto_vales_pendientes" bigint DEFAULT 0 NOT NULL,
+	"resolucion_diferencia" varchar(30),
 	"observacion" text,
 	"sincronizado" boolean DEFAULT false,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "caja_chica_vales" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"branch_id" uuid NOT NULL,
+	"caja_chica_id" uuid NOT NULL,
+	"caja_chica_sesion_id" uuid NOT NULL,
+	"correlativo" varchar(25) NOT NULL,
+	"usuario_entrega_id" uuid NOT NULL,
+	"beneficiario_usuario_id" uuid,
+	"beneficiario_nombre" varchar(150) NOT NULL,
+	"concepto" varchar(250) NOT NULL,
+	"monto_entregado" bigint NOT NULL,
+	"monto_rendido" bigint DEFAULT 0 NOT NULL,
+	"monto_vuelto" bigint DEFAULT 0 NOT NULL,
+	"monto_reembolso_adicional" bigint DEFAULT 0 NOT NULL,
+	"fecha_entrega" timestamp with time zone DEFAULT now() NOT NULL,
+	"fecha_limite" date NOT NULL,
+	"fecha_rendicion" timestamp with time zone,
+	"estado" varchar(20) DEFAULT 'ENTREGADO' NOT NULL,
+	"observacion" text,
+	"idempotency_key" varchar(128),
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "caja_movimientos" (
@@ -266,6 +338,8 @@ CREATE TABLE IF NOT EXISTS "caja_turno_pagos" (
 	"monto_sistema" bigint DEFAULT 0 NOT NULL,
 	"monto_declarado" bigint DEFAULT 0 NOT NULL,
 	"diferencia" bigint DEFAULT 0 NOT NULL,
+	"monto_vales_pendientes" bigint DEFAULT 0 NOT NULL,
+	"resolucion_diferencia" varchar(30),
 	"observacion" text,
 	"sincronizado" boolean DEFAULT false,
 	"created_at" timestamp DEFAULT now() NOT NULL,
@@ -920,7 +994,7 @@ CREATE TABLE IF NOT EXISTS "guias_remision" (
 	"cliente_id" uuid NOT NULL,
 	"usuario_id" uuid NOT NULL,
 	"almacen_origen_id" uuid NOT NULL,
-	"caja_turno_id" uuid NOT NULL,
+	"caja_turno_id" uuid,
 	"vehiculo_id" uuid,
 	"conductor_id" uuid,
 	"transportista_id" uuid,
@@ -945,6 +1019,8 @@ CREATE TABLE IF NOT EXISTS "guias_remision" (
 	"cdr_url" varchar(500),
 	"pdf_url" varchar(500),
 	"observacion" text,
+	"idempotency_key" varchar(128),
+	"motivo_anulacion" text,
 	"sincronizado" boolean DEFAULT false,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL

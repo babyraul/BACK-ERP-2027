@@ -102,8 +102,8 @@ const notificacionesService = {
   calcularTramoVencimiento,
   aplicarModoDigest,
 
-  async listar({ userId, branchId, leido, tipo, categoria, severidad, estado = 'ACTIVA', limit = 50, offset = 0 }) {
-    if (!userId || !branchId) {
+  async listar({ userId, branchId, esSuperAdmin = false, leido, tipo, categoria, severidad, estado = 'ACTIVA', limit = 50, offset = 0 }) {
+    if (!userId || (!branchId && !esSuperAdmin)) {
       const err = new Error('Sesión sin usuario o sucursal activa (R148).')
       err.statusCode = 403
       throw err
@@ -111,8 +111,8 @@ const notificacionesService = {
     return notificacionesRepository.listar({ userId, branchId, leido, tipo, categoria, severidad, estado, limit, offset })
   },
 
-  async obtenerResumen({ userId, branchId }) {
-    if (!userId || !branchId) {
+  async obtenerResumen({ userId, branchId, esSuperAdmin = false }) {
+    if (!userId || (!branchId && !esSuperAdmin)) {
       const err = new Error('Sesión sin usuario o sucursal activa (R148).')
       err.statusCode = 403
       throw err
@@ -125,8 +125,8 @@ const notificacionesService = {
     return { no_leidas, ultimas }
   },
 
-  async marcarLeida(id, { userId, branchId }) {
-    if (!userId || !branchId) {
+  async marcarLeida(id, { userId, branchId, esSuperAdmin = false }) {
+    if (!userId || (!branchId && !esSuperAdmin)) {
       const err = new Error('Sesión sin usuario o sucursal activa (R148).')
       err.statusCode = 403
       throw err
@@ -140,8 +140,8 @@ const notificacionesService = {
     return updated
   },
 
-  async marcarTodasLeidas({ userId, branchId }) {
-    if (!userId || !branchId) {
+  async marcarTodasLeidas({ userId, branchId, esSuperAdmin = false }) {
+    if (!userId || (!branchId && !esSuperAdmin)) {
       const err = new Error('Sesión sin usuario o sucursal activa (R148).')
       err.statusCode = 403
       throw err

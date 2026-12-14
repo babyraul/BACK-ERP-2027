@@ -22,6 +22,7 @@ const TIPOS_AJUSTE_CIERRE = new Set(['AJUSTE_FALTANTE', 'AJUSTE_SOBRANTE'])
 const ESTADOS_REVISION_PERMITIDOS = new Set(['PENDIENTE_REVISION', 'REVISADO', 'OBSERVADO'])
 const ORIGENES_REPOSICION_PERMITIDOS = new Set(['CAJA_TURNO', 'BANCO', 'EXTERNO'])
 const TIPOS_COMPROBANTE_FORMAL = new Set(['01', '03'])
+const MONEDAS_PERMITIDAS = new Set(['PEN', 'USD'])
 const METODO_EFECTIVO = '01'
 
 function createError(statusCode, message, code = 'CAJA_CHICA_ERROR') {
@@ -72,10 +73,11 @@ function validarPoliticasEgreso({
   factor = 100,
 }) {
   const maxGastoInt = Number(caja?.monto_maximo_gasto || 0)
+  const simbolo = String(caja?.moneda_id || 'PEN').toUpperCase() === 'USD' ? 'US$' : 'S/'
   if (maxGastoInt > 0 && totalInt > maxGastoInt && !puedeAdministrarCaja(user)) {
     throw createError(
       400,
-      `El gasto supera el tope máximo permitido (${toPrecioVisual(maxGastoInt, factor)}) para esta caja chica (R201)`,
+      `El gasto supera el tope máximo permitido (${simbolo} ${toPrecioVisual(maxGastoInt, factor)}) para esta caja chica (R201)`,
       'CAJA_CHICA_EXCEDE_TOPE_GASTO'
     )
   }
@@ -301,7 +303,11 @@ class CajaChicaService {
     const maxGastoInt = montoMaximoGasto ? toPrecioInt(montoMaximoGasto, factor) : 0
     const minSustentoInt = montoMinimoSustento ? toPrecioInt(montoMinimoSustento, factor) : 0
     const pctAlerta = Number(porcentajeAlertaReposicion ?? 20)
+    const monedaNorm = String(monedaId || 'PEN').trim().toUpperCase()
 
+    if (!MONEDAS_PERMITIDAS.has(monedaNorm)) {
+      throw createError(400, 'moneda_id debe ser PEN o USD (R201)', 'CAJA_CHICA_MONEDA_INVALIDA')
+    }
     if (fondoFijoInt <= 0) {
       throw createError(400, 'El monto de fondo fijo debe ser mayor a 0 (R89)', 'CAJA_CHICA_FONDO_INVALIDO')
     }
@@ -336,7 +342,7 @@ class CajaChicaService {
         identificador_caja: identificadorNorm,
         nombre: String(nombre).trim(),
         usuario_id: responsableId,
-        moneda_id: String(monedaId || 'PEN').trim().toUpperCase(),
+        moneda_id: monedaNorm,
         monto_fondo_fijo: fondoFijoInt,
         monto_actual: montoActualInt,
         monto_maximo_gasto: maxGastoInt,
@@ -399,11 +405,12 @@ class CajaChicaService {
     const updated = await db.transaction(async (tx) => {
       const caja = await repo.obtenerCajaForUpdate(tx, cajaChicaId, branchId)
       if (!caja) throw createError(404, 'Caja chica no encontrada', 'CAJA_CHICA_NOT_FOUND')
+      const targetBranchId = branchId || caja.branch_id
 
       const cambios = {}
       if (identificadorCaja !== undefined && String(identificadorCaja).trim()) {
         const identificadorNorm = String(identificadorCaja).trim().toUpperCase()
-        const duplicada = await repo.obtenerCajaPorIdentificadorTx(tx, branchId, identificadorNorm, caja.id)
+        const duplicada = await repo.obtenerCajaPorIdentificadorTx(tx, targetBranchId, identificadorNorm, caja.id)
         if (duplicada) {
           throw createError(
             409,
@@ -417,7 +424,11 @@ class CajaChicaService {
         cambios.nombre = String(nombre).trim()
       }
       if (monedaId !== undefined && String(monedaId).trim()) {
-        cambios.moneda_id = String(monedaId).trim().toUpperCase()
+        const monedaNorm = String(monedaId).trim().toUpperCase()
+        if (!MONEDAS_PERMITIDAS.has(monedaNorm)) {
+          throw createError(400, 'moneda_id debe ser PEN o USD (R201)', 'CAJA_CHICA_MONEDA_INVALIDA')
+        }
+        cambios.moneda_id = monedaNorm
       }
       if (usuarioResponsableId) {
         cambios.usuario_id = usuarioResponsableId
@@ -465,7 +476,7 @@ class CajaChicaService {
       const actualizada = await repo.actualizarCajaTx(tx, caja.id, cambios)
 
       await repo.insertarAuditoriaTx(tx, {
-        branch_id: branchId,
+        branch_id: targetBranchId,
         caja_chica_id: caja.id,
         usuario_id: user.id,
         accion: 'AJUSTE_FONDO',
@@ -513,6 +524,15 @@ class CajaChicaService {
         )
       }
 
+      const existenteBranch = await repo.obtenerSesionAbiertaPorBranch(tx, branchId)
+      if (existenteBranch) {
+        throw createError(
+          409,
+          'Ya existe una sesión de caja chica ABIERTA en esta sucursal. Ciérrela antes de abrir otra (R89)',
+          'CAJA_CHICA_BRANCH_SESION_ABIERTA'
+        )
+      }
+
       const nuevaSesion = await repo.crearSesionTx(tx, {
         branch_id: branchId,
         caja_chica_id: caja.id,
@@ -549,21 +569,31 @@ class CajaChicaService {
   /**
    * R197: Catálogo operativo de categorías de gasto de Caja Chica por empresa.
    */
-  async listarCategorias({ branchId, soloActivas = true }, user) {
-    const empresaId = user?.empresa_id || (await repo.obtenerEmpresaIdPorBranch(db, branchId))
-    if (!empresaId) throw createError(400, 'No se pudo resolver la empresa activa', 'CAJA_CHICA_EMPRESA_REQUERIDA')
-    return repo.listarCategorias({ empresaId, soloActivas })
+  async listarCategorias({ branchId, empresaId: explicitEmpresaId = null, soloActivas = true }, user) {
+    const empresaId =
+      user?.empresa_id ||
+      (branchId ? await repo.obtenerEmpresaIdPorBranch(db, branchId) : null) ||
+      (user?.es_super_admin ? explicitEmpresaId : null)
+    if (!empresaId && !user?.es_super_admin) {
+      throw createError(400, 'No se pudo resolver la empresa activa', 'CAJA_CHICA_EMPRESA_REQUERIDA')
+    }
+    return repo.listarCategorias({ empresaId: empresaId || null, soloActivas })
   }
 
-  async crearCategoria({ branchId, nombre, descripcion, requiereSustento = false, orden = 0 }, user) {
+  async crearCategoria({ branchId, empresaId: explicitEmpresaId = null, nombre, descripcion, requiereSustento = false, orden = 0 }, user) {
     if (!puedeAdministrarCaja(user)) {
       throw createError(403, 'Se requiere permiso caja_chica.administrar para gestionar categorías (R204)', 'FORBIDDEN')
     }
     if (!nombre || !String(nombre).trim()) {
       throw createError(400, 'El nombre de la categoría es obligatorio (R197)', 'CAJA_CHICA_CAT_NOMBRE_REQUERIDO')
     }
-    const empresaId = user?.empresa_id || (await repo.obtenerEmpresaIdPorBranch(db, branchId))
-    if (!empresaId) throw createError(400, 'No se pudo resolver la empresa activa', 'CAJA_CHICA_EMPRESA_REQUERIDA')
+    const empresaId =
+      user?.empresa_id ||
+      (branchId ? await repo.obtenerEmpresaIdPorBranch(db, branchId) : null) ||
+      (user?.es_super_admin ? explicitEmpresaId : null)
+    if (!empresaId) {
+      throw createError(400, 'Debe seleccionar una empresa o sucursal para crear la categoría', 'CAJA_CHICA_EMPRESA_REQUERIDA')
+    }
 
     const nombreTrim = String(nombre).trim()
     return db.transaction(async (tx) => {
@@ -586,17 +616,20 @@ class CajaChicaService {
     if (!puedeAdministrarCaja(user)) {
       throw createError(403, 'Se requiere permiso caja_chica.administrar para gestionar categorías (R204)', 'FORBIDDEN')
     }
-    const empresaId = user?.empresa_id || (await repo.obtenerEmpresaIdPorBranch(db, branchId))
-    if (!empresaId) throw createError(400, 'No se pudo resolver la empresa activa', 'CAJA_CHICA_EMPRESA_REQUERIDA')
+    const empresaId = user?.empresa_id || (branchId ? await repo.obtenerEmpresaIdPorBranch(db, branchId) : null)
+    if (!empresaId && !user?.es_super_admin) {
+      throw createError(400, 'No se pudo resolver la empresa activa', 'CAJA_CHICA_EMPRESA_REQUERIDA')
+    }
 
     return db.transaction(async (tx) => {
       const actual = await repo.obtenerCategoriaPorId(tx, categoriaId, empresaId)
       if (!actual) throw createError(404, 'Categoría de caja chica no encontrada', 'CAJA_CHICA_CAT_NOT_FOUND')
+      const targetEmpresaId = empresaId || actual.empresa_id
 
       const cambios = {}
       if (nombre !== undefined && String(nombre).trim()) {
         const nombreTrim = String(nombre).trim()
-        const dup = await repo.obtenerCategoriaPorNombreTx(tx, empresaId, nombreTrim, categoriaId)
+        const dup = await repo.obtenerCategoriaPorNombreTx(tx, targetEmpresaId, nombreTrim, categoriaId)
         if (dup) {
           throw createError(409, `Ya existe otra categoría llamada "${nombreTrim}" (R197)`, 'CAJA_CHICA_CAT_DUPLICADA')
         }
@@ -607,7 +640,7 @@ class CajaChicaService {
       if (orden !== undefined) cambios.orden = Number(orden) || 0
       if (typeof activo === 'boolean') cambios.activo = activo
 
-      return repo.actualizarCategoriaTx(tx, categoriaId, empresaId, cambios)
+      return repo.actualizarCategoriaTx(tx, categoriaId, targetEmpresaId, cambios)
     })
   }
 
@@ -806,6 +839,7 @@ class CajaChicaService {
 
     // R201: Alerta no bloqueante cuando el saldo disponible cae por debajo del porcentaje configurado
     const pctAlerta = Number(resultado.caja.porcentaje_alerta_reposicion || 0)
+    const simboloAlerta = String(resultado.caja.moneda_id || 'PEN').toUpperCase() === 'USD' ? 'US$' : 'S/'
     const umbralAlertaInt = Math.round((Number(resultado.caja.monto_fondo_fijo || 0) * pctAlerta) / 100)
     const alertaSaldoMinimo = pctAlerta > 0 && resultado.saldoNuevo <= umbralAlertaInt
     if (alertaSaldoMinimo) {
@@ -816,7 +850,7 @@ class CajaChicaService {
         severidad: resultado.saldoNuevo === 0 ? 'CRITICAL' : 'WARNING',
         tipo: resultado.saldoNuevo === 0 ? 'error' : 'warning',
         titulo: `Saldo bajo en Caja Chica: ${resultado.caja.nombre}`,
-        mensaje: `Saldo disponible S/ ${toPrecioVisual(resultado.saldoNuevo, factor)} (umbral ${pctAlerta}%: S/ ${toPrecioVisual(umbralAlertaInt, factor)}). Requiere reposición.`,
+        mensaje: `Saldo disponible ${simboloAlerta} ${toPrecioVisual(resultado.saldoNuevo, factor)} (umbral ${pctAlerta}%: ${simboloAlerta} ${toPrecioVisual(umbralAlertaInt, factor)}). Requiere reposición.`,
         entidadTipo: 'caja_chica',
         entidadId: resultado.caja.id,
         claveDeduplicacion: `CC_SALDO_MIN:${resultado.caja.id}`,
@@ -1132,7 +1166,16 @@ class CajaChicaService {
    * R93 / R96 / R193: Arqueo, rendición, sincronización física y cierre atómico de sesión de caja chica.
    */
   async cerrarSesion(
-    { branchId, sesionId, arqueos = [], montoDeclarado, metodoPagoId = METODO_EFECTIVO, observacion, resolucionDiferencia },
+    {
+      branchId,
+      sesionId,
+      arqueos = [],
+      montoDeclarado,
+      metodoPagoId = METODO_EFECTIVO,
+      totalesMetodos = [],
+      observacion,
+      resolucionDiferencia,
+    },
     user,
     ipOrigen
   ) {
@@ -1245,10 +1288,18 @@ class CajaChicaService {
         )
       }
 
-      const [totalGuardado] = await repo.insertarTotalesTx(tx, [
+      const metodoPrincipal = metodoPagoId || METODO_EFECTIVO
+      const declaradosMap = new Map(
+        (Array.isArray(totalesMetodos) ? totalesMetodos : []).map((t) => [
+          String(t.metodo_pago_id || '').trim(),
+          toPrecioInt(t.monto_declarado ?? 0, factor),
+        ])
+      )
+      const resumenMetodos = await repo.resumirMovimientosPorMetodoSesionTx(tx, sesion.id)
+      const filasTotales = [
         {
           caja_chica_sesion_id: sesion.id,
-          metodo_pago_id: metodoPagoId || METODO_EFECTIVO,
+          metodo_pago_id: metodoPrincipal,
           monto_sistema: resumen.monto_sistema,
           monto_declarado: resumen.monto_declarado,
           monto_vales_pendientes: resumen.monto_vales_pendientes,
@@ -1256,7 +1307,27 @@ class CajaChicaService {
           resolucion_diferencia: resumen.diferencia !== 0 ? resolucionNorm : null,
           observacion: obsFinal || null,
         },
-      ])
+      ]
+      for (const m of resumenMetodos) {
+        const codigo = String(m.metodo_pago_id || '').trim()
+        if (!codigo || esMetodoEfectivo(codigo) || codigo === metodoPrincipal) continue
+        const montoSisMetodo = Number(m.neto || 0)
+        const montoDecMetodo = declaradosMap.has(codigo) ? declaradosMap.get(codigo) : montoSisMetodo
+        const diffMetodo = montoDecMetodo - montoSisMetodo
+        filasTotales.push({
+          caja_chica_sesion_id: sesion.id,
+          metodo_pago_id: codigo,
+          monto_sistema: montoSisMetodo,
+          monto_declarado: montoDecMetodo,
+          monto_vales_pendientes: 0,
+          diferencia: diffMetodo,
+          resolucion_diferencia: diffMetodo !== 0 ? resolucionNorm : null,
+          observacion: obsFinal || null,
+        })
+      }
+
+      const totalesGuardados = await repo.insertarTotalesTx(tx, filasTotales)
+      const totalGuardado = totalesGuardados[0]
 
       await repo.insertarAuditoriaTx(tx, {
         branch_id: branchId,
@@ -1279,6 +1350,12 @@ class CajaChicaService {
           resolucion_diferencia: resumen.diferencia !== 0 ? resolucionNorm : null,
           estado_arqueo: resumen.estado_arqueo,
           denominaciones_contadas: filasArqueo.length,
+          totales_por_metodo: totalesGuardados.map((t) => ({
+            metodo_pago_id: t.metodo_pago_id,
+            monto_sistema: t.monto_sistema,
+            monto_declarado: t.monto_declarado,
+            diferencia: t.diferencia,
+          })),
         },
         ip_origen: ipOrigen || null,
       })

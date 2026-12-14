@@ -2,11 +2,24 @@
 
 const service = require('../services/cajaChica.service')
 
-function requireBranchId(request) {
-  const branchId = request.user?.branch_id || null
-  if (!branchId) {
-    const err = new Error('Sesión sin sucursal activa (branch_id) en el token JWT (R02/R189)')
-    err.statusCode = 403
+function resolveBranchId(request, { allowAllForSuperAdmin = false, explicitBranchId = null } = {}) {
+  const esSuperAdmin = Boolean(request.user?.es_super_admin)
+  const jwtBranchId = request.user?.active_acceso?.branch_id || request.user?.branch_id || null
+
+  if (!esSuperAdmin) {
+    if (!jwtBranchId) {
+      const err = new Error('Sesión sin sucursal activa (branch_id) en el token JWT (R02/R189)')
+      err.statusCode = 403
+      err.code = 'CAJA_CHICA_BRANCH_REQUIRED'
+      throw err
+    }
+    return jwtBranchId
+  }
+
+  const branchId = explicitBranchId || jwtBranchId || null
+  if (!branchId && !allowAllForSuperAdmin) {
+    const err = new Error('Debe seleccionar una sucursal (branch_id) para realizar esta operación')
+    err.statusCode = 400
     err.code = 'CAJA_CHICA_BRANCH_REQUIRED'
     throw err
   }
@@ -31,7 +44,10 @@ function handleError(reply, err) {
 class CajaChicaController {
   async listarCajas(request, reply) {
     try {
-      const branchId = requireBranchId(request)
+      const branchId = resolveBranchId(request, {
+        allowAllForSuperAdmin: true,
+        explicitBranchId: request.query?.branch_id || null,
+      })
       const soloActivas = request.query?.solo_activas !== 'false'
       const soloOperativas = request.query?.solo_operativas === 'true'
       const data = await service.listarCajas({
@@ -48,8 +64,11 @@ class CajaChicaController {
 
   async crearCaja(request, reply) {
     try {
-      const branchId = requireBranchId(request)
       const body = request.body || {}
+      const branchId = resolveBranchId(request, {
+        allowAllForSuperAdmin: false,
+        explicitBranchId: body.branch_id || null,
+      })
       const data = await service.crearCajaChica(
         {
           branchId,
@@ -74,8 +93,11 @@ class CajaChicaController {
 
   async ajustarFondoFijo(request, reply) {
     try {
-      const branchId = requireBranchId(request)
       const body = request.body || {}
+      const branchId = resolveBranchId(request, {
+        allowAllForSuperAdmin: true,
+        explicitBranchId: body.branch_id || null,
+      })
       const data = await service.ajustarFondoFijo(
         {
           branchId,
@@ -102,7 +124,7 @@ class CajaChicaController {
 
   async aperturarSesion(request, reply) {
     try {
-      const branchId = requireBranchId(request)
+      const branchId = resolveBranchId(request)
       const body = request.body || {}
       const data = await service.aperturarSesion(
         {
@@ -121,8 +143,11 @@ class CajaChicaController {
 
   async listarSesiones(request, reply) {
     try {
-      const branchId = requireBranchId(request)
       const q = request.query || {}
+      const branchId = resolveBranchId(request, {
+        allowAllForSuperAdmin: true,
+        explicitBranchId: q.branch_id || null,
+      })
       const data = await service.listarSesiones({
         branchId,
         cajaChicaId: q.caja_chica_id,
@@ -141,7 +166,7 @@ class CajaChicaController {
 
   async obtenerDetalleSesion(request, reply) {
     try {
-      const branchId = requireBranchId(request)
+      const branchId = resolveBranchId(request)
       const data = await service.obtenerDetalleSesion({
         branchId,
         sesionId: request.params.sesionId,
@@ -155,7 +180,7 @@ class CajaChicaController {
 
   async registrarEgreso(request, reply) {
     try {
-      const branchId = requireBranchId(request)
+      const branchId = resolveBranchId(request)
       const body = request.body || {}
       const data = await service.registrarEgreso(
         {
@@ -192,7 +217,7 @@ class CajaChicaController {
 
   async registrarIngreso(request, reply) {
     try {
-      const branchId = requireBranchId(request)
+      const branchId = resolveBranchId(request)
       const body = request.body || {}
       const data = await service.registrarIngreso(
         {
@@ -219,7 +244,7 @@ class CajaChicaController {
 
   async anularMovimiento(request, reply) {
     try {
-      const branchId = requireBranchId(request)
+      const branchId = resolveBranchId(request)
       const body = request.body || {}
       const data = await service.anularMovimiento(
         {
@@ -238,7 +263,7 @@ class CajaChicaController {
 
   async cerrarSesion(request, reply) {
     try {
-      const branchId = requireBranchId(request)
+      const branchId = resolveBranchId(request)
       const body = request.body || {}
       const data = await service.cerrarSesion(
         {
@@ -261,8 +286,11 @@ class CajaChicaController {
 
   async listarMovimientos(request, reply) {
     try {
-      const branchId = requireBranchId(request)
       const q = request.query || {}
+      const branchId = resolveBranchId(request, {
+        allowAllForSuperAdmin: true,
+        explicitBranchId: q.branch_id || null,
+      })
       const data = await service.listarMovimientos({
         branchId,
         cajaChicaId: q.caja_chica_id,
@@ -287,8 +315,11 @@ class CajaChicaController {
 
   async reporteResumen(request, reply) {
     try {
-      const branchId = requireBranchId(request)
       const q = request.query || {}
+      const branchId = resolveBranchId(request, {
+        allowAllForSuperAdmin: true,
+        explicitBranchId: q.branch_id || null,
+      })
       const data = await service.obtenerReporteResumen({
         branchId,
         cajaChicaId: q.caja_chica_id,
@@ -305,8 +336,11 @@ class CajaChicaController {
 
   async reporteDetallado(request, reply) {
     try {
-      const branchId = requireBranchId(request)
       const q = request.query || {}
+      const branchId = resolveBranchId(request, {
+        allowAllForSuperAdmin: true,
+        explicitBranchId: q.branch_id || null,
+      })
       const data = await service.obtenerReporteDetallado({
         branchId,
         cajaChicaId: q.caja_chica_id,
@@ -329,8 +363,11 @@ class CajaChicaController {
 
   async listarAuditoria(request, reply) {
     try {
-      const branchId = requireBranchId(request)
       const q = request.query || {}
+      const branchId = resolveBranchId(request, {
+        allowAllForSuperAdmin: true,
+        explicitBranchId: q.branch_id || null,
+      })
       const data = await service.listarAuditoria({
         branchId,
         cajaChicaId: q.caja_chica_id,
@@ -350,9 +387,13 @@ class CajaChicaController {
   // R197: Categorías operativas de gasto
   async listarCategorias(request, reply) {
     try {
-      const branchId = requireBranchId(request)
+      const branchId = resolveBranchId(request, {
+        allowAllForSuperAdmin: true,
+        explicitBranchId: request.query?.branch_id || null,
+      })
+      const empresaId = request.user?.es_super_admin ? (request.query?.empresa_id || null) : null
       const soloActivas = request.query?.solo_activas !== 'false'
-      const data = await service.listarCategorias({ branchId, soloActivas }, request.user)
+      const data = await service.listarCategorias({ branchId, empresaId, soloActivas }, request.user)
       return reply.send({ ok: true, data })
     } catch (err) {
       return handleError(reply, err)
@@ -361,11 +402,16 @@ class CajaChicaController {
 
   async crearCategoria(request, reply) {
     try {
-      const branchId = requireBranchId(request)
       const body = request.body || {}
+      const branchId = resolveBranchId(request, {
+        allowAllForSuperAdmin: true,
+        explicitBranchId: body.branch_id || null,
+      })
+      const empresaId = request.user?.es_super_admin ? (body.empresa_id || null) : null
       const data = await service.crearCategoria(
         {
           branchId,
+          empresaId,
           nombre: body.nombre,
           descripcion: body.descripcion,
           requiereSustento: body.requiere_sustento,
@@ -381,8 +427,11 @@ class CajaChicaController {
 
   async actualizarCategoria(request, reply) {
     try {
-      const branchId = requireBranchId(request)
       const body = request.body || {}
+      const branchId = resolveBranchId(request, {
+        allowAllForSuperAdmin: true,
+        explicitBranchId: body.branch_id || null,
+      })
       const data = await service.actualizarCategoria(
         {
           branchId,
@@ -403,7 +452,10 @@ class CajaChicaController {
 
   async inactivarCategoria(request, reply) {
     try {
-      const branchId = requireBranchId(request)
+      const branchId = resolveBranchId(request, {
+        allowAllForSuperAdmin: true,
+        explicitBranchId: request.query?.branch_id || null,
+      })
       const data = await service.inactivarCategoria({ branchId, categoriaId: request.params.id }, request.user)
       return reply.send({ ok: true, data })
     } catch (err) {
@@ -414,8 +466,11 @@ class CajaChicaController {
   // R200: Vales provisionales / entregas a rendir
   async listarVales(request, reply) {
     try {
-      const branchId = requireBranchId(request)
       const q = request.query || {}
+      const branchId = resolveBranchId(request, {
+        allowAllForSuperAdmin: true,
+        explicitBranchId: q.branch_id || null,
+      })
       const data = await service.listarVales({
         branchId,
         sesionId: request.params.sesionId || q.sesion_id,
@@ -431,7 +486,7 @@ class CajaChicaController {
 
   async entregarVale(request, reply) {
     try {
-      const branchId = requireBranchId(request)
+      const branchId = resolveBranchId(request)
       const body = request.body || {}
       const data = await service.entregarVale(
         {
@@ -456,7 +511,7 @@ class CajaChicaController {
 
   async rendirVale(request, reply) {
     try {
-      const branchId = requireBranchId(request)
+      const branchId = resolveBranchId(request)
       const body = request.body || {}
       const data = await service.rendirVale(
         {
@@ -477,7 +532,7 @@ class CajaChicaController {
 
   async anularVale(request, reply) {
     try {
-      const branchId = requireBranchId(request)
+      const branchId = resolveBranchId(request)
       const body = request.body || {}
       const data = await service.anularVale(
         {
@@ -497,7 +552,7 @@ class CajaChicaController {
   // R201 / R203: Revisión ligera, envío a Compras y Hoja de Rendición
   async revisarMovimiento(request, reply) {
     try {
-      const branchId = requireBranchId(request)
+      const branchId = resolveBranchId(request)
       const body = request.body || {}
       const data = await service.revisarMovimiento(
         {
@@ -517,7 +572,7 @@ class CajaChicaController {
 
   async enviarMovimientoACompras(request, reply) {
     try {
-      const branchId = requireBranchId(request)
+      const branchId = resolveBranchId(request)
       const body = request.body || {}
       const data = await service.enviarMovimientoACompras(
         {
@@ -536,7 +591,7 @@ class CajaChicaController {
 
   async obtenerHojaRendicion(request, reply) {
     try {
-      const branchId = requireBranchId(request)
+      const branchId = resolveBranchId(request)
       const data = await service.obtenerHojaRendicion({
         branchId,
         sesionId: request.params.sesionId,

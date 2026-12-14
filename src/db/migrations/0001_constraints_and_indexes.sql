@@ -245,7 +245,29 @@ CREATE INDEX IF NOT EXISTS "idx_aud_cxp_branch_accion"
   ON "auditoria_cuentas_por_pagar" ("branch_id", "accion", "created_at");
 --> statement-breakpoint
 
--- 9. Caja Chica Enterprise y Auditoría
+-- 9. Caja Chica Enterprise, Categorías, Vales y Auditoría
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_caja_chica_branch_identificador"
+  ON "caja_chica" ("branch_id", UPPER(TRIM("identificador_caja")));
+--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_cc_cat_empresa_nombre"
+  ON "caja_chica_categorias" ("empresa_id", LOWER(TRIM("nombre")))
+  WHERE "activo" = true;
+--> statement-breakpoint
+ALTER TABLE "caja_chica_vales"
+  ADD CONSTRAINT "fk_cc_vales_caja"
+  FOREIGN KEY ("caja_chica_id") REFERENCES "public"."caja_chica"("id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+--> statement-breakpoint
+ALTER TABLE "caja_chica_vales"
+  ADD CONSTRAINT "fk_cc_vales_sesion"
+  FOREIGN KEY ("caja_chica_sesion_id") REFERENCES "public"."caja_chica_sesiones"("id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_cc_vales_branch_idempotency"
+  ON "caja_chica_vales" ("branch_id", "idempotency_key")
+  WHERE "idempotency_key" IS NOT NULL;
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_cc_vales_sesion_estado"
+  ON "caja_chica_vales" ("caja_chica_sesion_id", "estado");
+--> statement-breakpoint
 ALTER TABLE "auditoria_caja_chica"
   ADD CONSTRAINT "fk_aud_caja_chica_caja"
   FOREIGN KEY ("caja_chica_id") REFERENCES "public"."caja_chica"("id") ON DELETE NO ACTION ON UPDATE NO ACTION;
@@ -271,12 +293,24 @@ CREATE UNIQUE INDEX IF NOT EXISTS "uq_caja_chica_sesion_abierta"
   ON "caja_chica_sesiones" ("caja_chica_id")
   WHERE "estado" = 'ABIERTA';
 --> statement-breakpoint
+ALTER TABLE "caja_chica_movimientos"
+  ADD CONSTRAINT "chk_cc_mov_estado"
+  CHECK ("estado" IN ('APROBADO', 'ANULADO', 'BORRADOR', 'PENDIENTE_APROBACION', 'OBSERVADO', 'RENDIDO'));
+--> statement-breakpoint
+ALTER TABLE "caja_chica_movimientos"
+  ADD CONSTRAINT "chk_cc_mov_tipo"
+  CHECK ("tipo_movimiento" IN ('EGRESO', 'REEMBOLSO', 'DEVOLUCION', 'EXTORNO', 'AJUSTE_FALTANTE', 'AJUSTE_SOBRANTE'));
+--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "uq_caja_chica_mov_idempotency"
   ON "caja_chica_movimientos" ("branch_id", "idempotency_key")
   WHERE "idempotency_key" IS NOT NULL;
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_caja_chica_mov_sesion_estado"
   ON "caja_chica_movimientos" ("caja_chica_sesion_id", "estado", "created_at");
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_cc_mov_comprobante_lookup"
+  ON "caja_chica_movimientos" ("branch_id", "proveedor_ruc", "tipo_comprobante_id", UPPER(TRIM("serie")), TRIM("correlativo"))
+  WHERE "estado" <> 'ANULADO';
 --> statement-breakpoint
 
 -- 10. Compras Enterprise, SIRE y Auditoría
@@ -320,7 +354,6 @@ CREATE INDEX IF NOT EXISTS "idx_aud_compras_compra"
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_aud_compras_branch_accion"
   ON "auditoria_compras" ("branch_id", "accion", "created_at");
-
 --> statement-breakpoint
 
 -- 11. Cuentas por Cobrar Centralizadas y Auditoría
@@ -383,3 +416,25 @@ CREATE INDEX IF NOT EXISTS "idx_aud_cxc_cuenta"
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_aud_cxc_branch_accion"
   ON "auditoria_cuentas_por_cobrar" ("branch_id", "accion", "created_at");
+--> statement-breakpoint
+
+-- 12. Guías de Remisión Electrónica y Auditoría
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_guias_remision_numero"
+  ON "guias_remision" ("branch_id", "tipo_comprobante_id", "serie", "correlativo");
+--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_guias_remision_branch_idempotency"
+  ON "guias_remision" ("branch_id", "idempotency_key")
+  WHERE "idempotency_key" IS NOT NULL;
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_guias_remision_branch_fecha"
+  ON "guias_remision" ("branch_id", "fecha_emision");
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_detalle_guias_guia"
+  ON "detalle_guias_remision" ("guia_remision_id");
+--> statement-breakpoint
+ALTER TABLE "auditoria_guias_remision"
+  ADD CONSTRAINT "fk_aud_guia_remision"
+  FOREIGN KEY ("guia_remision_id") REFERENCES "public"."guias_remision"("id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_aud_guias_branch_guia"
+  ON "auditoria_guias_remision" ("branch_id", "guia_remision_id", "created_at");

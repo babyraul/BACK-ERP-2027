@@ -12,9 +12,10 @@ const CACHE_TTL_MS = 60 * 1000 // 1 minuto de expiración
  * Obtener factores de conversión del sistema (tipo_factores)
  * - PRECIO: Factor para multiplicar/dividir precios en céntimos (default: 100)
  * - VOLUMEN: Factor para multiplicar/dividir cantidades/volúmenes (default: 1000000)
+ * - COSTO_UNITARIO: Factor de precisión de 4 decimales para costo unitario en Kárdex (default: 10000)
  * 
  * @param {boolean} forceRefresh - Forzar lectura directa desde la base de datos
- * @returns {Promise<{ factorPrecio: number, factorVolumen: number, raw: Array }>}
+ * @returns {Promise<{ factorPrecio: number, factorVolumen: number, factorCostoUnitario: number, raw: Array }>}
  */
 async function getFactores(forceRefresh = false) {
   const now = Date.now()
@@ -26,10 +27,12 @@ async function getFactores(forceRefresh = false) {
     const rows = await db.select().from(schema.tipo_factores)
     const fPrecio = rows.find((f) => f.codigo === 'PRECIO')?.valor || 100
     const fVolumen = rows.find((f) => f.codigo === 'VOLUMEN')?.valor || 1000000
+    const fCostoUnitario = rows.find((f) => f.codigo === 'COSTO_UNITARIO')?.valor || 10000
 
     cachedFactores = {
       factorPrecio: Number(fPrecio),
       factorVolumen: Number(fVolumen),
+      factorCostoUnitario: Number(fCostoUnitario),
       raw: rows
     }
     lastFetchTime = now
@@ -39,6 +42,7 @@ async function getFactores(forceRefresh = false) {
     return {
       factorPrecio: 100,
       factorVolumen: 1000000,
+      factorCostoUnitario: 10000,
       raw: []
     }
   }

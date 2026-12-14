@@ -2264,7 +2264,7 @@ VALUES
 ON CONFLICT DO NOTHING;
 
 -- ============================================================================
--- Módulos del Sistema (4 contenedores MODULO + 26 sub-módulos MENU)
+-- Módulos del Sistema (4 contenedores MODULO + 27 sub-módulos MENU)
 -- ============================================================================
 INSERT INTO modulos (codigo, nombre, descripcion, padre_id, ruta, tipo, orden, icon, activo)
 VALUES
@@ -2313,7 +2313,7 @@ INNER JOIN modulos p ON p.codigo = v.padre_codigo
 ON CONFLICT (codigo) DO NOTHING;
 
 -- ============================================================================
--- Permisos CRUD Base (4 acciones x 26 menús = 104 permisos)
+-- Permisos CRUD Base (4 acciones x 27 menús = 108 permisos)
 -- ============================================================================
 INSERT INTO permisos (modulo_id, codigo, nombre, descripcion)
 SELECT
@@ -2333,7 +2333,7 @@ WHERE m.tipo = 'MENU'
 ON CONFLICT (codigo) DO NOTHING;
 
 -- ============================================================================
--- Catálogo Oficial de Permisos Especiales (45 permisos)
+-- Catálogo Oficial de Permisos Especiales (47 entradas; 46 adicionales tras ON CONFLICT)
 -- ============================================================================
 INSERT INTO permisos (modulo_id, codigo, nombre, descripcion)
 SELECT m.id, p.codigo, p.nombre, p.descripcion
@@ -2398,7 +2398,7 @@ INNER JOIN modulos m ON m.codigo = p.mod_codigo
 ON CONFLICT (codigo) DO NOTHING;
 
 -- ============================================================================
--- Configuraciones del Sistema (10 flags)
+-- Configuraciones del Sistema (12 flags)
 -- ============================================================================
 INSERT INTO configuraciones (codigo, nombre, modulo, descripcion, activo)
 VALUES

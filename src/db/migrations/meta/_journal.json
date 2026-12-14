@@ -5,29 +5,15 @@
     {
       "idx": 0,
       "version": "7",
-      "when": 1796997470765,
+      "when": 1797262387195,
       "tag": "0000_initial_schema",
       "breakpoints": true
     },
     {
       "idx": 1,
       "version": "7",
-      "when": 1796997471257,
+      "when": 1797262387678,
       "tag": "0001_constraints_and_indexes",
-      "breakpoints": true
-    },
-    {
-      "idx": 2,
-      "version": "7",
-      "when": 1797100000000,
-      "tag": "0002_guias_remision",
-      "breakpoints": true
-    },
-    {
-      "idx": 3,
-      "version": "7",
-      "when": 1797200000000,
-      "tag": "0003_caja_chica_operativa",
       "breakpoints": true
     }
   ]
