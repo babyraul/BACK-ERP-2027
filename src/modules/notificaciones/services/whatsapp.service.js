@@ -33,7 +33,7 @@ function serializeConfig(row) {
   }
 }
 
-function buildDefaultTemplate(tipoDocumento = 'COMPROBANTE') {
+function buildDefaultTemplate(_tipoDocumento = 'COMPROBANTE') {
   return `Hola {{cliente}}, le enviamos su {{tipo_documento}} {{serie_correlativo}} emitido el {{fecha_emision}} por un total de {{total}}. Gracias por su preferencia.`
 }
 

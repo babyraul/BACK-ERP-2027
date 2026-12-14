@@ -522,7 +522,6 @@ const movimientosAlmacenService = {
     const { factorPrecio, factorVolumen } = await getFactores()
     const cantInt = toVolumenInt(payload.cantidad || 0, factorVolumen)
     const precioCostoVisual = toPrecioVisual(pres.precio_costo, factorPrecio)
-    const precioVentaVisual = toPrecioVisual(pres.precio_venta, factorPrecio)
     const totalInt = tipoTx.afecta_total ? toPrecioInt(Number(payload.cantidad || 0) * precioCostoVisual, factorPrecio) : 0
 
     const [created] = await db

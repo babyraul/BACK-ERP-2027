@@ -2,7 +2,7 @@
 
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
-const { eq, and, desc, inArray, sql } = require('drizzle-orm')
+const { eq, and, inArray, sql } = require('drizzle-orm')
 const stockRepository = require('../repositories/stock.repository')
 const {
   getFactores,
@@ -120,8 +120,8 @@ const cargaMasivaService = {
           ? normalizeVolumenInt(stockExistente.saldo_actual, factorVolumen)
           : 0
 
-        let nuevoSaldoInt = 0
-        let deltaInt = 0
+        let nuevoSaldoInt
+        let deltaInt
         let otrasFilasLimpiadas = false
 
         if (modo === 'incremento') {

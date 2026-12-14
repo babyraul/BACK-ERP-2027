@@ -17,7 +17,7 @@ async function healthRoutes(fastify) {
         },
       },
     },
-  }, async (request, reply) => {
+  }, async (_request, _reply) => {
     // Verificar conexión DB
     let dbStatus = 'disconnected'
     if (fastify.sql) {

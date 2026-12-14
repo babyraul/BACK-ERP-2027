@@ -82,7 +82,7 @@ const combosService = {
         const tipoAjuste = det.tipo_ajuste || 'MARGEN'
         const valorAjuste = Number(det.valor_ajuste || 0)
 
-        let precioFinalUnit = 0
+        let precioFinalUnit
         if (tipoAjuste === 'MARGEN') {
           precioFinalUnit = costoUnit + (costoUnit * valorAjuste) / 100
         } else {
@@ -192,7 +192,7 @@ const combosService = {
         const tipoAjuste = det.tipo_ajuste || 'MARGEN'
         const valorAjuste = Number(det.valor_ajuste || 0)
 
-        let precioFinalUnit = 0
+        let precioFinalUnit
         if (tipoAjuste === 'MARGEN') {
           precioFinalUnit = costoUnit + (costoUnit * valorAjuste) / 100
         } else {
@@ -350,7 +350,7 @@ const combosService = {
           valorAjuste = Math.abs(rawDesc)
         }
 
-        let precioFinalUnit = 0
+        let precioFinalUnit
         if (tipoAjuste === 'MARGEN') {
           precioFinalUnit = costoUnit + (costoUnit * valorAjuste) / 100
         } else {
@@ -542,7 +542,7 @@ const combosService = {
             valorAjuste = Math.abs(rawDesc)
           }
 
-          let precioFinalUnit = 0
+          let precioFinalUnit
           if (tipoAjuste === 'MARGEN') {
             precioFinalUnit = costoUnit + (costoUnit * valorAjuste) / 100
           } else {

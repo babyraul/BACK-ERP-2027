@@ -62,6 +62,7 @@ BACK/
 ├── package-lock.json                 # Bloqueo de versiones determinista de dependencias
 ├── drizzle.config.js                 # Configuración de Drizzle Kit para PostgreSQL
 ├── ecosystem.config.js               # Configuración de despliegue en clúster para PM2
+├── eslint.config.js                  # Configuración de ESLint (flat config para Node.js CommonJS)
 ├── server.js                         # Entrypoint HTTP e inicialización de workers en segundo plano
 ├── sync_permisos.js                  # Script de backfill CLI para sincronizar permisos de menús
 ├── run-init.sh                       # Script bash para creación y sembrado de la BD

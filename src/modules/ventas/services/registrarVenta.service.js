@@ -46,8 +46,6 @@ const registrarVentaService = {
       placa,
       alias,
       observaciones,
-      orden_compra,
-      guia_remision,
       tipo_pago_id,
       es_credito,
       credito_config,
@@ -55,12 +53,6 @@ const registrarVentaService = {
       cant_cuotas,
       pagos = [],
       items = [],
-      gravado = 0,
-      exonerado = 0,
-      inafecto = 0,
-      gratuito = 0,
-      icbper = 0,
-      igv = 0,
       total = 0
     } = payload
 
@@ -566,7 +558,7 @@ const registrarVentaService = {
             const cantCompInt = toVolumenInt(cantCompTotalVisual, factorVolumen)
             const cantCompBaseInt = toVolumenInt(cantCompTotalBaseVisual, factorVolumen)
 
-            let nuevoSaldoBaseCompInt = 0
+            let nuevoSaldoBaseCompInt
             if (almacen && comp.comp_producto_uuid && comp.presentacion_componente_id) {
               if (typeof tx.execute === 'function') {
                 await stockRepository.acquireProductStockLock(tx, almacen.id, comp.comp_producto_uuid)

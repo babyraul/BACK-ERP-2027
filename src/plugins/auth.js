@@ -25,7 +25,7 @@ async function authPlugin(fastify) {
   fastify.decorate('authenticate', async function (request, reply) {
     try {
       await request.jwtVerify()
-    } catch (err) {
+    } catch {
       reply.code(401).send({
         statusCode: 401,
         error: 'Unauthorized',
@@ -57,7 +57,7 @@ async function authPlugin(fastify) {
         request.user.branch_id = request.user.active_acceso.branch_id
         request.user.rol_nivel = request.user.active_acceso.rol_nivel
       }
-    } catch (err) {
+    } catch {
       return reply.code(401).send({ message: 'Token inválido o expirado.' })
     }
 
@@ -72,7 +72,7 @@ async function authPlugin(fastify) {
 
     // 4. Si no hay permiso explícito, inferir del path y method según convención estándar (DOCUMENTACION_SEGURIDAD.md)
     if (!requiredPermission) {
-      const match = request.routeOptions.url.match(/^\/api\/([^\/]+)/)
+      const match = request.routeOptions.url.match(/^\/api\/([^/]+)/)
       if (!match) return // No es una ruta estándar de API, dejar pasar o manejar diferente
       
       const resource = match[1] // ej. "productos", "clientes"

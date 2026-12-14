@@ -2,7 +2,7 @@
 
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
-const { eq, and, sql } = require('drizzle-orm')
+const { eq, and } = require('drizzle-orm')
 const stockRepository = require('../repositories/stock.repository')
 const kardexRepository = require('../repositories/kardex.repository')
 const {

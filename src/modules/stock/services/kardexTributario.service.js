@@ -2,7 +2,7 @@
 
 const crypto = require('crypto')
 const { Readable } = require('stream')
-const { eq, and, asc, sql, inArray } = require('drizzle-orm')
+const { eq, and, sql, inArray } = require('drizzle-orm')
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const repo = require('../repositories/kardexTributario.repository')
@@ -290,11 +290,11 @@ const kardexTributarioService = {
       const cantBase = Math.abs(Number(p.cantidad_base || 0))
       const tipoMov = Number(p.tipo_mov) === 1 ? 1 : 2
 
-      let costoUnitBase = 0
-      let costoTotal = 0
-      let nuevoSaldoCant = Number(saldoRow.saldo_fisico_tributario || 0)
-      let nuevoSaldoTotal = Number(saldoRow.costo_total_actual || 0)
-      let nuevoCostoProm = Number(saldoRow.costo_promedio_actual || 0)
+      let costoUnitBase
+      let costoTotal
+      let nuevoSaldoCant
+      let nuevoSaldoTotal
+      let nuevoCostoProm
       let kardexOrigenId = null
       let consumosFifo = []
 
@@ -619,7 +619,7 @@ const kardexTributarioService = {
   },
 
   // R107: Exportación streaming Formato 13.1 SUNAT (PLE .txt en bloques de 5,000 filas sin saturar RAM)
-  async crearStreamPle131({ empresaId, branchId, ejercicioAnio, periodoMes, almacenId = null }) {
+  async crearStreamPle131({ empresaId: _empresaId, branchId, ejercicioAnio, periodoMes, almacenId = null }) {
     const anio = Number(ejercicioAnio)
     const mes = Number(periodoMes)
     const periodoSunat = `${anio}${String(mes).padStart(2, '0')}00`

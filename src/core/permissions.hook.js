@@ -1,8 +1,6 @@
 'use strict'
 
 const { db } = require('../db')
-const { eq, and } = require('drizzle-orm')
-const { usuario_accesos, rol_permisos, permisos } = require('../db/schema')
 const { sql } = require('drizzle-orm')
 
 /**

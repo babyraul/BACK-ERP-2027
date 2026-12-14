@@ -1383,7 +1383,7 @@ class CajaChicaService {
       sesionId,
       arqueos = [],
       montoDeclarado,
-      metodoPagoId = METODO_EFECTIVO,
+      metodoPagoId: _metodoPagoId = METODO_EFECTIVO,
       totalesMetodos = [],
       observacion,
       resolucionDiferencia,

@@ -1,6 +1,6 @@
 'use strict'
 
-const { eq, and, sql, gt } = require('drizzle-orm')
+const { eq, and, gt } = require('drizzle-orm')
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const productosRepository = require('../repositories/productos.repository')
@@ -254,7 +254,7 @@ const productosService = {
       const prodPadre = prodById.get(pres.producto_uuid)
       const esCombo = Boolean(prodPadre && prodPadre.es_combo)
 
-      let stockPres = 0
+      let stockPres
       let precioVentaCalculado = Number(pres.precio_venta || 0) / factorPrecio
       let precioCostoCalculado = Number(pres.precio_costo || 0) / factorPrecio
 
@@ -279,7 +279,7 @@ const productosService = {
           const tipoAjuste = det.tipo_ajuste || 'MARGEN'
           const valorAjuste = Number(det.valor_ajuste || 0)
 
-          let precioFinalUnit = 0
+          let precioFinalUnit
           if (tipoAjuste === 'MARGEN') {
             precioFinalUnit = costoUnit + (costoUnit * valorAjuste) / 100
           } else {
@@ -402,7 +402,7 @@ const productosService = {
     }
 
     const presentaciones = presentacionesRows.map((pres) => {
-      let stockPres = 0
+      let stockPres
       let precioVentaCalculado = Number(pres.precio_venta || 0) / factorPrecio
       let precioCostoCalculado = Number(pres.precio_costo || 0) / factorPrecio
 
@@ -427,7 +427,7 @@ const productosService = {
           const tipoAjuste = det.tipo_ajuste || 'MARGEN'
           const valorAjuste = Number(det.valor_ajuste || 0)
 
-          let precioFinalUnit = 0
+          let precioFinalUnit
           if (tipoAjuste === 'MARGEN') {
             precioFinalUnit = costoUnit + (costoUnit * valorAjuste) / 100
           } else {

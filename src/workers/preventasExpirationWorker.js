@@ -2,7 +2,7 @@
 
 const { db } = require('../db')
 const schema = require('../db/schema')
-const { eq, and, sql, or } = require('drizzle-orm')
+const { sql } = require('drizzle-orm')
 
 /**
  * Worker de Expiración Automática de Pre-ventas

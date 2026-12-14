@@ -2,7 +2,7 @@
 
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
-const { eq, and, ne, isNull, sql } = require('drizzle-orm')
+const { eq, and, ne, sql } = require('drizzle-orm')
 const repo = require('../repositories/movimientosAlmacen.repository')
 const { getFactores, toPrecioVisual } = require('../../../utils/factores')
 const notificacionesService = require('../../notificaciones/services/notificaciones.service')
@@ -15,20 +15,13 @@ function createHttpError(message, statusCode = 400) {
   return err
 }
 
-function addDaysIso(dateStr, days) {
-  const d = new Date(`${dateStr}T00:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + days)
-  return d.toISOString().slice(0, 10)
-}
-
 const procesamientoService = {
   async procesarMovimiento({ id, payload, userId, branchId, empresaId, esSuperAdmin, idempotencyKey = null, ipOrigen = null }) {
-    const [{ factorPrecio }, configs] = await Promise.all([
+    const [, configs] = await Promise.all([
       getFactores(),
       repo.getEmpresaConfigCodes(empresaId)
     ])
 
-    const desactivarValMonto = configs.has('MOV_ALMACEN_DESACTIVAR_VAL_MONTO')
     const actualizarPrecios = configs.has('MOV_ALMACEN_ACTUALIZAR_PRECIOS')
     const actualizarPorcCosto = configs.has('MOV_ALMACEN_ACTUALIZAR_PORC_COSTO')
     const actualizarDifCosto = configs.has('MOV_ALMACEN_ACTUALIZAR_DIF_COSTO')
@@ -491,7 +484,7 @@ const procesamientoService = {
   },
 
   // R139: Paso A — Despachar transferencia interna (Intra-sucursal 1 paso / Inter-sucursal -> 'En transito')
-  async despacharTransferencia({ id, userId, branchId, empresaId, esSuperAdmin, idempotencyKey = null, ipOrigen = null }) {
+  async despacharTransferencia({ id, userId, branchId, empresaId, esSuperAdmin, idempotencyKey = null, ipOrigen: _ipOrigen = null }) {
     const hoy = new Date().toISOString().slice(0, 10)
     return db.transaction(async (tx) => {
       const [mov] = await tx

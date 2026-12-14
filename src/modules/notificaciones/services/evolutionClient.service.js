@@ -139,7 +139,7 @@ async function callEvolution({ url, apikey, path, body, timeoutMs = 20000 }) {
   }
 
   const text = await response.text()
-  let data = null
+  let data
   try {
     data = text ? JSON.parse(text) : {}
   } catch {

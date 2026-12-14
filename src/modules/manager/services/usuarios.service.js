@@ -43,12 +43,9 @@ const usuariosService = {
     }
 
     // 4. Filtrar usuarios: solo aquellos cuyo rol sea estrictamente INFERIOR al nuestro (mayor número)
-    let userIds = []
-    if (rolNivel !== undefined && rolNivel !== null) {
-      userIds = Object.keys(userMinLevel).filter((uid) => userMinLevel[uid] > rolNivel)
-    } else {
-      userIds = Object.keys(userMinLevel)
-    }
+    const userIds = (rolNivel !== undefined && rolNivel !== null)
+      ? Object.keys(userMinLevel).filter((uid) => userMinLevel[uid] > rolNivel)
+      : Object.keys(userMinLevel)
 
     if (!userIds.length) return []
 

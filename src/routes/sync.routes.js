@@ -39,7 +39,7 @@ async function syncRoutes(fastify) {
         },
       },
     },
-  }, async (request, reply) => {
+  }, async (request, _reply) => {
     const { registros } = request.body
     const rechazados    = []
     const aplicados     = []

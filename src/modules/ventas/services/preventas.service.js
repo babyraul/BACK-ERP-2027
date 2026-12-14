@@ -381,7 +381,6 @@ const preventasService = {
       let gravadasTotalCalc = 0
       let exoneradasTotalCalc = 0
       let inafectasTotalCalc = 0
-      let gratuitasTotalCalc = 0
       let igvTotalCalc = 0
 
       const itemsProcesados = items.map((item) => {
@@ -394,15 +393,14 @@ const preventasService = {
         const afectacionRaw = String(item.tipo_afectacion_igv || prodsMap[prodId]?.tipo_tributo || '10').trim()
         const afectacionNum = parseInt(afectacionRaw, 10) || 10
 
-        let itemSubtotalVisual = 0
-        let itemIgvVisual = 0
-        let itemTotalVisual = 0
+        let itemSubtotalVisual
+        let itemIgvVisual
+        let itemTotalVisual
 
         if (isGratuito || (afectacionNum >= 11 && afectacionNum <= 16) || afectacionNum === 21 || (afectacionNum >= 31 && afectacionNum <= 37)) {
           itemTotalVisual = 0
           itemSubtotalVisual = 0
           itemIgvVisual = 0
-          gratuitasTotalCalc += Number((cantVisual * precioVisual).toFixed(2))
         } else if (afectacionNum === 20) {
           itemTotalVisual = Math.max(0, Number((cantVisual * precioVisual - descVisual).toFixed(2)))
           itemSubtotalVisual = itemTotalVisual

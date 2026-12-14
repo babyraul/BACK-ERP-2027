@@ -297,7 +297,7 @@ const cargaMasivaProductosService = {
       Boolean(esSuperAdmin) || (Array.isArray(permisos) && permisos.includes('productos.vender_bajo_costo'))
 
     // Resolver almacén para stock inicial opcional
-    let almacenResuelto = null
+    let almacenResuelto
     let almacenError = ''
     if (almacenId) {
       almacenResuelto = ctx.almacenes.find((a) => String(a.id) === String(almacenId)) || null

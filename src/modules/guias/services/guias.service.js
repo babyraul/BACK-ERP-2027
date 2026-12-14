@@ -352,8 +352,8 @@ async function emitirGuia(payload, user, ip) {
       }
 
       // 5. Numeración atómica por serie de caja o manual (R182)
-      let serie = null
-      let correlativo = null
+      let serie
+      let correlativo
 
       if (payload.caja_serie_id) {
         const updated = await tx.execute(sql`

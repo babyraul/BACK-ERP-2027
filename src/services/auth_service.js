@@ -27,7 +27,7 @@ async function login(fastify, usuario, password) {
     throw fastify.httpErrors.unauthorized('Credenciales incorrectas.')
   }
 
-  let active_acceso = null
+  let active_acceso
   let accesosList = []
   
   if (!user.es_super_admin) {
@@ -269,7 +269,7 @@ async function switchBranch(fastify, userId, branchId) {
     throw fastify.httpErrors.unauthorized('Usuario inactivo o bloqueado.')
   }
 
-  let active_acceso = null
+  let active_acceso
   let accesosList = []
 
   // 2. Verificar acceso a la sucursal

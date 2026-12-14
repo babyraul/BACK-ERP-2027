@@ -2,7 +2,7 @@
 
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
-const { eq, and, asc, desc, sql, inArray } = require('drizzle-orm')
+const { eq, and, asc, desc, sql } = require('drizzle-orm')
 
 /**
  * Repositorio de Kárdex Tributario Valorizado — Formato 13.1 SUNAT (R97 - R112)

@@ -23,7 +23,7 @@ const proveedoresService = {
   },
 
   // Crear proveedor con validaciones de RUC y razón social
-  async crearProveedor(payload, { empresaId, esSuperAdmin }) {
+  async crearProveedor(payload, { empresaId, esSuperAdmin: _esSuperAdmin }) {
     const ruc = payload.ruc ? String(payload.ruc).trim() : ''
     const razonSocial = payload.razon_social ? String(payload.razon_social).trim() : ''
 

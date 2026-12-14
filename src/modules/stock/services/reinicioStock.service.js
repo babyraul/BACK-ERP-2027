@@ -3,7 +3,6 @@
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const { eq, and, inArray, sql } = require('drizzle-orm')
-const stockRepository = require('../repositories/stock.repository')
 const {
   getFactores,
   normalizeVolumenInt,

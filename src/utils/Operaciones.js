@@ -101,9 +101,9 @@ function calcularTotalesVenta(items = []) {
     const afectacion = String(item.tipo_afectacion_igv || item.tipo_tributo_id || item.tipo_tributo || '10')
     const grupo = getGrupoAfectacion(afectacion)
 
-    let itemTotalVisual = 0
-    let itemSubtotalVisual = 0
-    let itemIgvVisual = 0
+    let itemTotalVisual
+    let itemSubtotalVisual
+    let itemIgvVisual
 
     if (isGratuito || grupo === 'GRAVADA_GRATUITA' || grupo === 'EXONERADA_GRATUITA' || grupo === 'INAFECTA_GRATUITA') {
       const valorRefScaled = Math.round(cant * precio * FACTOR_MONETARIO)
