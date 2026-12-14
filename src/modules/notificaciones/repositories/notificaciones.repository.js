@@ -332,6 +332,31 @@ const notificacionesRepository = {
 
   async releaseWorkerLock(lockKey = 9146001) {
     await db.execute(sql`SELECT pg_advisory_unlock(${lockKey})`)
+  },
+
+  // R200: Consultar vales provisionales de Caja Chica vencidos sin rendir
+  async obtenerValesVencidosCajaChica({ branchId = null, hoyStr }) {
+    const branchFilter = branchId ? sql`AND v.branch_id = ${branchId}` : sql``
+    const rows = await db.execute(sql`
+      SELECT
+        v.id AS vale_id,
+        v.branch_id,
+        s.empresa_id,
+        v.caja_chica_id,
+        v.caja_chica_sesion_id,
+        v.correlativo,
+        v.beneficiario_nombre,
+        v.monto_entregado,
+        v.fecha_limite,
+        cc.nombre AS caja_nombre
+      FROM caja_chica_vales v
+      INNER JOIN caja_chica cc ON cc.id = v.caja_chica_id
+      INNER JOIN sucursales s ON s.id = v.branch_id
+      WHERE v.estado = 'ENTREGADO'
+        AND v.fecha_limite < ${hoyStr}::date
+        ${branchFilter}
+    `)
+    return Array.from(rows)
   }
 }
 

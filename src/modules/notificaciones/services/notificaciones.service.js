@@ -12,6 +12,8 @@ const PERMISOS_POR_CATEGORIA = {
   TRANSFERENCIA_TRANSITO: ['movalmacen.aprobar', 'movalmacen.procesar'],
   KARDEX_ERROR: ['kardex.recalcular', 'stock.editar'],
   CXP_VENCIDA: ['cuentas_pagar.ver'],
+  CAJA_CHICA_SALDO_MINIMO: ['caja_chica.reembolsar', 'caja_chica.administrar'],
+  CAJA_CHICA_VALE_VENCIDO: ['caja_chica.ver', 'caja_chica.administrar'],
   SISTEMA: []
 }
 
@@ -421,7 +423,10 @@ const notificacionesService = {
         }
       }
 
-      // 4. Purga de notificaciones antiguas > 90 días (R147)
+      // 4. Evaluación no-bloqueante de vales vencidos en Caja Chica (R200)
+      const valesVencidosEmitidos = await this.evaluarValesVencidosCajaChica({ branchId, logger })
+
+      // 5. Purga de notificaciones antiguas > 90 días (R147)
       const purgadas = await notificacionesRepository.purgarAntiguas({ diasRetencion: 90 })
 
       return {
@@ -431,10 +436,53 @@ const notificacionesService = {
         stock_auto_resueltos: stockAutoResueltos,
         vencimientos_emitidos: vencimientosEmitidos,
         stock_minimo_emitidos: stockMinEmitidos,
+        vales_vencidos_emitidos: valesVencidosEmitidos,
         purgadas
       }
     } finally {
       await notificacionesRepository.releaseWorkerLock().catch(() => {})
+    }
+  },
+
+  /**
+   * R200: Emite alertas deduplicadas para vales provisionales de Caja Chica vencidos sin rendir.
+   */
+  async evaluarValesVencidosCajaChica({ branchId = null, logger = console } = {}) {
+    try {
+      const hoyStr = getLimaTodayStr()
+      const vales = await notificacionesRepository.obtenerValesVencidosCajaChica({ branchId, hoyStr })
+      let emitidas = 0
+      for (const v of vales) {
+        const res = await this.emitirSeguro(
+          {
+            empresaId: v.empresa_id,
+            branchId: v.branch_id,
+            categoria: 'CAJA_CHICA_VALE_VENCIDO',
+            severidad: 'WARNING',
+            tipo: 'warning',
+            titulo: `Vale por rendir vencido: ${v.correlativo}`,
+            mensaje: `El vale ${v.correlativo} (${v.beneficiario_nombre}) en ${v.caja_nombre} venció el ${v.fecha_limite}.`,
+            entidadTipo: 'caja_chica_vale',
+            entidadId: v.vale_id,
+            claveDeduplicacion: `VENC_VALE_CC:${v.vale_id}`,
+            accionUrl: '/caja-chica',
+            metadata: {
+              vale_id: v.vale_id,
+              caja_chica_id: v.caja_chica_id,
+              sesion_id: v.caja_chica_sesion_id,
+              fecha_limite: v.fecha_limite
+            }
+          },
+          logger
+        )
+        emitidas += res.emitidas || 0
+      }
+      return emitidas
+    } catch (err) {
+      if (logger && typeof logger.error === 'function') {
+        logger.error({ err }, '[Notificaciones] Error no bloqueante evaluando vales de caja chica')
+      }
+      return 0
     }
   }
 }

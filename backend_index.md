@@ -36,6 +36,7 @@
    - [2.24 Caja Chica Enterprise (`/api/caja-chica`)](#224-caja-chica-enterprise-apicaja-chica)
    - [2.25 Compras Enterprise y Conciliación SIRE (`/api/compras`)](#225-compras-enterprise-y-conciliación-sire-apicompras-alias-apilistcompras)
    - [2.26 Cuentas por Cobrar Centralizadas (`/api/cuecobrar`)](#226-cuentas-por-cobrar-centralizadas-apicuecobrar-alias-apicuentas-por-cobrar)
+   - [2.27 Guías de Remisión Electrónica (`/api/guias`)](#227-guías-de-remisión-electrónica-apiguias-alias-apiguias-remision)
 3. [Ubicación de Módulos, Controladores, Servicios y Repositorios](#3-ubicación-de-módulos-controladores-servicios-y-repositorios)
    - [3.1 Capa de Módulos de Dominio (`src/modules/`)](#31-capa-de-módulos-de-dominio-srcmodules)
    - [3.2 Regla de Negocio Crítica: Inactivación Visual (No Physical Delete)](#32-regla-de-negocio-crítica-inactivación-visual-no-physical-delete)
@@ -644,20 +645,29 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 
 | Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/api/caja-chica` | Bearer JWT | `fastify.authorize` (`caja-chica.ver`) | Lista cajas chicas configuradas en la sucursal y sus montos de fondo fijo. |
-| `POST` | `/api/caja-chica` | Bearer JWT | `fastify.authorize` (`caja-chica.crear`) | Crea una nueva caja chica asignando responsable y monto de fondo fijo. |
-| `PUT` | `/api/caja-chica/:id` | Bearer JWT | `fastify.authorize` (`caja-chica.editar`) | Ajusta fondo fijo, responsable o estado activo de la caja chica con motivo auditado. |
-| `POST` | `/api/caja-chica/:id/sesiones/aperturar` | Bearer JWT | `fastify.authorize` (`caja-chica.crear`) | Apertura una nueva sesión operativa de caja chica. Soporta `Idempotency-Key`. |
-| `GET` | `/api/caja-chica/sesiones` | Bearer JWT | `fastify.authorize` (`caja-chica.ver`) | Lista sesiones históricas y activas de caja chica. |
-| `GET` | `/api/caja-chica/sesiones/:sesionId` | Bearer JWT | `fastify.authorize` (`caja-chica.ver`) | Detalle completo de una sesión con totales, movimientos y arqueos. |
-| `POST` | `/api/caja-chica/sesiones/:sesionId/cerrar` | Bearer JWT | `fastify.authorize` (`caja-chica.crear`) | Cierra y concilia la sesión registrando arqueo físico y diferencias. Soporta `Idempotency-Key`. |
-| `GET` | `/api/caja-chica/movimientos` | Bearer JWT | `fastify.authorize` (`caja-chica.ver`) | Lista movimientos (egresos/gastos e ingresos/reposiciones) con filtros. |
-| `POST` | `/api/caja-chica/sesiones/:sesionId/egresos` | Bearer JWT | `fastify.authorize` (`caja-chica.crear`) | Registra gasto/egreso validando saldo disponible de la sesión. Soporta `Idempotency-Key`. |
-| `POST` | `/api/caja-chica/sesiones/:sesionId/ingresos` | Bearer JWT | `fastify.authorize` (`caja-chica.crear`) | Registra reposición o reembolso de fondos hacia la sesión activa. Soporta `Idempotency-Key`. |
-| `POST` | `/api/caja-chica/movimientos/:movimientoId/anular` | Bearer JWT | `fastify.authorize` (`caja-chica.crear`) | **Anulación lógica:** Marca `estado = 'ANULADO'` recalculando saldos de la sesión sin borrado físico. Soporta `Idempotency-Key`. |
-| `GET` | `/api/caja-chica/reportes/resumen` | Bearer JWT | `fastify.authorize` (`caja-chica.ver`) | Reporte ejecutivo resumido de ejecución de fondos de caja chica. |
-| `GET` | `/api/caja-chica/reportes/detallado` | Bearer JWT | `fastify.authorize` (`caja-chica.ver`) | Reporte detallado de movimientos, sustentos y responsables. |
-| `GET` | `/api/caja-chica/auditoria` | Bearer JWT | `fastify.authorize` (`caja-chica.ver`) | Consulta la bitácora inmutable de auditoría (`auditoria_caja_chica`). |
+| `GET` | `/api/caja-chica/categorias` | Bearer JWT | `caja_chica.ver` / `caja_chica.administrar` | Lista categorías operativas de gasto por empresa (`R197`). |
+| `POST/PUT/DELETE` | `/api/caja-chica/categorias` (`/:id`) | Bearer JWT | `caja_chica.administrar` | Crea, actualiza o inactiva categorías operativas de Caja Chica (`R197`, `R204`). |
+| `GET` | `/api/caja-chica` | Bearer JWT | `caja_chica.ver` / `caja_chica.administrar` | Lista cajas chicas de la sucursal (`solo_operativas=true` filtra las cajas activas operables por el usuario). |
+| `POST` | `/api/caja-chica` | Bearer JWT | `caja_chica.administrar` | Crea una caja chica desde Manager con identificador único (`identificador_caja`), responsable, fondo fijo y políticas (`R204`). |
+| `PUT` | `/api/caja-chica/:id` | Bearer JWT | `caja_chica.administrar` | Ajusta identificador, fondo fijo, políticas, responsable o estado activo con motivo auditado. |
+| `POST` | `/api/caja-chica/:id/sesiones/aperturar` | Bearer JWT | `caja_chica.aperturar` | Apertura una nueva sesión operativa de caja chica. Exige `Idempotency-Key` (`R189`). |
+| `GET` | `/api/caja-chica/sesiones` | Bearer JWT | `caja_chica.ver` | Lista sesiones históricas y activas de caja chica. |
+| `GET` | `/api/caja-chica/sesiones/:sesionId` | Bearer JWT | `caja_chica.ver` | Detalle completo de una sesión (enmascara `monto_sistema` en sesiones abiertas si falta `caja_chica.ver_totales_cierre`, `R194`). |
+| `GET` | `/api/caja-chica/sesiones/:sesionId/rendicion` | Bearer JWT | `caja_chica.ver` | Hoja de Rendición consolidada para impresión A4 / 80mm / Excel (`R203`). |
+| `POST` | `/api/caja-chica/sesiones/:sesionId/cerrar` | Bearer JWT | `caja_chica.cerrar` | Cierra, arquea por denominaciones (incluyendo vales por rendir) y sincroniza saldo físico real ante diferencias (`R193`, `R200`). Exige `Idempotency-Key`. |
+| `GET` | `/api/caja-chica/vales`, `/sesiones/:sesionId/vales` | Bearer JWT | `caja_chica.ver` | Lista entregas a rendir / vales provisionales (`R200`). |
+| `POST` | `/api/caja-chica/sesiones/:sesionId/vales` | Bearer JWT | `caja_chica.gastar` | Entrega un vale provisional descontando efectivo disponible (`R200`). Exige `Idempotency-Key`. |
+| `POST` | `/api/caja-chica/vales/:valeId/rendir` | Bearer JWT | `caja_chica.gastar` | Liquida un vale asociando egresos/comprobantes y vuelto/reembolso (`R200`). Exige `Idempotency-Key`. |
+| `POST` | `/api/caja-chica/vales/:valeId/anular` | Bearer JWT | `caja_chica.anular` | Anula lógicamente un vale `ENTREGADO` devolviendo efectivo al fondo (`R200`). Exige `Idempotency-Key`. |
+| `GET` | `/api/caja-chica/movimientos` | Bearer JWT | `caja_chica.ver` | Lista movimientos (`EGRESO`, `REEMBOLSO`, `DEVOLUCION`, `EXTORNO`, `AJUSTE_*`) con filtros horarios `America/Lima` (`R196`). |
+| `POST` | `/api/caja-chica/sesiones/:sesionId/egresos` | Bearer JWT | `caja_chica.gastar` | Registra gasto/egreso validando políticas, anti-duplicidad global y saldo (`R199`, `R201`). Exige `Idempotency-Key`. |
+| `POST` | `/api/caja-chica/sesiones/:sesionId/ingresos` | Bearer JWT | `caja_chica.reembolsar` | Registra reposición o devolución (`CAJA_TURNO`, `BANCO`, `EXTERNO`, `R202`). Exige `Idempotency-Key`. |
+| `PATCH` | `/api/caja-chica/movimientos/:movimientoId/revision` | Bearer JWT | `caja_chica.administrar` | Marca revisión ligera (`PENDIENTE_REVISION`, `REVISADO`, `OBSERVADO`, `R201`). |
+| `POST` | `/api/caja-chica/movimientos/:movimientoId/enviar-a-compras` | Bearer JWT | `listcompras.crear` + `caja_chica.ver` | Puente opcional hacia `compra` + `cuentas_por_pagar` sin duplicar egreso (`R203`). Exige `Idempotency-Key`. |
+| `POST` | `/api/caja-chica/movimientos/:movimientoId/anular` | Bearer JWT | `caja_chica.anular` | **Anulación lógica:** Marca `estado = 'ANULADO'` recalculando saldos (bloquea origen CxP y ajustes de cierre). Exige `Idempotency-Key`. |
+| `GET` | `/api/caja-chica/reportes/resumen` | Bearer JWT | `caja_chica.ver` | Reporte ejecutivo resumido de ejecución de fondos de caja chica. |
+| `GET` | `/api/caja-chica/reportes/detallado` | Bearer JWT | `caja_chica.ver` | Reporte detallado de movimientos, sustentos y responsables. |
+| `GET` | `/api/caja-chica/auditoria` | Bearer JWT | `caja_chica.ver` | Consulta la bitácora inmutable de auditoría (`auditoria_caja_chica`). |
 
 ---
 
@@ -700,6 +710,21 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 | `PUT` | `/api/cuecobrar/:id/reprogramar` | Bearer JWT | `cuecobrar.reprogramar` | Reprogramación controlada de fechas de vencimiento y cuotas pendientes con auditoría. |
 | `POST` | `/api/cuecobrar/:id/cuotas/:detalleId/extornar` | Bearer JWT | `cuecobrar.extornar` | **Extorno Contable:** Reversión trazable de cobro aplicado restaurando saldo pendiente. Soporta `Idempotency-Key`. |
 
+### 2.27 Guías de Remisión Electrónica (`/api/guias`, alias `/api/guias-remision`)
+*Implementado en `src/modules/guias/` (`R42`, `R44`, `R181`–`R188`):*
+
+| Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/guias` | Bearer JWT | `guias.ver` | Lista guías de remisión (`09` Remitente / `31` Transportista) con filtros por fecha (`America/Lima`), tipo y estado. |
+| `GET` | `/api/guias/catalogos` | Bearer JWT | `guias.ver` | Retorna sucursal, almacenes, motivos de traslado, series `09`/`31`, vehículos, conductores, transportistas, ventas recientes, clientes, productos y lotes. |
+| `GET` | `/api/guias/ubigeo` | Bearer JWT | `guias.ver` | Búsqueda en catálogo INEI `ubigeo` por código, departamento, provincia o distrito. |
+| `GET` | `/api/guias/venta/:ventaId` | Bearer JWT | `guias.ver` | Hidrata cliente e ítems desde una venta existente de la sucursal activa (`R185`). |
+| `GET/POST` | `/api/guias/conductores`, `/vehiculos`, `/transportistas` | Bearer JWT | `guias.ver` / `guias.crear` | Consulta y alta rápida de catálogos operativos de transporte (`R183`). |
+| `POST` | `/api/guias` | Bearer JWT | `guias.crear` | Emite GRE con numeración atómica en `caja_serie_correlativo`, sin alterar kárdex (`R185`). Soporta `Idempotency-Key`. |
+| `GET` | `/api/guias/:id`, `/:id/auditoria`, `/auditoria` | Bearer JWT | `guias.ver` | Detalle completo de guía con ítems e historial inmutable `auditoria_guias_remision`. |
+| `PUT` | `/api/guias/:id/estado` | Bearer JWT | `guias.editar` | Actualiza/sincroniza `estado_sunat` (`REGISTRADO`, `PENDIENTE`, `ACEPTADO`, `RECHAZADO`, `ERROR`). |
+| `POST` | `/api/guias/:id/anular` | Bearer JWT | `guias.eliminar` | Anulación lógica (`estado = 'ANULADO'`) con motivo obligatorio sin afectar inventario (`R186`). Soporta `Idempotency-Key`. |
+
 ---
 
 ## 3. Ubicación de Módulos, Controladores, Servicios y Repositorios
@@ -732,7 +757,7 @@ Cada módulo encapsula sus responsabilidades sin acoplamientos horizontales ríg
 - **`index.js`**: Inicializa el pool de conexión `postgres.js` (`max: 10`) y la instancia `db` de Drizzle ORM con `schema` y `relations`.
 - **`schema.js`**: Definición declarativa de las **105 tablas** PostgreSQL 18 del ERP (incluyendo dominios transaccionales, catálogos SUNAT, SIRE, Kárdex Tributario PEPS/Promedio, Cuentas por Pagar, Caja Chica, WhatsApp Evolution API y bitácoras de auditoría).
 - **`relations.js`**: Relaciones Drizzle ORM para consultas relacionales y joins tipados.
-- **`migrations/`**: Historial incremental de migraciones SQL (`0000_initial_schema.sql`, `0001_constraints_and_indexes.sql`, `0002_cuentas_por_cobrar.sql`) gestionadas con `drizzle-kit`.
+- **`migrations/`**: Historial incremental de migraciones SQL (`0000_initial_schema.sql`, `0001_constraints_and_indexes.sql`, `0002_guias_remision.sql`) gestionadas con `drizzle-kit`.
 
 ### 3.4 Capa de Plugins Fastify (`src/plugins/`)
 - **`auth.js`**: Registra `@fastify/jwt` y decora `fastify.authenticate`, `fastify.authenticateApiKey` (para `/api/sync`) y `fastify.authorize` (validación RBAC $O(1)$ e inyección de `empresa_id`, `branch_id` y `rol_nivel`).

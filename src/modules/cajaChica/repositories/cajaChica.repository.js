@@ -1,6 +1,6 @@
 'use strict'
 
-const { eq, and, gte, lte, desc, asc, sql, inArray } = require('drizzle-orm')
+const { eq, and, ne, gte, lte, desc, asc, sql, inArray } = require('drizzle-orm')
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 
@@ -15,11 +15,16 @@ class CajaChicaRepository {
       .select({
         id: schema.caja_chica.id,
         branch_id: schema.caja_chica.branch_id,
+        identificador_caja: schema.caja_chica.identificador_caja,
         nombre: schema.caja_chica.nombre,
         usuario_id: schema.caja_chica.usuario_id,
         responsable_nombre: schema.usuarios.nombre_completo,
+        moneda_id: schema.caja_chica.moneda_id,
         monto_fondo_fijo: schema.caja_chica.monto_fondo_fijo,
         monto_actual: schema.caja_chica.monto_actual,
+        monto_maximo_gasto: schema.caja_chica.monto_maximo_gasto,
+        monto_minimo_sustento: schema.caja_chica.monto_minimo_sustento,
+        porcentaje_alerta_reposicion: schema.caja_chica.porcentaje_alerta_reposicion,
         activo: schema.caja_chica.activo,
         created_at: schema.caja_chica.created_at,
         updated_at: schema.caja_chica.updated_at,
@@ -55,6 +60,24 @@ class CajaChicaRepository {
       .select()
       .from(schema.caja_chica)
       .where(and(eq(schema.caja_chica.id, id), eq(schema.caja_chica.branch_id, branchId)))
+      .limit(1)
+    return row || null
+  }
+
+  async obtenerCajaPorIdentificadorTx(tx, branchId, identificadorCaja, excluirId = null) {
+    const norm = String(identificadorCaja || '').trim().toUpperCase()
+    if (!norm) return null
+    const conditions = [
+      eq(schema.caja_chica.branch_id, branchId),
+      sql`UPPER(TRIM(${schema.caja_chica.identificador_caja})) = ${norm}`,
+    ]
+    if (excluirId) {
+      conditions.push(sql`${schema.caja_chica.id} <> ${excluirId}`)
+    }
+    const [row] = await tx
+      .select()
+      .from(schema.caja_chica)
+      .where(and(...conditions))
       .limit(1)
     return row || null
   }
@@ -164,8 +187,12 @@ class CajaChicaRepository {
     if (cajaChicaId) conditions.push(eq(schema.caja_chica_sesiones.caja_chica_id, cajaChicaId))
     if (estado) conditions.push(eq(schema.caja_chica_sesiones.estado, String(estado).toUpperCase()))
     if (usuarioId) conditions.push(eq(schema.caja_chica_sesiones.usuario_id, usuarioId))
-    if (fechaDesde) conditions.push(gte(schema.caja_chica_sesiones.fecha_apertura, `${fechaDesde} 00:00:00`))
-    if (fechaHasta) conditions.push(lte(schema.caja_chica_sesiones.fecha_apertura, `${fechaHasta} 23:59:59`))
+    if (fechaDesde) {
+      conditions.push(sql`DATE((${schema.caja_chica_sesiones.fecha_apertura}) AT TIME ZONE 'America/Lima') >= ${fechaDesde}::date`)
+    }
+    if (fechaHasta) {
+      conditions.push(sql`DATE((${schema.caja_chica_sesiones.fecha_apertura}) AT TIME ZONE 'America/Lima') <= ${fechaHasta}::date`)
+    }
 
     const offset = (Math.max(1, Number(page)) - 1) * Math.min(100, Math.max(1, Number(limit)))
     const safeLimit = Math.min(100, Math.max(1, Number(limit)))
@@ -244,6 +271,9 @@ class CajaChicaRepository {
     usuarioId,
     tipoMovimiento,
     proveedorId,
+    categoriaId,
+    areaDestino,
+    estadoRevision,
     estado,
     fechaDesde,
     fechaHasta,
@@ -258,9 +288,18 @@ class CajaChicaRepository {
       conditions.push(eq(schema.caja_chica_movimientos.tipo_movimiento, String(tipoMovimiento).toUpperCase()))
     }
     if (proveedorId) conditions.push(eq(schema.caja_chica_movimientos.proveedor_id, proveedorId))
+    if (categoriaId) conditions.push(eq(schema.caja_chica_movimientos.categoria_id, categoriaId))
+    if (areaDestino) conditions.push(eq(schema.caja_chica_movimientos.area_destino, String(areaDestino).trim()))
+    if (estadoRevision) {
+      conditions.push(eq(schema.caja_chica_movimientos.estado_revision, String(estadoRevision).toUpperCase()))
+    }
     if (estado) conditions.push(eq(schema.caja_chica_movimientos.estado, String(estado).toUpperCase()))
-    if (fechaDesde) conditions.push(gte(schema.caja_chica_movimientos.created_at, `${fechaDesde} 00:00:00`))
-    if (fechaHasta) conditions.push(lte(schema.caja_chica_movimientos.created_at, `${fechaHasta} 23:59:59`))
+    if (fechaDesde) {
+      conditions.push(sql`DATE((${schema.caja_chica_movimientos.created_at}) AT TIME ZONE 'America/Lima') >= ${fechaDesde}::date`)
+    }
+    if (fechaHasta) {
+      conditions.push(sql`DATE((${schema.caja_chica_movimientos.created_at}) AT TIME ZONE 'America/Lima') <= ${fechaHasta}::date`)
+    }
 
     const safeLimit = Math.min(200, Math.max(1, Number(limit)))
     const offset = (Math.max(1, Number(page)) - 1) * safeLimit
@@ -283,8 +322,19 @@ class CajaChicaRepository {
         banco_id: schema.caja_chica_movimientos.banco_id,
         numero_operacion: schema.caja_chica_movimientos.numero_operacion,
         proveedor_id: schema.caja_chica_movimientos.proveedor_id,
+        proveedor_ruc: sql`COALESCE(${schema.caja_chica_movimientos.proveedor_ruc}, ${schema.proveedores.ruc})`,
         proveedor_nombre: schema.caja_chica_movimientos.proveedor_nombre,
-        proveedor_ruc: schema.proveedores.ruc,
+        categoria_id: schema.caja_chica_movimientos.categoria_id,
+        categoria_nombre: schema.caja_chica_categorias.nombre,
+        area_destino: schema.caja_chica_movimientos.area_destino,
+        fecha_comprobante: schema.caja_chica_movimientos.fecha_comprobante,
+        origen_reposicion: schema.caja_chica_movimientos.origen_reposicion,
+        caja_movimiento_origen_id: schema.caja_chica_movimientos.caja_movimiento_origen_id,
+        vale_id: schema.caja_chica_movimientos.vale_id,
+        compra_id: schema.caja_chica_movimientos.compra_id,
+        estado_revision: schema.caja_chica_movimientos.estado_revision,
+        nota_revision: schema.caja_chica_movimientos.nota_revision,
+        resolucion_diferencia: schema.caja_chica_movimientos.resolucion_diferencia,
         subtotal: schema.caja_chica_movimientos.subtotal,
         igv: schema.caja_chica_movimientos.igv,
         total: schema.caja_chica_movimientos.total,
@@ -303,6 +353,7 @@ class CajaChicaRepository {
       .innerJoin(schema.caja_chica, eq(schema.caja_chica.id, schema.caja_chica_sesiones.caja_chica_id))
       .leftJoin(schema.usuarios, eq(schema.usuarios.id, schema.caja_chica_movimientos.usuario_id))
       .leftJoin(schema.proveedores, eq(schema.proveedores.id, schema.caja_chica_movimientos.proveedor_id))
+      .leftJoin(schema.caja_chica_categorias, eq(schema.caja_chica_categorias.id, schema.caja_chica_movimientos.categoria_id))
       .where(and(...conditions))
       .orderBy(desc(schema.caja_chica_movimientos.created_at))
       .limit(safeLimit)
@@ -345,8 +396,12 @@ class CajaChicaRepository {
     if (cajaChicaId) conditions.push(eq(schema.auditoria_caja_chica.caja_chica_id, cajaChicaId))
     if (sesionId) conditions.push(eq(schema.auditoria_caja_chica.caja_chica_sesion_id, sesionId))
     if (accion) conditions.push(eq(schema.auditoria_caja_chica.accion, String(accion).toUpperCase()))
-    if (fechaDesde) conditions.push(gte(schema.auditoria_caja_chica.created_at, `${fechaDesde}T00:00:00Z`))
-    if (fechaHasta) conditions.push(lte(schema.auditoria_caja_chica.created_at, `${fechaHasta}T23:59:59Z`))
+    if (fechaDesde) {
+      conditions.push(sql`DATE((${schema.auditoria_caja_chica.created_at}) AT TIME ZONE 'America/Lima') >= ${fechaDesde}::date`)
+    }
+    if (fechaHasta) {
+      conditions.push(sql`DATE((${schema.auditoria_caja_chica.created_at}) AT TIME ZONE 'America/Lima') <= ${fechaHasta}::date`)
+    }
 
     const safeLimit = Math.min(200, Math.max(1, Number(limit)))
     const offset = (Math.max(1, Number(page)) - 1) * safeLimit
@@ -385,6 +440,232 @@ class CajaChicaRepository {
       .select()
       .from(schema.caja_chica_totales)
       .where(inArray(schema.caja_chica_totales.caja_chica_sesion_id, sesionIds))
+  }
+
+  async obtenerEmpresaIdPorBranch(dbOrTx, branchId) {
+    const [row] = await dbOrTx
+      .select({ empresa_id: schema.sucursales.empresa_id })
+      .from(schema.sucursales)
+      .where(eq(schema.sucursales.id, branchId))
+      .limit(1)
+    return row?.empresa_id || null
+  }
+
+  async verificarConfiguracionEmpresa(dbOrTx, empresaId, codigoConfig) {
+    if (!empresaId || !codigoConfig) return false
+    const [row] = await dbOrTx
+      .select({ id: schema.empresa_configuraciones.id })
+      .from(schema.empresa_configuraciones)
+      .innerJoin(schema.configuraciones, eq(schema.configuraciones.id, schema.empresa_configuraciones.configuracion_id))
+      .where(
+        and(
+          eq(schema.empresa_configuraciones.empresa_id, empresaId),
+          eq(schema.configuraciones.codigo, codigoConfig),
+          eq(schema.configuraciones.activo, true)
+        )
+      )
+      .limit(1)
+    return Boolean(row)
+  }
+
+  // R197: Categorías operativas de gasto
+  async listarCategorias({ empresaId, soloActivas = true }) {
+    const conditions = [eq(schema.caja_chica_categorias.empresa_id, empresaId)]
+    if (soloActivas) {
+      conditions.push(eq(schema.caja_chica_categorias.activo, true))
+    }
+    return db
+      .select()
+      .from(schema.caja_chica_categorias)
+      .where(and(...conditions))
+      .orderBy(asc(schema.caja_chica_categorias.orden), asc(schema.caja_chica_categorias.nombre))
+  }
+
+  async obtenerCategoriaPorId(dbOrTx, id, empresaId) {
+    const [row] = await dbOrTx
+      .select()
+      .from(schema.caja_chica_categorias)
+      .where(and(eq(schema.caja_chica_categorias.id, id), eq(schema.caja_chica_categorias.empresa_id, empresaId)))
+      .limit(1)
+    return row || null
+  }
+
+  async obtenerCategoriaPorNombreTx(tx, empresaId, nombre, excluirId = null) {
+    const norm = String(nombre || '').trim().toLowerCase()
+    if (!norm) return null
+    const conditions = [
+      eq(schema.caja_chica_categorias.empresa_id, empresaId),
+      eq(schema.caja_chica_categorias.activo, true),
+      sql`LOWER(TRIM(${schema.caja_chica_categorias.nombre})) = ${norm}`,
+    ]
+    if (excluirId) {
+      conditions.push(ne(schema.caja_chica_categorias.id, excluirId))
+    }
+    const [row] = await tx
+      .select()
+      .from(schema.caja_chica_categorias)
+      .where(and(...conditions))
+      .limit(1)
+    return row || null
+  }
+
+  async crearCategoriaTx(tx, values) {
+    const [row] = await tx.insert(schema.caja_chica_categorias).values(values).returning()
+    return row
+  }
+
+  async actualizarCategoriaTx(tx, id, empresaId, values) {
+    const [row] = await tx
+      .update(schema.caja_chica_categorias)
+      .set({ ...values, updated_at: sql`now()` })
+      .where(and(eq(schema.caja_chica_categorias.id, id), eq(schema.caja_chica_categorias.empresa_id, empresaId)))
+      .returning()
+    return row || null
+  }
+
+  // R199: Validación anti-duplicidad global Caja Chica <-> Compras
+  async buscarComprobanteDuplicadoEmpresaTx(tx, { empresaId, proveedorRuc, tipoComprobanteId, serie, correlativo }) {
+    const rucNorm = String(proveedorRuc || '').trim()
+    const tipoNorm = String(tipoComprobanteId || '').trim()
+    const serieNorm = String(serie || '').trim().toUpperCase()
+    const corrNorm = String(correlativo || '').trim()
+    if (!empresaId || !rucNorm || !tipoNorm || !serieNorm || !corrNorm) return null
+
+    const [dupMov] = await tx
+      .select({ id: schema.caja_chica_movimientos.id })
+      .from(schema.caja_chica_movimientos)
+      .innerJoin(schema.sucursales, eq(schema.sucursales.id, schema.caja_chica_movimientos.branch_id))
+      .leftJoin(schema.proveedores, eq(schema.proveedores.id, schema.caja_chica_movimientos.proveedor_id))
+      .where(
+        and(
+          eq(schema.sucursales.empresa_id, empresaId),
+          ne(schema.caja_chica_movimientos.estado, 'ANULADO'),
+          eq(schema.caja_chica_movimientos.tipo_comprobante_id, tipoNorm),
+          sql`UPPER(TRIM(${schema.caja_chica_movimientos.serie})) = ${serieNorm}`,
+          sql`TRIM(${schema.caja_chica_movimientos.correlativo}) = ${corrNorm}`,
+          sql`COALESCE(${schema.caja_chica_movimientos.proveedor_ruc}, ${schema.proveedores.ruc}) = ${rucNorm}`
+        )
+      )
+      .limit(1)
+    if (dupMov) return { origen: 'CAJA_CHICA', id: dupMov.id }
+
+    const [dupCompra] = await tx
+      .select({ id: schema.compra.id })
+      .from(schema.compra)
+      .innerJoin(schema.sucursales, eq(schema.sucursales.id, schema.compra.branch_id))
+      .innerJoin(schema.proveedores, eq(schema.proveedores.id, schema.compra.id_proveedor))
+      .where(
+        and(
+          eq(schema.sucursales.empresa_id, empresaId),
+          ne(schema.compra.estado, 'ANULADO'),
+          eq(schema.proveedores.ruc, rucNorm),
+          eq(schema.compra.tipo_comprobante_id, tipoNorm),
+          sql`UPPER(TRIM(${schema.compra.serie})) = ${serieNorm}`,
+          sql`TRIM(${schema.compra.correlativo}) = ${corrNorm}`
+        )
+      )
+      .limit(1)
+    if (dupCompra) return { origen: 'COMPRA', id: dupCompra.id }
+
+    return null
+  }
+
+  // R200: Vales provisionales / entregas a rendir
+  async listarVales({ branchId, sesionId, cajaChicaId, estado, limit = 100 }) {
+    const conditions = [eq(schema.caja_chica_vales.branch_id, branchId)]
+    if (sesionId) conditions.push(eq(schema.caja_chica_vales.caja_chica_sesion_id, sesionId))
+    if (cajaChicaId) conditions.push(eq(schema.caja_chica_vales.caja_chica_id, cajaChicaId))
+    if (estado) conditions.push(eq(schema.caja_chica_vales.estado, String(estado).toUpperCase()))
+
+    return db
+      .select({
+        id: schema.caja_chica_vales.id,
+        branch_id: schema.caja_chica_vales.branch_id,
+        caja_chica_id: schema.caja_chica_vales.caja_chica_id,
+        caja_nombre: schema.caja_chica.nombre,
+        caja_chica_sesion_id: schema.caja_chica_vales.caja_chica_sesion_id,
+        correlativo: schema.caja_chica_vales.correlativo,
+        usuario_entrega_id: schema.caja_chica_vales.usuario_entrega_id,
+        usuario_entrega_nombre: schema.usuarios.nombre_completo,
+        beneficiario_usuario_id: schema.caja_chica_vales.beneficiario_usuario_id,
+        beneficiario_nombre: schema.caja_chica_vales.beneficiario_nombre,
+        concepto: schema.caja_chica_vales.concepto,
+        monto_entregado: schema.caja_chica_vales.monto_entregado,
+        monto_rendido: schema.caja_chica_vales.monto_rendido,
+        monto_vuelto: schema.caja_chica_vales.monto_vuelto,
+        monto_reembolso_adicional: schema.caja_chica_vales.monto_reembolso_adicional,
+        fecha_entrega: schema.caja_chica_vales.fecha_entrega,
+        fecha_limite: schema.caja_chica_vales.fecha_limite,
+        fecha_rendicion: schema.caja_chica_vales.fecha_rendicion,
+        estado: schema.caja_chica_vales.estado,
+        observacion: schema.caja_chica_vales.observacion,
+        created_at: schema.caja_chica_vales.created_at,
+      })
+      .from(schema.caja_chica_vales)
+      .innerJoin(schema.caja_chica, eq(schema.caja_chica.id, schema.caja_chica_vales.caja_chica_id))
+      .leftJoin(schema.usuarios, eq(schema.usuarios.id, schema.caja_chica_vales.usuario_entrega_id))
+      .where(and(...conditions))
+      .orderBy(desc(schema.caja_chica_vales.created_at))
+      .limit(Math.min(200, Math.max(1, Number(limit))))
+  }
+
+  async obtenerValeForUpdate(tx, valeId, branchId) {
+    const [row] = await tx
+      .select()
+      .from(schema.caja_chica_vales)
+      .where(and(eq(schema.caja_chica_vales.id, valeId), eq(schema.caja_chica_vales.branch_id, branchId)))
+      .for('update')
+      .limit(1)
+    return row || null
+  }
+
+  async contarValesBranchTx(tx, branchId) {
+    const [row] = await tx
+      .select({ total: sql`COUNT(*)::int` })
+      .from(schema.caja_chica_vales)
+      .where(eq(schema.caja_chica_vales.branch_id, branchId))
+    return Number(row?.total || 0)
+  }
+
+  async sumarValesPendientesSesionTx(dbOrTx, sesionId) {
+    const [row] = await dbOrTx
+      .select({ total: sql`COALESCE(SUM(${schema.caja_chica_vales.monto_entregado}), 0)::bigint` })
+      .from(schema.caja_chica_vales)
+      .where(and(eq(schema.caja_chica_vales.caja_chica_sesion_id, sesionId), eq(schema.caja_chica_vales.estado, 'ENTREGADO')))
+    return Number(row?.total || 0)
+  }
+
+  async crearValeTx(tx, values) {
+    const [row] = await tx.insert(schema.caja_chica_vales).values(values).returning()
+    return row
+  }
+
+  async actualizarValeTx(tx, valeId, values) {
+    const [row] = await tx
+      .update(schema.caja_chica_vales)
+      .set({ ...values, updated_at: sql`now()` })
+      .where(eq(schema.caja_chica_vales.id, valeId))
+      .returning()
+    return row || null
+  }
+
+  // R201 / R203: Revisión ligera y vínculo a compras
+  async actualizarRevisionMovimientoTx(tx, movimientoId, values) {
+    const [row] = await tx
+      .update(schema.caja_chica_movimientos)
+      .set({ ...values, updated_at: sql`now()` })
+      .where(eq(schema.caja_chica_movimientos.id, movimientoId))
+      .returning()
+    return row || null
+  }
+
+  async actualizarVinculoCompraMovimientoTx(tx, movimientoId, { compra_id, comprobante_id }) {
+    const [row] = await tx
+      .update(schema.caja_chica_movimientos)
+      .set({ compra_id, comprobante_id, updated_at: sql`now()` })
+      .where(eq(schema.caja_chica_movimientos.id, movimientoId))
+      .returning()
+    return row || null
   }
 }
 

@@ -28,6 +28,7 @@ const cuentasPorPagarRoutes = require('./modules/cuentasPorPagar/cuentasPorPagar
 const cuentasPorCobrarRoutes = require('./modules/cuentasPorCobrar/cuentasPorCobrar.routes')
 const cajaChicaRoutes = require('./modules/cajaChica/cajaChica.routes')
 const comprasRoutes = require('./modules/compras/compras.routes')
+const guiasRoutes = require('./modules/guias/guias.routes')
 
 async function buildApp(opts = {}) {
   const app = Fastify({
@@ -72,6 +73,8 @@ async function buildApp(opts = {}) {
   await app.register(cajaChicaRoutes, { prefix: '/api/caja-chica' })
   await app.register(comprasRoutes, { prefix: '/api/compras' })
   await app.register(comprasRoutes, { prefix: '/api/listcompras' })
+  await app.register(guiasRoutes, { prefix: '/api/guias' })
+  await app.register(guiasRoutes, { prefix: '/api/guias-remision' })
 
   return app
 }

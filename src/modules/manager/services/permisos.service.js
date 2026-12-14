@@ -36,6 +36,7 @@ const CATALOGO_OFICIAL_ESPECIALES = [
   { modulos: ['CAJA_CHICA', 'CAJA-CHICA'], codigo: 'caja_chica.cerrar', nombre: 'Cerrar y arquear sesión', descripcion: 'Permite ejecutar el arqueo físico y cierre de sesión de caja chica' },
   { modulos: ['CAJA_CHICA', 'CAJA-CHICA'], codigo: 'caja_chica.anular', nombre: 'Anular movimientos de caja chica', descripcion: 'Permite anular lógicamente movimientos dentro de una sesión abierta' },
   { modulos: ['CAJA_CHICA', 'CAJA-CHICA'], codigo: 'caja_chica.administrar', nombre: 'Administrar fondos fijos y responsables', descripcion: 'Permite crear cajas chicas, ajustar fondo fijo y operar cajas de otros responsables' },
+  { modulos: ['CAJA_CHICA', 'CAJA-CHICA'], codigo: 'caja_chica.ver_totales_cierre', nombre: 'Ver totales teóricos al cerrar caja chica', descripcion: 'Sin este permiso el responsable realiza Cierre a Ciegas en Caja Chica (R194)' },
 
   { modulos: ['CAJAS', 'CAJA'], codigo: 'caja.ver_totales_cierre', nombre: 'Ver totales teóricos al cerrar caja', descripcion: 'Sin este permiso el cajero realiza Cierre a Ciegas (R36)' },
   { modulos: ['MOVALMACEN'], codigo: 'movalmacen.procesar', nombre: 'Procesar y despachar movimientos', descripcion: 'Permite procesar movimientos de almacén e impactar stock y CxP' },

@@ -38,6 +38,7 @@ const cuentasPorPagarService = {
     tipoPagoId = '12',
     metodoPagoId = '1',
     origenFondo = 'BANCO',
+    cajaChicaId = null,
     bancoId = null,
     cajaMovimientoId = null,
     numeroOperacion = null,
@@ -150,7 +151,15 @@ const cuentasPorPagarService = {
     numeroOperacion = null,
     observacion = null,
     concepto = 'PAGO CUENTA POR PAGAR',
-    grupoPagoId = null
+    grupoPagoId = null,
+    cajaChicaId = null,
+    comprobanteId = null,
+    proveedorId = null,
+    tipoComprobanteId = null,
+    serie = null,
+    correlativo = null,
+    fechaComprobante = null,
+    ipOrigen = null
   }) {
     const origen = String(origenFondo || '').toUpperCase()
     if (!['BANCO', 'CAJA_TURNO', 'CAJA_CHICA', 'OTRO'].includes(origen)) {
@@ -258,19 +267,39 @@ const cuentasPorPagarService = {
     }
 
     if (origen === 'CAJA_CHICA') {
-      const [sesion] = await tx
+      const sesionConditions = [
+        eq(schema.caja_chica_sesiones.branch_id, branchId),
+        eq(schema.caja_chica_sesiones.estado, 'ABIERTA')
+      ]
+      if (cajaChicaId) {
+        sesionConditions.push(eq(schema.caja_chica_sesiones.caja_chica_id, cajaChicaId))
+      }
+      const sesionesAbiertas = await tx
         .select({
           sesion_id: schema.caja_chica_sesiones.id,
           caja_chica_id: schema.caja_chica_sesiones.caja_chica_id,
           monto_gastado: schema.caja_chica_sesiones.monto_gastado
         })
         .from(schema.caja_chica_sesiones)
-        .where(and(eq(schema.caja_chica_sesiones.branch_id, branchId), eq(schema.caja_chica_sesiones.estado, 'ABIERTA')))
+        .where(and(...sesionConditions))
         .for('update')
-        .limit(1)
-      if (!sesion) {
-        throw createHttpError('No existe una sesión ABIERTA de Caja Chica en la sucursal (R85).', 400)
+        .limit(2)
+
+      if (sesionesAbiertas.length === 0) {
+        throw createHttpError(
+          cajaChicaId
+            ? 'La caja chica seleccionada no tiene una sesión ABIERTA en la sucursal (R85/R191).'
+            : 'No existe una sesión ABIERTA de Caja Chica en la sucursal (R85).',
+          400
+        )
       }
+      if (!cajaChicaId && sesionesAbiertas.length > 1) {
+        throw createHttpError(
+          'Existe más de una sesión ABIERTA de Caja Chica en la sucursal. Debe especificar caja_chica_id (R191).',
+          400
+        )
+      }
+      const sesion = sesionesAbiertas[0]
       const [cajaChica] = await tx
         .select()
         .from(schema.caja_chica)
@@ -281,14 +310,18 @@ const cuentasPorPagarService = {
         throw createHttpError('Saldo insuficiente en Caja Chica para cubrir este pago (R85).', 409)
       }
 
+      const saldoAnterior = Number(cajaChica.monto_actual || 0)
+      const saldoNuevo = saldoAnterior - montoInt
+      const nowIsoCC = new Date().toISOString()
+
       await tx
         .update(schema.caja_chica)
-        .set({ monto_actual: Number(cajaChica.monto_actual) - montoInt, updated_at: new Date().toISOString() })
+        .set({ monto_actual: saldoNuevo, updated_at: nowIsoCC })
         .where(eq(schema.caja_chica.id, cajaChica.id))
 
       await tx
         .update(schema.caja_chica_sesiones)
-        .set({ monto_gastado: Number(sesion.monto_gastado || 0) + montoInt, updated_at: new Date().toISOString() })
+        .set({ monto_gastado: Number(sesion.monto_gastado || 0) + montoInt, updated_at: nowIsoCC })
         .where(eq(schema.caja_chica_sesiones.id, sesion.sesion_id))
 
       const [movCC] = await tx
@@ -298,11 +331,40 @@ const cuentasPorPagarService = {
           caja_chica_sesion_id: sesion.sesion_id,
           usuario_id: userId,
           tipo_movimiento: 'EGRESO',
+          comprobante_id: comprobanteId || null,
+          tipo_comprobante_id: tipoComprobanteId || null,
+          serie: serie ? String(serie).trim().toUpperCase() : null,
+          correlativo: correlativo ? String(correlativo).trim() : null,
+          proveedor_id: proveedorId || null,
+          fecha_comprobante: fechaComprobante ? String(fechaComprobante).slice(0, 10) : null,
           concepto,
           total: montoInt,
-          estado: 'ACTIVO'
+          observacion: observacion || null,
+          estado: 'APROBADO'
         })
         .returning({ id: schema.caja_chica_movimientos.id })
+
+      await tx.insert(schema.auditoria_caja_chica).values({
+        branch_id: branchId,
+        caja_chica_id: cajaChica.id,
+        caja_chica_sesion_id: sesion.sesion_id,
+        movimiento_id: movCC.id,
+        usuario_id: userId,
+        accion: 'EGRESO',
+        saldo_anterior: saldoAnterior,
+        monto_afectado: montoInt,
+        saldo_nuevo: saldoNuevo,
+        estado_anterior: 'ABIERTA',
+        estado_nuevo: 'ABIERTA',
+        motivo: concepto,
+        metadata: {
+          origen: 'CUENTAS_POR_PAGAR',
+          comprobante_id: comprobanteId || null,
+          proveedor_id: proveedorId || null
+        },
+        ip_origen: ipOrigen || null
+      })
+
       return { origen_fondo: 'CAJA_CHICA', banco_id: null, caja_movimiento_id: movCC.id }
     }
 
@@ -322,6 +384,7 @@ const cuentasPorPagarService = {
     monto,
     metodoPagoId,
     origenFondo = 'BANCO',
+    cajaChicaId = null,
     bancoId = null,
     nuevoBanco = null,
     numeroOperacion = null,
@@ -362,6 +425,28 @@ const cuentasPorPagarService = {
       fechaOriginal: detalle.fecha_programada
     })
 
+    let docMeta = { tipoComprobanteId: null, serie: null, correlativo: null, fechaComprobante: cuenta.fecha_emision || null }
+    if (cuenta.compra_id) {
+      const [comp] = await tx
+        .select({
+          tipo_comprobante_id: schema.compra.tipo_comprobante_id,
+          serie: schema.compra.serie,
+          correlativo: schema.compra.correlativo,
+          fecha_emision: schema.compra.fecha_emision
+        })
+        .from(schema.compra)
+        .where(eq(schema.compra.id, cuenta.compra_id))
+        .limit(1)
+      if (comp) {
+        docMeta = {
+          tipoComprobanteId: comp.tipo_comprobante_id,
+          serie: comp.serie,
+          correlativo: comp.correlativo,
+          fechaComprobante: comp.fecha_emision || docMeta.fechaComprobante
+        }
+      }
+    }
+
     const tesoreria = await this._aplicarTesoreriaTx(tx, {
       origenFondo,
       montoInt: abonoInt,
@@ -369,12 +454,20 @@ const cuentasPorPagarService = {
       userId,
       permisos,
       esSuperAdmin,
+      cajaChicaId,
       bancoId,
       nuevoBanco,
       numeroOperacion,
       observacion,
       concepto: `PAGO CxP CUOTA #${detalle.numero_cuota}`,
-      grupoPagoId
+      grupoPagoId,
+      comprobanteId: detalle.id,
+      proveedorId: cuenta.id_proveedor,
+      tipoComprobanteId: docMeta.tipoComprobanteId,
+      serie: docMeta.serie,
+      correlativo: docMeta.correlativo,
+      fechaComprobante: docMeta.fechaComprobante,
+      ipOrigen
     })
 
     const nowIso = new Date().toISOString()
@@ -480,7 +573,7 @@ const cuentasPorPagarService = {
   /**
    * R77: Pago masivo atómico de múltiples cuotas del mismo proveedor agrupadas bajo un único `grupo_pago_id`.
    */
-  async registrarPagoMasivo({ items = [], metodoPagoId, origenFondo, bancoId, nuevoBanco, numeroOperacion, observacion, ctx }) {
+  async registrarPagoMasivo({ items = [], metodoPagoId, origenFondo, cajaChicaId = null, bancoId, nuevoBanco, numeroOperacion, observacion, ctx }) {
     if (!Array.isArray(items) || items.length === 0) {
       throw createHttpError('Debe enviar al menos una cuota para el pago masivo (R77).', 400)
     }
@@ -514,6 +607,7 @@ const cuentasPorPagarService = {
           monto: item.monto,
           metodoPagoId,
           origenFondo,
+          cajaChicaId,
           bancoId,
           nuevoBanco,
           numeroOperacion,
@@ -648,46 +742,101 @@ const cuentasPorPagarService = {
         .set({ estado: 'ANULADO', motivo_anulacion: String(motivoAnulacion).trim(), updated_at: nowIso })
         .where(eq(schema.cuentas_por_pagar_detalle.id, detalle.id))
 
-      // 1b. R79: Movimiento compensatorio en caja si el pago salió de CAJA_TURNO o CAJA_CHICA
+      // 1b. R79 / R191 / R192: Movimiento compensatorio en caja si el pago salió de CAJA_TURNO o CAJA_CHICA
       if (detalle.origen_fondo === 'CAJA_CHICA') {
-        const [sesion] = await tx
+        let cajaChicaDestinoId = null
+        if (detalle.caja_movimiento_id) {
+          const [origMov] = await tx
+            .select({ caja_chica_id: schema.caja_chica_sesiones.caja_chica_id })
+            .from(schema.caja_chica_movimientos)
+            .innerJoin(
+              schema.caja_chica_sesiones,
+              eq(schema.caja_chica_sesiones.id, schema.caja_chica_movimientos.caja_chica_sesion_id)
+            )
+            .where(eq(schema.caja_chica_movimientos.id, detalle.caja_movimiento_id))
+            .limit(1)
+          cajaChicaDestinoId = origMov?.caja_chica_id || null
+        }
+
+        const sesionConds = [
+          eq(schema.caja_chica_sesiones.branch_id, cuenta.branch_id),
+          eq(schema.caja_chica_sesiones.estado, 'ABIERTA')
+        ]
+        if (cajaChicaDestinoId) {
+          sesionConds.push(eq(schema.caja_chica_sesiones.caja_chica_id, cajaChicaDestinoId))
+        }
+        const sesionesAbiertas = await tx
           .select({
             sesion_id: schema.caja_chica_sesiones.id,
             caja_chica_id: schema.caja_chica_sesiones.caja_chica_id,
-            monto_gastado: schema.caja_chica_sesiones.monto_gastado
+            monto_reembolsado: schema.caja_chica_sesiones.monto_reembolsado
           })
           .from(schema.caja_chica_sesiones)
-          .where(and(eq(schema.caja_chica_sesiones.branch_id, cuenta.branch_id), eq(schema.caja_chica_sesiones.estado, 'ABIERTA')))
+          .where(and(...sesionConds))
           .for('update')
-          .limit(1)
-        if (!sesion) {
+          .limit(2)
+
+        if (sesionesAbiertas.length === 0) {
           throw createHttpError('No existe una sesión ABIERTA de Caja Chica para registrar la devolución del extorno (R79).', 409)
         }
+        if (!cajaChicaDestinoId && sesionesAbiertas.length > 1) {
+          throw createHttpError('Existe más de una sesión ABIERTA de Caja Chica; no se pudo determinar el fondo origen del extorno (R191).', 409)
+        }
+        const sesion = sesionesAbiertas[0]
         const [cajaChica] = await tx
           .select()
           .from(schema.caja_chica)
           .where(eq(schema.caja_chica.id, sesion.caja_chica_id))
           .for('update')
           .limit(1)
+        const saldoAnterior = Number(cajaChica?.monto_actual || 0)
+        const saldoNuevo = saldoAnterior + montoExtornado
         if (cajaChica) {
           await tx
             .update(schema.caja_chica)
-            .set({ monto_actual: Number(cajaChica.monto_actual || 0) + montoExtornado, updated_at: nowIso })
+            .set({ monto_actual: saldoNuevo, updated_at: nowIso })
             .where(eq(schema.caja_chica.id, cajaChica.id))
         }
+        // R192: El extorno suma a monto_reembolsado (no resta de monto_gastado) para mantener el invariante de sesión
         await tx
           .update(schema.caja_chica_sesiones)
-          .set({ monto_gastado: Math.max(0, Number(sesion.monto_gastado || 0) - montoExtornado), updated_at: nowIso })
+          .set({ monto_reembolsado: Number(sesion.monto_reembolsado || 0) + montoExtornado, updated_at: nowIso })
           .where(eq(schema.caja_chica_sesiones.id, sesion.sesion_id))
 
-        await tx.insert(schema.caja_chica_movimientos).values({
+        const [movExtorno] = await tx
+          .insert(schema.caja_chica_movimientos)
+          .values({
+            branch_id: cuenta.branch_id,
+            caja_chica_sesion_id: sesion.sesion_id,
+            usuario_id: userId,
+            tipo_movimiento: 'EXTORNO',
+            comprobante_id: detalle.id,
+            proveedor_id: cuenta.id_proveedor || null,
+            concepto: `EXTORNO CxP CUOTA #${detalle.numero_cuota} (${String(motivoAnulacion).trim()})`,
+            total: montoExtornado,
+            estado: 'APROBADO'
+          })
+          .returning({ id: schema.caja_chica_movimientos.id })
+
+        await tx.insert(schema.auditoria_caja_chica).values({
           branch_id: cuenta.branch_id,
+          caja_chica_id: sesion.caja_chica_id,
           caja_chica_sesion_id: sesion.sesion_id,
+          movimiento_id: movExtorno.id,
           usuario_id: userId,
-          tipo_movimiento: 'INGRESO',
-          concepto: `EXTORNO CxP CUOTA #${detalle.numero_cuota} (${String(motivoAnulacion).trim()})`,
-          total: montoExtornado,
-          estado: 'ACTIVO'
+          accion: 'EXTORNO',
+          saldo_anterior: saldoAnterior,
+          monto_afectado: montoExtornado,
+          saldo_nuevo: saldoNuevo,
+          estado_anterior: 'ABIERTA',
+          estado_nuevo: 'ABIERTA',
+          motivo: String(motivoAnulacion).trim(),
+          metadata: {
+            origen: 'CUENTAS_POR_PAGAR',
+            cuenta_por_pagar_id: cuenta.id,
+            comprobante_id: detalle.id
+          },
+          ip_origen: ipOrigen || null
         })
       } else if (detalle.origen_fondo === 'CAJA_TURNO') {
         const [turnoAbierto] = await tx

@@ -2,8 +2,15 @@
 
 const service = require('../services/cajaChica.service')
 
-function getBranchId(request) {
-  return request.user?.branch_id || request.headers['x-branch-id'] || request.query?.branch_id || request.body?.branch_id
+function requireBranchId(request) {
+  const branchId = request.user?.branch_id || null
+  if (!branchId) {
+    const err = new Error('Sesión sin sucursal activa (branch_id) en el token JWT (R02/R189)')
+    err.statusCode = 403
+    err.code = 'CAJA_CHICA_BRANCH_REQUIRED'
+    throw err
+  }
+  return branchId
 }
 
 function getIp(request) {
@@ -24,9 +31,15 @@ function handleError(reply, err) {
 class CajaChicaController {
   async listarCajas(request, reply) {
     try {
-      const branchId = getBranchId(request)
+      const branchId = requireBranchId(request)
       const soloActivas = request.query?.solo_activas !== 'false'
-      const data = await service.listarCajas({ branchId, soloActivas })
+      const soloOperativas = request.query?.solo_operativas === 'true'
+      const data = await service.listarCajas({
+        branchId,
+        soloActivas,
+        soloOperativas,
+        user: request.user,
+      })
       return reply.send({ ok: true, data })
     } catch (err) {
       return handleError(reply, err)
@@ -35,15 +48,20 @@ class CajaChicaController {
 
   async crearCaja(request, reply) {
     try {
-      const branchId = getBranchId(request)
+      const branchId = requireBranchId(request)
       const body = request.body || {}
       const data = await service.crearCajaChica(
         {
           branchId,
+          identificadorCaja: body.identificador_caja || body.codigo,
           nombre: body.nombre,
           usuarioResponsableId: body.usuario_id || body.usuario_responsable_id,
+          monedaId: body.moneda_id,
           montoFondoFijo: body.monto_fondo_fijo,
           montoInicial: body.monto_inicial,
+          montoMaximoGasto: body.monto_maximo_gasto,
+          montoMinimoSustento: body.monto_minimo_sustento,
+          porcentajeAlertaReposicion: body.porcentaje_alerta_reposicion,
         },
         request.user,
         getIp(request)
@@ -56,14 +74,19 @@ class CajaChicaController {
 
   async ajustarFondoFijo(request, reply) {
     try {
-      const branchId = getBranchId(request)
+      const branchId = requireBranchId(request)
       const body = request.body || {}
       const data = await service.ajustarFondoFijo(
         {
           branchId,
           cajaChicaId: request.params.id,
+          identificadorCaja: body.identificador_caja || body.codigo,
           nombre: body.nombre,
+          monedaId: body.moneda_id,
           montoFondoFijo: body.monto_fondo_fijo,
+          montoMaximoGasto: body.monto_maximo_gasto,
+          montoMinimoSustento: body.monto_minimo_sustento,
+          porcentajeAlertaReposicion: body.porcentaje_alerta_reposicion,
           usuarioResponsableId: body.usuario_id || body.usuario_responsable_id,
           activo: body.activo,
           motivo: body.motivo,
@@ -79,7 +102,7 @@ class CajaChicaController {
 
   async aperturarSesion(request, reply) {
     try {
-      const branchId = getBranchId(request)
+      const branchId = requireBranchId(request)
       const body = request.body || {}
       const data = await service.aperturarSesion(
         {
@@ -98,7 +121,7 @@ class CajaChicaController {
 
   async listarSesiones(request, reply) {
     try {
-      const branchId = getBranchId(request)
+      const branchId = requireBranchId(request)
       const q = request.query || {}
       const data = await service.listarSesiones({
         branchId,
@@ -118,10 +141,11 @@ class CajaChicaController {
 
   async obtenerDetalleSesion(request, reply) {
     try {
-      const branchId = getBranchId(request)
+      const branchId = requireBranchId(request)
       const data = await service.obtenerDetalleSesion({
         branchId,
         sesionId: request.params.sesionId,
+        user: request.user,
       })
       return reply.send({ ok: true, data })
     } catch (err) {
@@ -131,7 +155,7 @@ class CajaChicaController {
 
   async registrarEgreso(request, reply) {
     try {
-      const branchId = getBranchId(request)
+      const branchId = requireBranchId(request)
       const body = request.body || {}
       const data = await service.registrarEgreso(
         {
@@ -146,7 +170,11 @@ class CajaChicaController {
           correlativo: body.correlativo,
           metodoPagoId: body.metodo_pago_id,
           proveedorId: body.proveedor_id,
+          proveedorRuc: body.proveedor_ruc,
           proveedorNombre: body.proveedor_nombre,
+          categoriaId: body.categoria_id,
+          areaDestino: body.area_destino,
+          fechaComprobante: body.fecha_comprobante,
           fotoComprobante: body.foto_comprobante,
           archivoPdf: body.archivo_pdf,
           observacion: body.observacion,
@@ -164,13 +192,14 @@ class CajaChicaController {
 
   async registrarIngreso(request, reply) {
     try {
-      const branchId = getBranchId(request)
+      const branchId = requireBranchId(request)
       const body = request.body || {}
       const data = await service.registrarIngreso(
         {
           branchId,
           sesionId: request.params.sesionId,
           tipoMovimiento: body.tipo_movimiento || 'REEMBOLSO',
+          origenReposicion: body.origen_reposicion || null,
           total: body.total,
           concepto: body.concepto,
           metodoPagoId: body.metodo_pago_id,
@@ -190,7 +219,7 @@ class CajaChicaController {
 
   async anularMovimiento(request, reply) {
     try {
-      const branchId = getBranchId(request)
+      const branchId = requireBranchId(request)
       const body = request.body || {}
       const data = await service.anularMovimiento(
         {
@@ -209,7 +238,7 @@ class CajaChicaController {
 
   async cerrarSesion(request, reply) {
     try {
-      const branchId = getBranchId(request)
+      const branchId = requireBranchId(request)
       const body = request.body || {}
       const data = await service.cerrarSesion(
         {
@@ -219,6 +248,7 @@ class CajaChicaController {
           montoDeclarado: body.monto_declarado,
           metodoPagoId: body.metodo_pago_id,
           observacion: body.observacion,
+          resolucionDiferencia: body.resolucion_diferencia,
         },
         request.user,
         getIp(request)
@@ -231,7 +261,7 @@ class CajaChicaController {
 
   async listarMovimientos(request, reply) {
     try {
-      const branchId = getBranchId(request)
+      const branchId = requireBranchId(request)
       const q = request.query || {}
       const data = await service.listarMovimientos({
         branchId,
@@ -240,6 +270,9 @@ class CajaChicaController {
         usuarioId: q.usuario_id,
         tipoMovimiento: q.tipo_movimiento,
         proveedorId: q.proveedor_id,
+        categoriaId: q.categoria_id,
+        areaDestino: q.area_destino,
+        estadoRevision: q.estado_revision,
         estado: q.estado,
         fechaDesde: q.fecha_desde,
         fechaHasta: q.fecha_hasta,
@@ -254,7 +287,7 @@ class CajaChicaController {
 
   async reporteResumen(request, reply) {
     try {
-      const branchId = getBranchId(request)
+      const branchId = requireBranchId(request)
       const q = request.query || {}
       const data = await service.obtenerReporteResumen({
         branchId,
@@ -272,7 +305,7 @@ class CajaChicaController {
 
   async reporteDetallado(request, reply) {
     try {
-      const branchId = getBranchId(request)
+      const branchId = requireBranchId(request)
       const q = request.query || {}
       const data = await service.obtenerReporteDetallado({
         branchId,
@@ -281,6 +314,9 @@ class CajaChicaController {
         usuarioId: q.usuario_id,
         tipoMovimiento: q.tipo_movimiento,
         proveedorId: q.proveedor_id,
+        categoriaId: q.categoria_id,
+        areaDestino: q.area_destino,
+        estadoRevision: q.estado_revision,
         estado: q.estado,
         fechaDesde: q.fecha_desde,
         fechaHasta: q.fecha_hasta,
@@ -293,7 +329,7 @@ class CajaChicaController {
 
   async listarAuditoria(request, reply) {
     try {
-      const branchId = getBranchId(request)
+      const branchId = requireBranchId(request)
       const q = request.query || {}
       const data = await service.listarAuditoria({
         branchId,
@@ -304,6 +340,207 @@ class CajaChicaController {
         fechaHasta: q.fecha_hasta,
         page: q.page,
         limit: q.limit,
+      })
+      return reply.send({ ok: true, data })
+    } catch (err) {
+      return handleError(reply, err)
+    }
+  }
+
+  // R197: Categorías operativas de gasto
+  async listarCategorias(request, reply) {
+    try {
+      const branchId = requireBranchId(request)
+      const soloActivas = request.query?.solo_activas !== 'false'
+      const data = await service.listarCategorias({ branchId, soloActivas }, request.user)
+      return reply.send({ ok: true, data })
+    } catch (err) {
+      return handleError(reply, err)
+    }
+  }
+
+  async crearCategoria(request, reply) {
+    try {
+      const branchId = requireBranchId(request)
+      const body = request.body || {}
+      const data = await service.crearCategoria(
+        {
+          branchId,
+          nombre: body.nombre,
+          descripcion: body.descripcion,
+          requiereSustento: body.requiere_sustento,
+          orden: body.orden,
+        },
+        request.user
+      )
+      return reply.code(201).send({ ok: true, data })
+    } catch (err) {
+      return handleError(reply, err)
+    }
+  }
+
+  async actualizarCategoria(request, reply) {
+    try {
+      const branchId = requireBranchId(request)
+      const body = request.body || {}
+      const data = await service.actualizarCategoria(
+        {
+          branchId,
+          categoriaId: request.params.id,
+          nombre: body.nombre,
+          descripcion: body.descripcion,
+          requiereSustento: body.requiere_sustento,
+          orden: body.orden,
+          activo: body.activo,
+        },
+        request.user
+      )
+      return reply.send({ ok: true, data })
+    } catch (err) {
+      return handleError(reply, err)
+    }
+  }
+
+  async inactivarCategoria(request, reply) {
+    try {
+      const branchId = requireBranchId(request)
+      const data = await service.inactivarCategoria({ branchId, categoriaId: request.params.id }, request.user)
+      return reply.send({ ok: true, data })
+    } catch (err) {
+      return handleError(reply, err)
+    }
+  }
+
+  // R200: Vales provisionales / entregas a rendir
+  async listarVales(request, reply) {
+    try {
+      const branchId = requireBranchId(request)
+      const q = request.query || {}
+      const data = await service.listarVales({
+        branchId,
+        sesionId: request.params.sesionId || q.sesion_id,
+        cajaChicaId: q.caja_chica_id,
+        estado: q.estado,
+        limit: q.limit,
+      })
+      return reply.send({ ok: true, data })
+    } catch (err) {
+      return handleError(reply, err)
+    }
+  }
+
+  async entregarVale(request, reply) {
+    try {
+      const branchId = requireBranchId(request)
+      const body = request.body || {}
+      const data = await service.entregarVale(
+        {
+          branchId,
+          sesionId: request.params.sesionId,
+          beneficiarioUsuarioId: body.beneficiario_usuario_id,
+          beneficiarioNombre: body.beneficiario_nombre,
+          concepto: body.concepto,
+          montoEntregado: body.monto_entregado,
+          fechaLimite: body.fecha_limite,
+          observacion: body.observacion,
+          idempotencyKey: request.headers['idempotency-key'] || body.idempotency_key || null,
+        },
+        request.user,
+        getIp(request)
+      )
+      return reply.code(201).send({ ok: true, data })
+    } catch (err) {
+      return handleError(reply, err)
+    }
+  }
+
+  async rendirVale(request, reply) {
+    try {
+      const branchId = requireBranchId(request)
+      const body = request.body || {}
+      const data = await service.rendirVale(
+        {
+          branchId,
+          valeId: request.params.valeId,
+          items: body.items,
+          observacion: body.observacion,
+          idempotencyKey: request.headers['idempotency-key'] || body.idempotency_key || null,
+        },
+        request.user,
+        getIp(request)
+      )
+      return reply.send({ ok: true, data })
+    } catch (err) {
+      return handleError(reply, err)
+    }
+  }
+
+  async anularVale(request, reply) {
+    try {
+      const branchId = requireBranchId(request)
+      const body = request.body || {}
+      const data = await service.anularVale(
+        {
+          branchId,
+          valeId: request.params.valeId,
+          motivo: body.motivo,
+        },
+        request.user,
+        getIp(request)
+      )
+      return reply.send({ ok: true, data })
+    } catch (err) {
+      return handleError(reply, err)
+    }
+  }
+
+  // R201 / R203: Revisión ligera, envío a Compras y Hoja de Rendición
+  async revisarMovimiento(request, reply) {
+    try {
+      const branchId = requireBranchId(request)
+      const body = request.body || {}
+      const data = await service.revisarMovimiento(
+        {
+          branchId,
+          movimientoId: request.params.movimientoId,
+          estadoRevision: body.estado_revision,
+          notaRevision: body.nota_revision,
+        },
+        request.user,
+        getIp(request)
+      )
+      return reply.send({ ok: true, data })
+    } catch (err) {
+      return handleError(reply, err)
+    }
+  }
+
+  async enviarMovimientoACompras(request, reply) {
+    try {
+      const branchId = requireBranchId(request)
+      const body = request.body || {}
+      const data = await service.enviarMovimientoACompras(
+        {
+          branchId,
+          movimientoId: request.params.movimientoId,
+          idempotencyKey: request.headers['idempotency-key'] || body.idempotency_key || null,
+        },
+        request.user,
+        getIp(request)
+      )
+      return reply.code(201).send({ ok: true, data })
+    } catch (err) {
+      return handleError(reply, err)
+    }
+  }
+
+  async obtenerHojaRendicion(request, reply) {
+    try {
+      const branchId = requireBranchId(request)
+      const data = await service.obtenerHojaRendicion({
+        branchId,
+        sesionId: request.params.sesionId,
+        user: request.user,
       })
       return reply.send({ ok: true, data })
     } catch (err) {

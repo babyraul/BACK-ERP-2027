@@ -2294,6 +2294,7 @@ FROM (
     ('CONFIGURACION', 'ROLES', 'Roles', NULL, '/roles', 2, NULL),
     ('CONFIGURACION', 'EMPRESAS', 'Empresas', NULL, '/empresas', 3, NULL),
     ('CONFIGURACION', 'CAJA', 'CAJA', NULL, '/caja', 4, NULL),
+    ('CONFIGURACION', 'CAJAS_CHICAS', 'Cajas Chicas', NULL, '/cajas-chicas', 5, NULL),
     ('CONFIGURACION', 'SUCURSALES', 'Sucursales', NULL, '/sucursales', 4, NULL),
     ('CONFIGURACION', 'USUARIOS', 'Usuarios', NULL, '/usuarios', 5, NULL),
     ('CONFIGURACION', 'ALMACENES', 'Almacenes', NULL, '/almacenes', 7, NULL),
@@ -2304,7 +2305,7 @@ FROM (
     ('GESVENTAS', 'LISTVENTAS', 'LISTA VENTAS', NULL, '/listventas', 2, 'fa-solid fa-table-list'),
     ('GESVENTAS', 'LISTVALES', 'LISTA DE VALES', NULL, '/vales', 3, 'fa-solid fa-table-list'),
     ('GESVENTAS', 'FACTURACION', 'FACTURACION ELECTRONICA', NULL, '/facturacion', 4, 'fa-solid fa-file-export'),
-    ('GESVENTAS', 'GUIAS', 'GUIAS REMISION', NULL, NULL, 5, 'fa-solid fa-truck-fast'),
+    ('GESVENTAS', 'GUIAS', 'GUIAS REMISION', NULL, '/guias', 5, 'fa-solid fa-truck-fast'),
     ('GESVENTAS', 'PRECIOS', 'LISTA DE PRECIOS', NULL, '/consultar-precios', 6, 'fa-solid fa-boxes-stacked'),
     ('GESVENTAS', 'CUECOBRAR', 'CUENTAS POR COBRAR', NULL, '/cuecobrar', 7, 'fa-solid fa-hand-holding-dollar')
 ) AS v(padre_codigo, codigo, nombre, descripcion, ruta, orden, icon)
@@ -2363,6 +2364,7 @@ FROM (
     ('CAJA-CHICA', 'caja_chica.cerrar', 'Cerrar y arquear sesión', 'Permite ejecutar el arqueo físico y cierre de sesión de caja chica'),
     ('CAJA-CHICA', 'caja_chica.anular', 'Anular movimientos de caja chica', 'Permite anular lógicamente movimientos dentro de una sesión abierta'),
     ('CAJA-CHICA', 'caja_chica.administrar', 'Administrar fondos fijos y responsables', 'Permite crear cajas chicas, ajustar fondo fijo y operar cajas de otros responsables'),
+    ('CAJA-CHICA', 'caja_chica.ver_totales_cierre', 'Ver totales teóricos al cerrar caja chica', 'Sin este permiso el responsable realiza Cierre a Ciegas en Caja Chica (R194)'),
 
     ('CAJAS', 'caja.ver_totales_cierre', 'Ver totales teóricos al cerrar caja', 'Sin este permiso el cajero realiza Cierre a Ciegas (R36)'),
     ('MOVALMACEN', 'movalmacen.procesar', 'Procesar y despachar movimientos', 'Permite procesar movimientos de almacén e impactar stock y CxP'),
@@ -2409,5 +2411,7 @@ VALUES
 ('MOV_ALMACEN_TICKET_PRECIOS', 'Imprimir precios en ticket de notas de almacén', 'MOVALMACEN', 'Controla si el ticket 80mm de Notas 52/53 muestra precios', true),
 ('VENDER_CON_STOCK_NEGATIVO', 'Permite vender con stock negativo', 'VENTAS', 'Permite vender con stock negativo', true),
 ('VENTAS_DOC_DEFECTO_BOLETA', 'Usar Boletas por defecto en Ventas', 'VENTAS', 'Usar Boletas por defecto en Ventas', true),
-('VENTAS_DOC_DEFECTO_VALE', 'Usa Vale por defecto', 'VENTAS', 'Utiliza el tipo de documento de vale por defecto', true)
+('VENTAS_DOC_DEFECTO_VALE', 'Usa Vale por defecto', 'VENTAS', 'Utiliza el tipo de documento de vale por defecto', true),
+('CAJA_CHICA_BLOQUEAR_BANCARIZACION', 'Bloquear egresos en efectivo >= S/ 2,000 en Caja Chica', 'CAJA_CHICA', 'Si está activo bloquea egresos en efectivo que superen el umbral de bancarización (R201)', true),
+('CAJA_CHICA_PERMITIR_COBRO_CXC', 'Permitir ingresar cobranzas CxC hacia Caja Chica', 'CAJA_CHICA', 'Habilita destino_fondo = CAJA_CHICA en Cuentas por Cobrar (por defecto deshabilitado por R192)', true)
 ON CONFLICT (codigo) DO NOTHING;
