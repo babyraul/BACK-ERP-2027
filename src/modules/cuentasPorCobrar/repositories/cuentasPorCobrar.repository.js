@@ -207,10 +207,12 @@ const cuentasPorCobrarRepository = {
   },
 
   async listarBancos(branchId) {
+    const conds = [eq(schema.bancos.activo, true)]
+    if (branchId) conds.push(eq(schema.bancos.branch_id, branchId))
     return db
       .select()
       .from(schema.bancos)
-      .where(branchId ? eq(schema.bancos.branch_id, branchId) : undefined)
+      .where(and(...conds))
       .orderBy(asc(schema.bancos.banco))
   },
 

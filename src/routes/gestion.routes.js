@@ -19,6 +19,10 @@ async function gestionRoutes(fastify) {
   // Configuración para Almacenes (Solo Super Admin)
   fastify.register(buildCrudRoutes(schema.almacenes, { requireAdmin: true }), { prefix: '/almacenes' })
 
+  // Gestión de Bancos y Cuentas Bancarias
+  const bancosRoutes = require('../modules/manager/bancos.routes')
+  fastify.register(bancosRoutes, { prefix: '/bancos' })
+
   // Configuración de Módulos (Incluye autogeneración de permisos)
   const modulosRoutes = require('../modules/manager/modulos.routes')
   fastify.register(modulosRoutes, { prefix: '/modulos' })

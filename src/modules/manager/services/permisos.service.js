@@ -60,7 +60,8 @@ const CATALOGO_OFICIAL_ESPECIALES = [
   { modulos: ['CUECOBRAR'], codigo: 'cuecobrar.cobrar', nombre: 'Registrar cobros y abonos CxC', descripcion: 'Permite cobrar cuotas, registrar abonos parciales y cobros masivos de clientes' },
   { modulos: ['CUECOBRAR'], codigo: 'cuecobrar.reprogramar', nombre: 'Reprogramar cuotas CxC', descripcion: 'Permite ajustar fechas y montos de cuotas pendientes de cobro' },
   { modulos: ['CUECOBRAR'], codigo: 'cuecobrar.extornar', nombre: 'Extornar cobros CxC', descripcion: 'Permite anular/extornar cobros registrados con trazabilidad contable' },
-  { modulos: ['CUECOBRAR'], codigo: 'cuecobrar.cobrar_en_caja_turno', nombre: 'Cobrar CxC en Caja POS', descripcion: 'Permite usar destino_fondo = CAJA_TURNO para ingresar cobros de crédito en Caja POS' }
+  { modulos: ['CUECOBRAR'], codigo: 'cuecobrar.cobrar_en_caja_turno', nombre: 'Cobrar CxC en Caja POS', descripcion: 'Permite usar destino_fondo = CAJA_TURNO para ingresar cobros de crédito en Caja POS' },
+  { modulos: ['VENTAS', 'VENDER'], codigo: 'ventas.aplicar_tarifa_sin_minimo', nombre: 'Aplicar tarifa mayor/especial sin cantidad mínima', descripcion: 'Permite aplicar manualmente precio_mayor o precio_especial por debajo de la cantidad mínima configurada (R208)' }
 ]
 
 function httpError(statusCode, message) {

@@ -186,12 +186,14 @@ const cuentasPorPagarRepository = {
       .orderBy(desc(schema.cuentas_por_pagar.fecha_emision), asc(schema.cuentas_por_pagar_detalle.numero_cuota), asc(schema.cuentas_por_pagar_detalle.subcuota))
   },
 
-  // R85: Bancos de la sucursal (y alta rápida en línea desde modal de pago)
+  // R85: Bancos activos de la sucursal (y alta rápida en línea desde modal de pago)
   async listarBancos(branchId) {
+    const conds = [eq(schema.bancos.activo, true)]
+    if (branchId) conds.push(eq(schema.bancos.branch_id, branchId))
     return db
       .select()
       .from(schema.bancos)
-      .where(branchId ? eq(schema.bancos.branch_id, branchId) : undefined)
+      .where(and(...conds))
       .orderBy(asc(schema.bancos.banco))
   },
 

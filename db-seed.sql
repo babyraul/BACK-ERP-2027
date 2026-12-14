@@ -2299,6 +2299,7 @@ FROM (
     ('CONFIGURACION', 'USUARIOS', 'Usuarios', NULL, '/usuarios', 5, NULL),
     ('CONFIGURACION', 'ALMACENES', 'Almacenes', NULL, '/almacenes', 7, NULL),
     ('CONFIGURACION', 'COMUNICACIONES', 'Comunicaciones WhatsApp', NULL, '/comunicaciones', 8, NULL),
+    ('CONFIGURACION', 'BANCOS', 'Bancos', NULL, '/bancos', 9, NULL),
 
     ('GESVENTAS', 'VENDER', 'VENDER', NULL, '/vender', 0, 'fa-solid fa-cart-shopping'),
     ('GESVENTAS', 'GESPREVENTAS', 'GESTION PREVENTAS', NULL, '/gespreventas', 1, 'fa-solid fa-boxes-packing'),

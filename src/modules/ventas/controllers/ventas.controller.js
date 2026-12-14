@@ -69,8 +69,17 @@ const ventasController = {
       const usuarioId = request.user?.id
       const empresaId = request.user?.empresa_id || null
       const ipOrigen = request.ip || null
+      const permisos = Array.isArray(request.user?.permisos) ? request.user.permisos : []
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
 
-      const ventaRegistrada = await ventasService.registrarVenta(request.body, { branchId, usuarioId, empresaId, ipOrigen })
+      const ventaRegistrada = await ventasService.registrarVenta(request.body, {
+        branchId,
+        usuarioId,
+        empresaId,
+        ipOrigen,
+        permisos,
+        esSuperAdmin
+      })
 
       return reply.code(201).send({
         success: true,

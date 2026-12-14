@@ -613,7 +613,7 @@ class CajaChicaRepository {
       conditions.push(sql`DATE((${schema.auditoria_caja_chica.created_at}) AT TIME ZONE 'America/Lima') <= ${fechaHasta}::date`)
     }
 
-    const safeLimit = Math.min(200, Math.max(1, Number(limit)))
+    const safeLimit = Math.min(1000, Math.max(1, Number(limit)))
     const offset = (Math.max(1, Number(page)) - 1) * safeLimit
 
     return db
@@ -621,6 +621,8 @@ class CajaChicaRepository {
         id: schema.auditoria_caja_chica.id,
         branch_id: schema.auditoria_caja_chica.branch_id,
         caja_chica_id: schema.auditoria_caja_chica.caja_chica_id,
+        identificador_caja: schema.caja_chica.identificador_caja,
+        caja_nombre: schema.caja_chica.nombre,
         moneda_id: schema.caja_chica.moneda_id,
         caja_chica_sesion_id: schema.auditoria_caja_chica.caja_chica_sesion_id,
         sesion_estado: schema.caja_chica_sesiones.estado,
@@ -637,11 +639,41 @@ class CajaChicaRepository {
         metadata: schema.auditoria_caja_chica.metadata,
         ip_origen: schema.auditoria_caja_chica.ip_origen,
         created_at: schema.auditoria_caja_chica.created_at,
+        mov_tipo_movimiento: schema.caja_chica_movimientos.tipo_movimiento,
+        mov_fecha_comprobante: schema.caja_chica_movimientos.fecha_comprobante,
+        mov_metodo_pago_id: schema.caja_chica_movimientos.metodo_pago_id,
+        mov_metodo_pago_nombre: sql`COALESCE(${schema.tipo_metodo_pago.nombre}, CASE WHEN ${schema.caja_chica_movimientos.metodo_pago_id} IN ('1', '01') THEN 'EFECTIVO' ELSE ${schema.caja_chica_movimientos.metodo_pago_id} END)`,
+        mov_origen_reposicion: schema.caja_chica_movimientos.origen_reposicion,
+        mov_banco_nombre: schema.bancos.banco,
+        mov_numero_operacion: schema.caja_chica_movimientos.numero_operacion,
+        mov_categoria_nombre: schema.caja_chica_categorias.nombre,
+        mov_area_destino: schema.caja_chica_movimientos.area_destino,
+        mov_proveedor_ruc: sql`COALESCE(${schema.caja_chica_movimientos.proveedor_ruc}, ${schema.proveedores.ruc})`,
+        mov_proveedor_nombre: sql`COALESCE(${schema.caja_chica_movimientos.proveedor_nombre}, ${schema.proveedores.razon_social})`,
+        mov_tipo_comprobante_id: schema.caja_chica_movimientos.tipo_comprobante_id,
+        mov_serie: schema.caja_chica_movimientos.serie,
+        mov_correlativo: schema.caja_chica_movimientos.correlativo,
+        mov_subtotal: schema.caja_chica_movimientos.subtotal,
+        mov_igv: schema.caja_chica_movimientos.igv,
+        mov_total: schema.caja_chica_movimientos.total,
+        mov_estado: schema.caja_chica_movimientos.estado,
+        mov_estado_revision: schema.caja_chica_movimientos.estado_revision,
+        mov_nota_revision: schema.caja_chica_movimientos.nota_revision,
+        mov_observacion: schema.caja_chica_movimientos.observacion,
+        mov_tiene_sustento: sql`(${schema.caja_chica_movimientos.foto_comprobante} IS NOT NULL OR ${schema.caja_chica_movimientos.archivo_pdf} IS NOT NULL)`,
       })
       .from(schema.auditoria_caja_chica)
       .leftJoin(schema.usuarios, eq(schema.usuarios.id, schema.auditoria_caja_chica.usuario_id))
       .leftJoin(schema.caja_chica, eq(schema.caja_chica.id, schema.auditoria_caja_chica.caja_chica_id))
       .leftJoin(schema.caja_chica_sesiones, eq(schema.caja_chica_sesiones.id, schema.auditoria_caja_chica.caja_chica_sesion_id))
+      .leftJoin(schema.caja_chica_movimientos, eq(schema.caja_chica_movimientos.id, schema.auditoria_caja_chica.movimiento_id))
+      .leftJoin(schema.caja_chica_categorias, eq(schema.caja_chica_categorias.id, schema.caja_chica_movimientos.categoria_id))
+      .leftJoin(schema.proveedores, eq(schema.proveedores.id, schema.caja_chica_movimientos.proveedor_id))
+      .leftJoin(schema.bancos, eq(schema.bancos.id, schema.caja_chica_movimientos.banco_id))
+      .leftJoin(
+        schema.tipo_metodo_pago,
+        sql`CAST(${schema.tipo_metodo_pago.id} AS text) = CASE WHEN ${schema.caja_chica_movimientos.metodo_pago_id} IN ('1', '01') THEN '1' ELSE ${schema.caja_chica_movimientos.metodo_pago_id} END`
+      )
       .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(schema.auditoria_caja_chica.created_at))
       .limit(safeLimit)

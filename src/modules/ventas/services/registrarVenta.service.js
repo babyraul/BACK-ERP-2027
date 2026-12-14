@@ -9,6 +9,10 @@ const ventasRepository = require('../repositories/ventas.repository')
 const stockRepository = require('../../stock/repositories/stock.repository')
 const clientesService = require('../../clientes/services/clientes.service')
 const {
+  validarProductoParaVenta,
+  resolverTarifaPresentacion
+} = require('../../productos/services/productos.domain')
+const {
   calcularTotalesVenta,
   construirCronogramaCreditoVenta,
   getFechaLimaIso
@@ -30,7 +34,10 @@ const esMetodoCreditoPago = (p) =>
  * Caso de Uso Especializado: Registro y Procesamiento Transaccional de Venta
  */
 const registrarVentaService = {
-  async procesarVenta(payload, { branchId, usuarioId, empresaId = null, ipOrigen = null }) {
+  async procesarVenta(payload, { branchId, usuarioId, empresaId = null, ipOrigen = null, permisos = [], esSuperAdmin = false }) {
+    const puedeSaltarMinimo = Boolean(
+      esSuperAdmin || (Array.isArray(permisos) && permisos.includes('ventas.aplicar_tarifa_sin_minimo'))
+    )
     const {
       preventa_id,
       tipo_documento, // 'factura', 'boleta', 'vale'
@@ -201,17 +208,33 @@ const registrarVentaService = {
             id: schema.productos.id,
             nombre: schema.productos.nombre,
             tipo_tributo: schema.productos.tipo_tributo,
-            es_combo: schema.productos.es_combo
+            es_combo: schema.productos.es_combo,
+            activo: schema.productos.activo,
+            es_vendible: schema.productos.es_vendible,
+            es_facturable: schema.productos.es_facturable,
+            es_producido: schema.productos.es_producido
           })
           .from(schema.productos)
           .where(inArray(schema.productos.id, prodIds))
         prodsDb.forEach((p) => {
           prodsMap[p.id] = {
+            id: p.id,
             nombre: p.nombre,
             tipo_tributo: p.tipo_tributo,
-            es_combo: p.es_combo
+            es_combo: p.es_combo,
+            activo: p.activo,
+            es_vendible: p.es_vendible,
+            es_facturable: p.es_facturable,
+            es_producido: p.es_producido
           }
         })
+      }
+
+      // R206: Validar flags de producto (activo, es_vendible, es_facturable vs tipoComprobante)
+      for (const item of items) {
+        if (item.producto_id && isUUID(item.producto_id)) {
+          validarProductoParaVenta(prodsMap[item.producto_id], tipoComprobanteId)
+        }
       }
 
       // Calcular bases fiscales mediante la utilidad centralizada Operaciones.js
@@ -406,15 +429,25 @@ const registrarVentaService = {
       // C. Insertar detalle de venta y registrar movimiento de stock
       for (const item of itemsProcesados) {
         let presId = item.presentacion_id
+        let presRow = null
         let multiplicaPor = 1
 
         if (presId) {
           const [presInfo] = await tx
-            .select({ id: schema.presentaciones.id, multiplica_por: schema.presentaciones.multiplica_por })
+            .select({
+              id: schema.presentaciones.id,
+              multiplica_por: schema.presentaciones.multiplica_por,
+              precio_venta: schema.presentaciones.precio_venta,
+              precio_mayor: schema.presentaciones.precio_mayor,
+              precio_especial: schema.presentaciones.precio_especial,
+              cantidad_minima_mayor: schema.presentaciones.cantidad_minima_mayor,
+              cantidad_minima_especial: schema.presentaciones.cantidad_minima_especial
+            })
             .from(schema.presentaciones)
-            .where(eq(schema.presentaciones.id, presId))
+            .where(and(eq(schema.presentaciones.id, presId), eq(schema.presentaciones.activo, true)))
             .limit(1)
           if (presInfo) {
+            presRow = presInfo
             multiplicaPor = Math.max(1, Number(presInfo.multiplica_por || 1))
           } else {
             presId = null
@@ -423,37 +456,47 @@ const registrarVentaService = {
 
         if (!presId && item.producto_id) {
           const [pres] = await tx
-            .select({ id: schema.presentaciones.id, multiplica_por: schema.presentaciones.multiplica_por })
+            .select({
+              id: schema.presentaciones.id,
+              multiplica_por: schema.presentaciones.multiplica_por,
+              precio_venta: schema.presentaciones.precio_venta,
+              precio_mayor: schema.presentaciones.precio_mayor,
+              precio_especial: schema.presentaciones.precio_especial,
+              cantidad_minima_mayor: schema.presentaciones.cantidad_minima_mayor,
+              cantidad_minima_especial: schema.presentaciones.cantidad_minima_especial
+            })
             .from(schema.presentaciones)
-            .where(eq(schema.presentaciones.producto_uuid, item.producto_id))
-            .orderBy(schema.presentaciones.created_at)
+            .where(and(eq(schema.presentaciones.producto_uuid, item.producto_id), eq(schema.presentaciones.activo, true)))
+            .orderBy(schema.presentaciones.multiplica_por, schema.presentaciones.created_at)
             .limit(1)
           presId = pres?.id || null
+          presRow = pres || null
           multiplicaPor = Math.max(1, Number(pres?.multiplica_por || 1))
         }
 
-        if (!presId) {
-          const [prodInfo] = await tx
-            .select({ unidad_medida_id: schema.productos.unidad_medida_id })
-            .from(schema.productos)
-            .where(eq(schema.productos.id, item.producto_id))
-            .limit(1)
-
-          const [nuevaPres] = await tx
-            .insert(schema.presentaciones)
-            .values({
-              producto_uuid: item.producto_id,
-              nombre: item.nombre || item.nombre_completo || 'PRINCIPAL',
-              unidad_medida_id: prodInfo?.unidad_medida_id || 'NIU',
-              multiplica_por: 1,
-              precio_venta: Math.round(Number(item.precio_unitario || 0) * factorPrecio)
-            })
-            .returning()
-          presId = nuevaPres.id
-          multiplicaPor = 1
+        // R209: Prohibida creación al vuelo de presentaciones en ventas
+        if (!presId || !presRow) {
+          const err = new Error(
+            `El producto "${prodsMap[item.producto_id]?.nombre || item.producto_id}" no tiene una presentación activa configurada (R209).`
+          )
+          err.statusCode = 409
+          throw err
         }
 
         const cantVisual = item.cantVisual
+        const { tarifa_aplicada: tarifaAplicada } = resolverTarifaPresentacion(
+          {
+            precio_venta: Number(presRow.precio_venta || 0) / factorPrecio,
+            precio_mayor: Number(presRow.precio_mayor || 0) / factorPrecio,
+            precio_especial: Number(presRow.precio_especial || 0) / factorPrecio,
+            cantidad_minima_mayor: Number(presRow.cantidad_minima_mayor || 0),
+            cantidad_minima_especial: Number(presRow.cantidad_minima_especial || 0)
+          },
+          cantVisual,
+          item.tarifa_aplicada || item.tarifa || null,
+          { puedeSaltarMinimo }
+        )
+
         const cantidadBaseVisual = cantVisual * multiplicaPor
         const cantInt = toVolumenInt(cantVisual, factorVolumen)
         const cantidadBaseInt = toVolumenInt(cantidadBaseVisual, factorVolumen)
@@ -471,6 +514,7 @@ const registrarVentaService = {
             presentacion_id: presId,
             cantidad: cantInt,
             precio_unitario: precioInt,
+            tarifa_aplicada: tarifaAplicada,
             subtotal: itemSubtotalInt,
             igv: itemIgvInt,
             total: itemTotalInt,

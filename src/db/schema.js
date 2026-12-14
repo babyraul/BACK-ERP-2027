@@ -402,6 +402,7 @@ const tipo_tributos = (0, import_pg_core.pgTable)(
 const tipo_bancos = (0, import_pg_core.pgTable)("tipo_bancos", {
   id: (0, import_pg_core.uuid)("id").primaryKey().notNull(),
   banco: (0, import_pg_core.varchar)("banco", { length: 100 }).notNull(),
+  titular: (0, import_pg_core.varchar)("titular", { length: 150 }),
   numero_cuenta: (0, import_pg_core.varchar)("numero_cuenta", { length: 100 }).notNull(),
   cci: (0, import_pg_core.varchar)("cci", { length: 100 }),
   tipo_moneda: (0, import_pg_core.varchar)("tipo_moneda", { length: 10 }).default("PEN").notNull(),
@@ -712,8 +713,10 @@ const presentaciones = (0, import_pg_core.pgTable)("presentaciones", {
   precio_venta: (0, import_pg_core.bigint)("precio_venta", { mode: "number" }).default(0),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
   precio_mayor: (0, import_pg_core.bigint)("precio_mayor", { mode: "number" }).default(0),
+  cantidad_minima_mayor: (0, import_pg_core.integer)("cantidad_minima_mayor").default(0).notNull(),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
   precio_especial: (0, import_pg_core.bigint)("precio_especial", { mode: "number" }).default(0),
+  cantidad_minima_especial: (0, import_pg_core.integer)("cantidad_minima_especial").default(0).notNull(),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
   precio_otros: (0, import_pg_core.bigint)("precio_otros", { mode: "number" }).default(0),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
@@ -952,10 +955,12 @@ const bancos = (0, import_pg_core.pgTable)("bancos", {
   id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
   branch_id: (0, import_pg_core.uuid)("branch_id"),
   banco: (0, import_pg_core.varchar)("banco", { length: 100 }).notNull(),
+  titular: (0, import_pg_core.varchar)("titular", { length: 150 }),
   numero_cuenta: (0, import_pg_core.varchar)("numero_cuenta", { length: 100 }).notNull(),
   cci: (0, import_pg_core.varchar)("cci", { length: 100 }),
   tipo_moneda: (0, import_pg_core.varchar)("tipo_moneda", { length: 10 }).default("PEN").notNull(),
   es_detraccion: (0, import_pg_core.boolean)("es_detraccion").default(false),
+  activo: (0, import_pg_core.boolean)("activo").default(true).notNull(),
   sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
   created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow(),
   updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow()
@@ -1340,6 +1345,7 @@ const detalle_pre_ventas = (0, import_pg_core.pgTable)("detalle_pre_ventas", {
   cantidad: (0, import_pg_core.bigint)("cantidad", { mode: "number" }).default(0).notNull(),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
   precio_unitario: (0, import_pg_core.bigint)("precio_unitario", { mode: "number" }).default(0).notNull(),
+  tarifa_aplicada: (0, import_pg_core.varchar)("tarifa_aplicada", { length: 20 }).default("MENOR").notNull(),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
   subtotal: (0, import_pg_core.bigint)("subtotal", { mode: "number" }).default(0).notNull(),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
@@ -1422,6 +1428,7 @@ const detalle_ventas = (0, import_pg_core.pgTable)("detalle_ventas", {
   cantidad: (0, import_pg_core.bigint)("cantidad", { mode: "number" }).default(0).notNull(),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
   precio_unitario: (0, import_pg_core.bigint)("precio_unitario", { mode: "number" }).default(0).notNull(),
+  tarifa_aplicada: (0, import_pg_core.varchar)("tarifa_aplicada", { length: 20 }).default("MENOR").notNull(),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
   subtotal: (0, import_pg_core.bigint)("subtotal", { mode: "number" }).default(0).notNull(),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations

@@ -318,6 +318,10 @@ function formatearAuditoriaVisual(aud, factor) {
     saldo_anterior: toPrecioVisual(aud.saldo_anterior, factor),
     monto_afectado: toPrecioVisual(aud.monto_afectado, factor),
     saldo_nuevo: toPrecioVisual(aud.saldo_nuevo, factor),
+    mov_subtotal:
+      aud.mov_subtotal !== null && aud.mov_subtotal !== undefined ? toPrecioVisual(aud.mov_subtotal, factor) : null,
+    mov_igv: aud.mov_igv !== null && aud.mov_igv !== undefined ? toPrecioVisual(aud.mov_igv, factor) : null,
+    mov_total: aud.mov_total !== null && aud.mov_total !== undefined ? toPrecioVisual(aud.mov_total, factor) : null,
   }
 }
 
@@ -2502,7 +2506,10 @@ class CajaChicaService {
       .where(eq(schema.sucursales.id, branchId))
       .limit(1)
 
-    const caja = await repo.obtenerCajaPorId(db, detalle.sesion.caja_chica_id, branchId)
+    const [caja, auditoria] = await Promise.all([
+      repo.obtenerCajaPorId(db, detalle.sesion.caja_chica_id, branchId),
+      this.listarAuditoria({ branchId, sesionId, limit: 500 }, user),
+    ])
     const categoriasMap = new Map()
     for (const m of detalle.movimientos) {
       if (m.estado === 'ANULADO' || m.tipo_movimiento !== 'EGRESO') continue
@@ -2513,10 +2520,16 @@ class CajaChicaService {
       categoriasMap.set(key, acc)
     }
 
+    const cajaVisual = formatearCajaVisual(caja, (await getFactores()).factorPrecio)
+    if (cajaVisual && !detalle.puede_ver_totales_cierre && detalle.sesion.estado === 'ABIERTA') {
+      cajaVisual.monto_actual = null
+    }
+
     return {
       sucursal: sucursal || null,
-      caja: formatearCajaVisual(caja, (await getFactores()).factorPrecio),
+      caja: cajaVisual,
       ...detalle,
+      auditoria,
       resumen_por_categoria: Array.from(categoriasMap.values()).sort((a, b) => b.total - a.total),
     }
   }

@@ -290,7 +290,12 @@ class ComprasRepository {
       db
         .select()
         .from(schema.bancos)
-        .where(or(eq(schema.bancos.branch_id, branchId), isNull(schema.bancos.branch_id)))
+        .where(
+          and(
+            eq(schema.bancos.activo, true),
+            or(eq(schema.bancos.branch_id, branchId), isNull(schema.bancos.branch_id))
+          )
+        )
         .orderBy(asc(schema.bancos.banco)),
       db
         .select()

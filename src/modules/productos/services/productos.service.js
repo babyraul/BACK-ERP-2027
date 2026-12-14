@@ -4,6 +4,7 @@ const { eq, and, sql, gt } = require('drizzle-orm')
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const productosRepository = require('../repositories/productos.repository')
+const { validarMatrizFlagsProducto } = require('./productos.domain')
 const {
   getFactores,
   toPrecioInt,
@@ -113,7 +114,7 @@ function normalizarYValidarPresentaciones(presentacionesInput, unidadBaseId = 'N
       umMultVistos.add(umMultKey)
     }
 
-    // R135: Validación numérica estricta
+    // R135 / R208: Validación numérica estricta de precios y umbrales de cantidad mínima
     const precios = ['precio_costo', 'precio_venta', 'precio_mayor', 'precio_especial', 'precio_otros', 'descuento_predefinido']
     for (const campo of precios) {
       if (pres[campo] !== undefined && pres[campo] !== null) {
@@ -122,6 +123,15 @@ function normalizarYValidarPresentaciones(presentacionesInput, unidadBaseId = 'N
           throw createHttpError(`Valor numérico inválido en ${campo} para la presentación '${nombreNorm}' (R135).`, 400)
         }
       }
+    }
+
+    const cantMinMayor = Number(pres.cantidad_minima_mayor ?? 0)
+    const cantMinEspecial = Number(pres.cantidad_minima_especial ?? 0)
+    if (!Number.isFinite(cantMinMayor) || !Number.isInteger(cantMinMayor) || cantMinMayor < 0) {
+      throw createHttpError(`cantidad_minima_mayor debe ser un entero mayor o igual a 0 en '${nombreNorm}' (R208).`, 400)
+    }
+    if (!Number.isFinite(cantMinEspecial) || !Number.isInteger(cantMinEspecial) || cantMinEspecial < 0) {
+      throw createHttpError(`cantidad_minima_especial debe ser un entero mayor o igual a 0 en '${nombreNorm}' (R208).`, 400)
     }
 
     // R117: Validación de vigencia de descuento
@@ -140,6 +150,8 @@ function normalizarYValidarPresentaciones(presentacionesInput, unidadBaseId = 'N
       cod_barra: sanitizeCodigosBarra(pres.cod_barra, 200, 'presentaciones.cod_barra'),
       unidad_medida_id: umId,
       multiplica_por: multiplicaPor,
+      cantidad_minima_mayor: cantMinMayor,
+      cantidad_minima_especial: cantMinEspecial,
       activo,
       fecha_inicio_descuento: fIni,
       fecha_fin_descuento: fFin,
@@ -304,7 +316,9 @@ const productosService = {
         precio_costo: precioCostoCalculado,
         precio_venta: precioVentaCalculado,
         precio_mayor: Number(pres.precio_mayor || 0) / factorPrecio,
+        cantidad_minima_mayor: Number(pres.cantidad_minima_mayor || 0),
         precio_especial: Number(pres.precio_especial || 0) / factorPrecio,
+        cantidad_minima_especial: Number(pres.cantidad_minima_especial || 0),
         precio_otros: Number(pres.precio_otros || 0) / factorPrecio,
         activo: pres.activo,
         stock_actual: stockPres,
@@ -449,7 +463,9 @@ const productosService = {
         precio_costo: precioCostoCalculado,
         precio_venta: precioVentaCalculado,
         precio_mayor: Number(pres.precio_mayor || 0) / factorPrecio,
+        cantidad_minima_mayor: Number(pres.cantidad_minima_mayor || 0),
         precio_especial: Number(pres.precio_especial || 0) / factorPrecio,
+        cantidad_minima_especial: Number(pres.cantidad_minima_especial || 0),
         precio_otros: Number(pres.precio_otros || 0) / factorPrecio,
         activo: pres.activo,
         stock_actual: stockPres,
@@ -520,6 +536,14 @@ const productosService = {
         throw createHttpError('Un producto combo no puede manejar números de serie (R138).', 400)
       }
 
+      const flagsValidadas = validarMatrizFlagsProducto({
+        es_facturable: payload.es_facturable !== undefined ? payload.es_facturable : true,
+        es_vendible: payload.es_vendible !== undefined ? payload.es_vendible : true,
+        es_insumo: payload.es_insumo !== undefined ? payload.es_insumo : false,
+        es_producido: payload.es_producido !== undefined ? payload.es_producido : false,
+        es_combo: esCombo
+      })
+
       const datosProducto = {
         codigo: codigoFinal,
         nombre: payload.nombre.trim(),
@@ -528,10 +552,10 @@ const productosService = {
         palabra_clave: sanitizePalabrasClave(payload.palabra_clave, 255, 'palabra_clave'),
         codigo_sunat: payload.codigo_sunat || null,
         unidad_medida_id: payload.unidad_medida_id || 'NIU',
-        es_facturable: payload.es_facturable !== undefined ? payload.es_facturable : true,
-        es_vendible: payload.es_vendible !== undefined ? payload.es_vendible : true,
-        es_insumo: payload.es_insumo !== undefined ? payload.es_insumo : false,
-        es_producido: payload.es_producido !== undefined ? payload.es_producido : false,
+        es_facturable: flagsValidadas.es_facturable,
+        es_vendible: flagsValidadas.es_vendible,
+        es_insumo: flagsValidadas.es_insumo,
+        es_producido: flagsValidadas.es_producido,
         es_combo: esCombo,
         maneja_lotes: manejaLotes,
         maneja_series: manejaSeries,
@@ -564,7 +588,9 @@ const productosService = {
             precio_costo: payload.precio_costo || 0,
             precio_venta: payload.precio_venta || 0,
             precio_mayor: payload.precio_mayor || 0,
+            cantidad_minima_mayor: payload.cantidad_minima_mayor || 0,
             precio_especial: payload.precio_especial || 0,
+            cantidad_minima_especial: payload.cantidad_minima_especial || 0,
             precio_otros: payload.precio_otros || 0,
             activo: true
           }
@@ -582,7 +608,9 @@ const productosService = {
         precio_costo: toPrecioInt(Number(pres.precio_costo || 0), factorPrecio),
         precio_venta: toPrecioInt(Number(pres.precio_venta || 0), factorPrecio),
         precio_mayor: toPrecioInt(Number(pres.precio_mayor || 0), factorPrecio),
+        cantidad_minima_mayor: pres.cantidad_minima_mayor || 0,
         precio_especial: toPrecioInt(Number(pres.precio_especial || 0), factorPrecio),
+        cantidad_minima_especial: pres.cantidad_minima_especial || 0,
         precio_otros: toPrecioInt(Number(pres.precio_otros || 0), factorPrecio),
         descuento_predefinido: toPrecioInt(Number(pres.descuento_predefinido || 0), factorPrecio),
         fecha_inicio_descuento: pres.fecha_inicio_descuento,
@@ -634,6 +662,14 @@ const productosService = {
         throw createHttpError('Un producto combo no puede manejar números de serie (R138).', 400)
       }
 
+      const nextFlags = validarMatrizFlagsProducto({
+        es_facturable: payload.es_facturable !== undefined ? payload.es_facturable : existing.es_facturable,
+        es_vendible: payload.es_vendible !== undefined ? payload.es_vendible : existing.es_vendible,
+        es_insumo: payload.es_insumo !== undefined ? payload.es_insumo : existing.es_insumo,
+        es_producido: payload.es_producido !== undefined ? payload.es_producido : existing.es_producido,
+        es_combo: nextEsCombo
+      })
+
       // R141: Inmutabilidad de flags de control si el producto ya tiene historial o stock > 0
       const cambioControl =
         nextUnidad !== existing.unidad_medida_id ||
@@ -674,10 +710,10 @@ const productosService = {
             : existing.palabra_clave,
         codigo_sunat: payload.codigo_sunat !== undefined ? payload.codigo_sunat : existing.codigo_sunat,
         unidad_medida_id: nextUnidad,
-        es_facturable: payload.es_facturable !== undefined ? payload.es_facturable : existing.es_facturable,
-        es_vendible: payload.es_vendible !== undefined ? payload.es_vendible : existing.es_vendible,
-        es_insumo: payload.es_insumo !== undefined ? payload.es_insumo : existing.es_insumo,
-        es_producido: payload.es_producido !== undefined ? payload.es_producido : existing.es_producido,
+        es_facturable: nextFlags.es_facturable,
+        es_vendible: nextFlags.es_vendible,
+        es_insumo: nextFlags.es_insumo,
+        es_producido: nextFlags.es_producido,
         es_combo: nextEsCombo,
         maneja_lotes: nextManejaLotes,
         maneja_series: nextManejaSeries,
@@ -739,7 +775,9 @@ const productosService = {
           precio_costo: toPrecioInt(Number(pres.precio_costo || 0), factorPrecio),
           precio_venta: toPrecioInt(Number(pres.precio_venta || 0), factorPrecio),
           precio_mayor: toPrecioInt(Number(pres.precio_mayor || 0), factorPrecio),
+          cantidad_minima_mayor: pres.cantidad_minima_mayor || 0,
           precio_especial: toPrecioInt(Number(pres.precio_especial || 0), factorPrecio),
+          cantidad_minima_especial: pres.cantidad_minima_especial || 0,
           precio_otros: toPrecioInt(Number(pres.precio_otros || 0), factorPrecio),
           descuento_predefinido: toPrecioInt(Number(pres.descuento_predefinido || 0), factorPrecio),
           fecha_inicio_descuento: pres.fecha_inicio_descuento,

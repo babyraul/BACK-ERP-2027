@@ -5,6 +5,7 @@ const schema = require('../../../db/schema')
 const { eq, and, sql, inArray } = require('drizzle-orm')
 const preventasRepository = require('../repositories/preventas.repository')
 const clientesService = require('../../clientes/services/clientes.service')
+const { validarProductoParaVenta } = require('../../productos/services/productos.domain')
 const { calcularTotalesVenta } = require('../../../utils/Operaciones')
 const {
   getFactores,
@@ -124,17 +125,32 @@ const preventasService = {
         const prodsDb = await tx
           .select({
             id: schema.productos.id,
+            nombre: schema.productos.nombre,
             tipo_tributo: schema.productos.tipo_tributo,
-            es_combo: schema.productos.es_combo
+            es_combo: schema.productos.es_combo,
+            activo: schema.productos.activo,
+            es_vendible: schema.productos.es_vendible,
+            es_facturable: schema.productos.es_facturable
           })
           .from(schema.productos)
           .where(inArray(schema.productos.id, prodIds))
         prodsDb.forEach((p) => {
           prodsMap[p.id] = {
+            id: p.id,
+            nombre: p.nombre,
             tipo_tributo: p.tipo_tributo,
-            es_combo: p.es_combo
+            es_combo: p.es_combo,
+            activo: p.activo,
+            es_vendible: p.es_vendible,
+            es_facturable: p.es_facturable
           }
         })
+      }
+
+      for (const item of items) {
+        if (item.producto_id && isUUID(item.producto_id)) {
+          validarProductoParaVenta(prodsMap[item.producto_id], tipoComprobanteId)
+        }
       }
 
       // Calcular bases fiscales mediante la utilidad centralizada Operaciones.js
@@ -188,21 +204,18 @@ const preventasService = {
           const [pres] = await tx
             .select({ id: schema.presentaciones.id })
             .from(schema.presentaciones)
-            .where(eq(schema.presentaciones.producto_uuid, item.producto_id))
+            .where(and(eq(schema.presentaciones.producto_uuid, item.producto_id), eq(schema.presentaciones.activo, true)))
+            .orderBy(schema.presentaciones.multiplica_por, schema.presentaciones.created_at)
             .limit(1)
           presId = pres?.id || null
         }
 
         if (!presId) {
-          const [nuevaPres] = await tx
-            .insert(schema.presentaciones)
-            .values({
-              producto_uuid: item.producto_id,
-              nombre: item.nombre_completo || 'UNIDAD',
-              precio_venta: Math.round(Number(item.precioVisual || 0) * factorPrecio)
-            })
-            .returning()
-          presId = nuevaPres.id
+          const err = new Error(
+            `El producto "${prodsMap[item.producto_id]?.nombre || item.producto_id}" no tiene una presentación activa configurada (R209).`
+          )
+          err.statusCode = 409
+          throw err
         }
 
         const cantInt = toVolumenInt(item.cantVisual, factorVolumen)
@@ -210,6 +223,7 @@ const preventasService = {
         const itemTotalInt = Math.round(item.itemTotalVisual * factorPrecio)
         const itemSubtotalInt = Math.round(item.itemSubtotalVisual * factorPrecio)
         const itemIgvInt = Math.round(item.itemIgvVisual * factorPrecio)
+        const tarifaAplicada = String(item.tarifa_aplicada || item.tarifa || 'MENOR').trim().toUpperCase() || 'MENOR'
 
         const [nuevoDetalle] = await tx
           .insert(schema.detalle_pre_ventas)
@@ -219,6 +233,7 @@ const preventasService = {
             presentacion_id: presId,
             cantidad: cantInt,
             precio_unitario: precioInt,
+            tarifa_aplicada: tarifaAplicada,
             subtotal: itemSubtotalInt,
             igv: itemIgvInt,
             total: itemTotalInt
@@ -334,17 +349,33 @@ const preventasService = {
         const prodsDb = await tx
           .select({
             id: schema.productos.id,
+            nombre: schema.productos.nombre,
             tipo_tributo: schema.productos.tipo_tributo,
-            es_combo: schema.productos.es_combo
+            es_combo: schema.productos.es_combo,
+            activo: schema.productos.activo,
+            es_vendible: schema.productos.es_vendible,
+            es_facturable: schema.productos.es_facturable
           })
           .from(schema.productos)
           .where(inArray(schema.productos.id, prodIds))
         prodsDb.forEach((p) => {
           prodsMap[p.id] = {
+            id: p.id,
+            nombre: p.nombre,
             tipo_tributo: p.tipo_tributo,
-            es_combo: p.es_combo
+            es_combo: p.es_combo,
+            activo: p.activo,
+            es_vendible: p.es_vendible,
+            es_facturable: p.es_facturable
           }
         })
+      }
+
+      for (const item of items) {
+        const prodId = item.producto_id || item.id
+        if (prodId && isUUID(prodId)) {
+          validarProductoParaVenta(prodsMap[prodId], tipoComprobanteId)
+        }
       }
 
       let gravadasTotalCalc = 0
@@ -456,21 +487,18 @@ const preventasService = {
             const [pres] = await tx
               .select({ id: schema.presentaciones.id })
               .from(schema.presentaciones)
-              .where(eq(schema.presentaciones.producto_uuid, prodId))
+              .where(and(eq(schema.presentaciones.producto_uuid, prodId), eq(schema.presentaciones.activo, true)))
+              .orderBy(schema.presentaciones.multiplica_por, schema.presentaciones.created_at)
               .limit(1)
             presId = pres?.id || null
           }
 
           if (!presId) {
-            const [nuevaPres] = await tx
-              .insert(schema.presentaciones)
-              .values({
-                producto_uuid: prodId,
-                nombre: item.nombre_completo || item.producto_nombre || 'UNIDAD',
-                precio_venta: Math.round(Number(item.precioVisual || 0) * factorPrecio)
-              })
-              .returning()
-            presId = nuevaPres.id
+            const err = new Error(
+              `El producto "${prodsMap[prodId]?.nombre || prodId}" no tiene una presentación activa configurada (R209).`
+            )
+            err.statusCode = 409
+            throw err
           }
 
           const cantInt = toVolumenInt(item.cantVisual, factorVolumen)
@@ -478,6 +506,7 @@ const preventasService = {
           const itemTotalInt = Math.round(item.itemTotalVisual * factorPrecio)
           const itemSubtotalInt = Math.round(item.itemSubtotalVisual * factorPrecio)
           const itemIgvInt = Math.round(item.itemIgvVisual * factorPrecio)
+          const tarifaAplicada = String(item.tarifa_aplicada || item.tarifa || 'MENOR').trim().toUpperCase() || 'MENOR'
 
           const [nuevoDetalle] = await tx
             .insert(schema.detalle_pre_ventas)
@@ -487,6 +516,7 @@ const preventasService = {
               presentacion_id: presId,
               cantidad: cantInt,
               precio_unitario: precioInt,
+              tarifa_aplicada: tarifaAplicada,
               subtotal: itemSubtotalInt,
               igv: itemIgvInt,
               total: itemTotalInt
