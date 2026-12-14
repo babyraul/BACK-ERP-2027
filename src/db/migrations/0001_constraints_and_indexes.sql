@@ -249,6 +249,17 @@ CREATE INDEX IF NOT EXISTS "idx_aud_cxp_branch_accion"
 CREATE UNIQUE INDEX IF NOT EXISTS "uq_caja_chica_branch_identificador"
   ON "caja_chica" ("branch_id", UPPER(TRIM("identificador_caja")));
 --> statement-breakpoint
+ALTER TABLE "caja_chica_saldos"
+  ADD CONSTRAINT "fk_cc_saldos_caja"
+  FOREIGN KEY ("caja_chica_id") REFERENCES "public"."caja_chica"("id") ON DELETE NO ACTION ON UPDATE NO ACTION;
+--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_caja_chica_saldos_metodo"
+  ON "caja_chica_saldos" ("caja_chica_id", "metodo_pago_id");
+--> statement-breakpoint
+ALTER TABLE "caja_chica_saldos"
+  ADD CONSTRAINT "chk_caja_chica_saldos_no_negativo"
+  CHECK ("saldo_actual" >= 0);
+--> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "uq_cc_cat_empresa_nombre"
   ON "caja_chica_categorias" ("empresa_id", LOWER(TRIM("nombre")))
   WHERE "activo" = true;
@@ -264,6 +275,9 @@ ALTER TABLE "caja_chica_vales"
 CREATE UNIQUE INDEX IF NOT EXISTS "uq_cc_vales_branch_idempotency"
   ON "caja_chica_vales" ("branch_id", "idempotency_key")
   WHERE "idempotency_key" IS NOT NULL;
+--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_cc_vales_branch_correlativo"
+  ON "caja_chica_vales" ("branch_id", "correlativo");
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_cc_vales_sesion_estado"
   ON "caja_chica_vales" ("caja_chica_sesion_id", "estado");
@@ -299,7 +313,7 @@ ALTER TABLE "caja_chica_movimientos"
 --> statement-breakpoint
 ALTER TABLE "caja_chica_movimientos"
   ADD CONSTRAINT "chk_cc_mov_tipo"
-  CHECK ("tipo_movimiento" IN ('EGRESO', 'REEMBOLSO', 'DEVOLUCION', 'EXTORNO', 'AJUSTE_FALTANTE', 'AJUSTE_SOBRANTE'));
+  CHECK ("tipo_movimiento" IN ('EGRESO', 'REEMBOLSO', 'INGRESO', 'DEVOLUCION', 'EXTORNO', 'AJUSTE_FALTANTE', 'AJUSTE_SOBRANTE'));
 --> statement-breakpoint
 CREATE UNIQUE INDEX IF NOT EXISTS "uq_caja_chica_mov_idempotency"
   ON "caja_chica_movimientos" ("branch_id", "idempotency_key")

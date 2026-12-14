@@ -10,8 +10,10 @@ const {
   calcularEstadoCuenta,
   sumarMontosPagados,
   construirCronogramaCuotas,
-  calcularSplitAbonoParcial
+  calcularSplitAbonoParcial,
+  normalizarMetodoPagoCajaChica
 } = require('../../../utils/Operaciones')
+const cajaChicaRepo = require('../../cajaChica/repositories/cajaChica.repository')
 
 function createHttpError(message, statusCode = 400) {
   const err = new Error(message)
@@ -159,6 +161,8 @@ const cuentasPorPagarService = {
     serie = null,
     correlativo = null,
     fechaComprobante = null,
+    moneda = null,
+    metodoPagoId = '1',
     ipOrigen = null
   }) {
     const origen = String(origenFondo || '').toUpperCase()
@@ -309,6 +313,27 @@ const cuentasPorPagarService = {
       if (!cajaChica || Number(cajaChica.monto_actual || 0) < montoInt) {
         throw createHttpError('Saldo insuficiente en Caja Chica para cubrir este pago (R85).', 409)
       }
+      if (moneda && cajaChica.moneda_id && String(moneda).toUpperCase() !== String(cajaChica.moneda_id).toUpperCase()) {
+        throw createHttpError(
+          `La moneda de la cuenta por pagar (${moneda}) no coincide con la moneda de la Caja Chica (${cajaChica.moneda_id}) (R201).`,
+          400
+        )
+      }
+      const esAdminCC = esSuperAdmin || (Array.isArray(permisos) && permisos.includes('caja_chica.administrar'))
+      if (Number(cajaChica.monto_maximo_gasto || 0) > 0 && montoInt > Number(cajaChica.monto_maximo_gasto) && !esAdminCC) {
+        throw createHttpError('El pago excede el tope máximo por gasto de la Caja Chica seleccionada (R201).', 400)
+      }
+
+      const metodoPagoCanon = normalizarMetodoPagoCajaChica(metodoPagoId || '1')
+      await cajaChicaRepo.obtenerSaldosCajaForUpdateTx(tx, cajaChica.id, cajaChica.monto_actual)
+      const ajSaldo = await cajaChicaRepo.ajustarSaldoMetodoTx(tx, {
+        cajaChicaId: cajaChica.id,
+        metodoPagoId: metodoPagoCanon,
+        deltaInt: -montoInt
+      })
+      if (!ajSaldo.ok) {
+        throw createHttpError('Sub-saldo insuficiente en el método de pago de Caja Chica para cubrir este pago (R85/R190).', 409)
+      }
 
       const saldoAnterior = Number(cajaChica.monto_actual || 0)
       const saldoNuevo = saldoAnterior - montoInt
@@ -331,6 +356,7 @@ const cuentasPorPagarService = {
           caja_chica_sesion_id: sesion.sesion_id,
           usuario_id: userId,
           tipo_movimiento: 'EGRESO',
+          metodo_pago_id: metodoPagoCanon,
           comprobante_id: comprobanteId || null,
           tipo_comprobante_id: tipoComprobanteId || null,
           serie: serie ? String(serie).trim().toUpperCase() : null,
@@ -467,6 +493,7 @@ const cuentasPorPagarService = {
       serie: docMeta.serie,
       correlativo: docMeta.correlativo,
       fechaComprobante: docMeta.fechaComprobante,
+      moneda: cuenta.moneda,
       ipOrigen
     })
 
@@ -791,17 +818,25 @@ const cuentasPorPagarService = {
           .limit(1)
         const saldoAnterior = Number(cajaChica?.monto_actual || 0)
         const saldoNuevo = saldoAnterior + montoExtornado
+        const [movPagoOrig] = await tx
+          .select({ metodo_pago_id: schema.caja_chica_movimientos.metodo_pago_id })
+          .from(schema.caja_chica_movimientos)
+          .where(eq(schema.caja_chica_movimientos.comprobante_id, detalle.id))
+          .limit(1)
+        const metodoExtorno = normalizarMetodoPagoCajaChica(movPagoOrig?.metodo_pago_id || '1')
+
         if (cajaChica) {
+          await cajaChicaRepo.obtenerSaldosCajaForUpdateTx(tx, cajaChica.id, cajaChica.monto_actual)
+          await cajaChicaRepo.ajustarSaldoMetodoTx(tx, {
+            cajaChicaId: cajaChica.id,
+            metodoPagoId: metodoExtorno,
+            deltaInt: montoExtornado
+          })
           await tx
             .update(schema.caja_chica)
             .set({ monto_actual: saldoNuevo, updated_at: nowIso })
             .where(eq(schema.caja_chica.id, cajaChica.id))
         }
-        // R192: El extorno suma a monto_reembolsado (no resta de monto_gastado) para mantener el invariante de sesión
-        await tx
-          .update(schema.caja_chica_sesiones)
-          .set({ monto_reembolsado: Number(sesion.monto_reembolsado || 0) + montoExtornado, updated_at: nowIso })
-          .where(eq(schema.caja_chica_sesiones.id, sesion.sesion_id))
 
         const [movExtorno] = await tx
           .insert(schema.caja_chica_movimientos)
@@ -810,6 +845,8 @@ const cuentasPorPagarService = {
             caja_chica_sesion_id: sesion.sesion_id,
             usuario_id: userId,
             tipo_movimiento: 'EXTORNO',
+            metodo_pago_id: metodoExtorno,
+            estado_revision: 'REVISADO',
             comprobante_id: detalle.id,
             proveedor_id: cuenta.id_proveedor || null,
             concepto: `EXTORNO CxP CUOTA #${detalle.numero_cuota} (${String(motivoAnulacion).trim()})`,

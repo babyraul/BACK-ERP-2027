@@ -53,12 +53,139 @@ class CajaChicaRepository {
         )
       )
 
-    const sesionPorCaja = new Map(sesionesAbiertas.map((s) => [s.caja_chica_id, s]))
+    const sesionIdsAbiertas = sesionesAbiertas.map((s) => s.id)
+    const [otrosIngresosMap, saldosMap] = await Promise.all([
+      this.sumarOtrosIngresosPorSesiones(db, sesionIdsAbiertas),
+      this.listarSaldosPorCajas(db, ids),
+    ])
+    const sesionPorCaja = new Map(
+      sesionesAbiertas.map((s) => [
+        s.caja_chica_id,
+        { ...s, monto_otros_ingresos: otrosIngresosMap.get(s.id) || 0 },
+      ])
+    )
 
     return cajas.map((c) => ({
       ...c,
+      saldos_por_metodo: saldosMap.get(c.id) || [],
       sesion_abierta: sesionPorCaja.get(c.id) || null,
     }))
+  }
+
+  async listarSaldosPorCajas(dbOrTx, cajaIds) {
+    if (!cajaIds || cajaIds.length === 0) return new Map()
+    const rows = await dbOrTx
+      .select({
+        id: schema.caja_chica_saldos.id,
+        caja_chica_id: schema.caja_chica_saldos.caja_chica_id,
+        metodo_pago_id: schema.caja_chica_saldos.metodo_pago_id,
+        metodo_nombre: sql`COALESCE(${schema.tipo_metodo_pago.nombre}, CASE WHEN ${schema.caja_chica_saldos.metodo_pago_id} IN ('1', '01') THEN 'EFECTIVO' ELSE ${schema.caja_chica_saldos.metodo_pago_id} END)`,
+        saldo_actual: schema.caja_chica_saldos.saldo_actual,
+      })
+      .from(schema.caja_chica_saldos)
+      .leftJoin(
+        schema.tipo_metodo_pago,
+        sql`CAST(${schema.tipo_metodo_pago.id} AS text) = ${schema.caja_chica_saldos.metodo_pago_id}`
+      )
+      .where(inArray(schema.caja_chica_saldos.caja_chica_id, cajaIds))
+      .orderBy(asc(schema.caja_chica_saldos.metodo_pago_id))
+
+    const map = new Map()
+    for (const r of rows) {
+      const list = map.get(r.caja_chica_id) || []
+      list.push(r)
+      map.set(r.caja_chica_id, list)
+    }
+    return map
+  }
+
+  async obtenerSaldosCajaForUpdateTx(tx, cajaChicaId, fallbackMontoActual = 0) {
+    let rows = await tx
+      .select()
+      .from(schema.caja_chica_saldos)
+      .where(eq(schema.caja_chica_saldos.caja_chica_id, cajaChicaId))
+      .for('update')
+      .orderBy(asc(schema.caja_chica_saldos.metodo_pago_id))
+
+    if (rows.length === 0) {
+      const [inserted] = await tx
+        .insert(schema.caja_chica_saldos)
+        .values({
+          caja_chica_id: cajaChicaId,
+          metodo_pago_id: '1',
+          saldo_actual: Number(fallbackMontoActual || 0),
+        })
+        .onConflictDoNothing()
+        .returning()
+      if (inserted) {
+        rows = [inserted]
+      } else {
+        rows = await tx
+          .select()
+          .from(schema.caja_chica_saldos)
+          .where(eq(schema.caja_chica_saldos.caja_chica_id, cajaChicaId))
+          .for('update')
+      }
+    }
+    return rows
+  }
+
+  async ajustarSaldoMetodoTx(tx, { cajaChicaId, metodoPagoId, deltaInt }) {
+    const metodo = String(metodoPagoId || '1').trim()
+    const [actual] = await tx
+      .select()
+      .from(schema.caja_chica_saldos)
+      .where(
+        and(
+          eq(schema.caja_chica_saldos.caja_chica_id, cajaChicaId),
+          eq(schema.caja_chica_saldos.metodo_pago_id, metodo)
+        )
+      )
+      .for('update')
+      .limit(1)
+
+    const saldoPrevio = Number(actual?.saldo_actual || 0)
+    const saldoNuevo = saldoPrevio + Number(deltaInt || 0)
+    if (saldoNuevo < 0) {
+      return { ok: false, saldo_actual: saldoPrevio, saldo_nuevo: saldoNuevo }
+    }
+
+    if (actual) {
+      const [updated] = await tx
+        .update(schema.caja_chica_saldos)
+        .set({ saldo_actual: saldoNuevo, updated_at: sql`now()` })
+        .where(eq(schema.caja_chica_saldos.id, actual.id))
+        .returning()
+      return { ok: true, row: updated, saldo_actual: saldoNuevo }
+    }
+
+    const [created] = await tx
+      .insert(schema.caja_chica_saldos)
+      .values({
+        caja_chica_id: cajaChicaId,
+        metodo_pago_id: metodo,
+        saldo_actual: saldoNuevo,
+      })
+      .returning()
+    return { ok: true, row: created, saldo_actual: saldoNuevo }
+  }
+
+  async reemplazarSaldoMetodoTx(tx, { cajaChicaId, metodoPagoId, nuevoSaldoInt }) {
+    const metodo = String(metodoPagoId || '1').trim()
+    const saldo = Math.max(0, Number(nuevoSaldoInt || 0))
+    const [row] = await tx
+      .insert(schema.caja_chica_saldos)
+      .values({
+        caja_chica_id: cajaChicaId,
+        metodo_pago_id: metodo,
+        saldo_actual: saldo,
+      })
+      .onConflictDoUpdate({
+        target: [schema.caja_chica_saldos.caja_chica_id, schema.caja_chica_saldos.metodo_pago_id],
+        set: { saldo_actual: saldo, updated_at: sql`now()` },
+      })
+      .returning()
+    return row
   }
 
   async obtenerCajaPorId(dbOrTx, id, branchId) {
@@ -131,29 +258,25 @@ class CajaChicaRepository {
   }
 
   async obtenerSesionPorId(dbOrTx, sesionId, branchId) {
+    const conditions = [eq(schema.caja_chica_sesiones.id, sesionId)]
+    if (branchId) conditions.push(eq(schema.caja_chica_sesiones.branch_id, branchId))
     const [row] = await dbOrTx
       .select()
       .from(schema.caja_chica_sesiones)
-      .where(
-        and(
-          eq(schema.caja_chica_sesiones.id, sesionId),
-          eq(schema.caja_chica_sesiones.branch_id, branchId)
-        )
-      )
+      .where(and(...conditions))
       .limit(1)
-    return row || null
+    if (!row) return null
+    const monto_otros_ingresos = await this.sumarOtrosIngresosSesionTx(dbOrTx, row.id)
+    return { ...row, monto_otros_ingresos }
   }
 
   async obtenerSesionForUpdate(tx, sesionId, branchId) {
+    const conditions = [eq(schema.caja_chica_sesiones.id, sesionId)]
+    if (branchId) conditions.push(eq(schema.caja_chica_sesiones.branch_id, branchId))
     const [row] = await tx
       .select()
       .from(schema.caja_chica_sesiones)
-      .where(
-        and(
-          eq(schema.caja_chica_sesiones.id, sesionId),
-          eq(schema.caja_chica_sesiones.branch_id, branchId)
-        )
-      )
+      .where(and(...conditions))
       .for('update')
       .limit(1)
     return row || null
@@ -228,12 +351,14 @@ class CajaChicaRepository {
         branch_id: schema.caja_chica_sesiones.branch_id,
         caja_chica_id: schema.caja_chica_sesiones.caja_chica_id,
         caja_nombre: schema.caja_chica.nombre,
+        moneda_id: schema.caja_chica.moneda_id,
         monto_fondo_fijo: schema.caja_chica.monto_fondo_fijo,
         usuario_id: schema.caja_chica_sesiones.usuario_id,
         usuario_nombre: schema.usuarios.nombre,
         fecha_apertura: schema.caja_chica_sesiones.fecha_apertura,
         fecha_cierre: schema.caja_chica_sesiones.fecha_cierre,
         monto_inicial: schema.caja_chica_sesiones.monto_inicial,
+        saldos_apertura: schema.caja_chica_sesiones.saldos_apertura,
         monto_gastado: schema.caja_chica_sesiones.monto_gastado,
         monto_reembolsado: schema.caja_chica_sesiones.monto_reembolsado,
         estado: schema.caja_chica_sesiones.estado,
@@ -248,7 +373,9 @@ class CajaChicaRepository {
       .limit(safeLimit)
       .offset(offset)
 
-    return rows
+    if (rows.length === 0) return []
+    const otrosIngresosMap = await this.sumarOtrosIngresosPorSesiones(db, rows.map((r) => r.id))
+    return rows.map((r) => ({ ...r, monto_otros_ingresos: otrosIngresosMap.get(r.id) || 0 }))
   }
 
   async insertarMovimientoTx(tx, values) {
@@ -257,15 +384,12 @@ class CajaChicaRepository {
   }
 
   async obtenerMovimientoForUpdate(tx, movimientoId, branchId) {
+    const conditions = [eq(schema.caja_chica_movimientos.id, movimientoId)]
+    if (branchId) conditions.push(eq(schema.caja_chica_movimientos.branch_id, branchId))
     const [row] = await tx
       .select()
       .from(schema.caja_chica_movimientos)
-      .where(
-        and(
-          eq(schema.caja_chica_movimientos.id, movimientoId),
-          eq(schema.caja_chica_movimientos.branch_id, branchId)
-        )
-      )
+      .where(and(...conditions))
       .for('update')
       .limit(1)
     return row || null
@@ -345,6 +469,7 @@ class CajaChicaRepository {
         serie: schema.caja_chica_movimientos.serie,
         correlativo: schema.caja_chica_movimientos.correlativo,
         metodo_pago_id: schema.caja_chica_movimientos.metodo_pago_id,
+        metodo_pago_nombre: sql`COALESCE(${schema.tipo_metodo_pago.nombre}, CASE WHEN ${schema.caja_chica_movimientos.metodo_pago_id} IN ('1', '01') THEN 'EFECTIVO' ELSE ${schema.caja_chica_movimientos.metodo_pago_id} END)`,
         banco_id: schema.caja_chica_movimientos.banco_id,
         numero_operacion: schema.caja_chica_movimientos.numero_operacion,
         proveedor_id: schema.caja_chica_movimientos.proveedor_id,
@@ -380,6 +505,10 @@ class CajaChicaRepository {
       .leftJoin(schema.usuarios, eq(schema.usuarios.id, schema.caja_chica_movimientos.usuario_id))
       .leftJoin(schema.proveedores, eq(schema.proveedores.id, schema.caja_chica_movimientos.proveedor_id))
       .leftJoin(schema.caja_chica_categorias, eq(schema.caja_chica_categorias.id, schema.caja_chica_movimientos.categoria_id))
+      .leftJoin(
+        schema.tipo_metodo_pago,
+        sql`CAST(${schema.tipo_metodo_pago.id} AS text) = CASE WHEN ${schema.caja_chica_movimientos.metodo_pago_id} IN ('1', '01') THEN '1' ELSE ${schema.caja_chica_movimientos.metodo_pago_id} END`
+      )
       .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(schema.caja_chica_movimientos.created_at))
       .limit(safeLimit)
@@ -404,11 +533,49 @@ class CajaChicaRepository {
     return tx.insert(schema.caja_chica_totales).values(filas).returning()
   }
 
+  async sumarOtrosIngresosSesionTx(dbOrTx, sesionId) {
+    const [row] = await dbOrTx
+      .select({
+        total: sql`COALESCE(SUM(${schema.caja_chica_movimientos.total}), 0)::bigint`,
+      })
+      .from(schema.caja_chica_movimientos)
+      .where(
+        and(
+          eq(schema.caja_chica_movimientos.caja_chica_sesion_id, sesionId),
+          eq(schema.caja_chica_movimientos.estado, 'APROBADO'),
+          inArray(schema.caja_chica_movimientos.tipo_movimiento, ['INGRESO', 'DEVOLUCION', 'EXTORNO']),
+          sql`${schema.caja_chica_movimientos.vale_id} IS NULL`
+        )
+      )
+    return Number(row?.total || 0)
+  }
+
+  async sumarOtrosIngresosPorSesiones(dbOrTx, sesionIds) {
+    if (!sesionIds || sesionIds.length === 0) return new Map()
+    const rows = await dbOrTx
+      .select({
+        sesion_id: schema.caja_chica_movimientos.caja_chica_sesion_id,
+        total: sql`COALESCE(SUM(${schema.caja_chica_movimientos.total}), 0)::bigint`,
+      })
+      .from(schema.caja_chica_movimientos)
+      .where(
+        and(
+          inArray(schema.caja_chica_movimientos.caja_chica_sesion_id, sesionIds),
+          eq(schema.caja_chica_movimientos.estado, 'APROBADO'),
+          inArray(schema.caja_chica_movimientos.tipo_movimiento, ['INGRESO', 'DEVOLUCION', 'EXTORNO']),
+          sql`${schema.caja_chica_movimientos.vale_id} IS NULL`
+        )
+      )
+      .groupBy(schema.caja_chica_movimientos.caja_chica_sesion_id)
+    return new Map(rows.map((r) => [r.sesion_id, Number(r.total || 0)]))
+  }
+
   async resumirMovimientosPorMetodoSesionTx(tx, sesionId) {
+    const metodoExpr = sql`CASE WHEN ${schema.caja_chica_movimientos.metodo_pago_id} IN ('1', '01') THEN '1' ELSE ${schema.caja_chica_movimientos.metodo_pago_id} END`
     return tx
       .select({
-        metodo_pago_id: schema.caja_chica_movimientos.metodo_pago_id,
-        neto: sql`COALESCE(SUM(CASE WHEN ${schema.caja_chica_movimientos.tipo_movimiento} IN ('REEMBOLSO', 'DEVOLUCION', 'EXTORNO', 'AJUSTE_SOBRANTE') THEN ${schema.caja_chica_movimientos.total} ELSE -${schema.caja_chica_movimientos.total} END), 0)::bigint`,
+        metodo_pago_id: metodoExpr,
+        neto: sql`COALESCE(SUM(CASE WHEN ${schema.caja_chica_movimientos.tipo_movimiento} IN ('AJUSTE_FALTANTE', 'AJUSTE_SOBRANTE') THEN 0 WHEN ${schema.caja_chica_movimientos.tipo_movimiento} = 'DEVOLUCION' AND ${schema.caja_chica_movimientos.vale_id} IS NOT NULL THEN 0 WHEN ${schema.caja_chica_movimientos.tipo_movimiento} IN ('REEMBOLSO', 'INGRESO', 'DEVOLUCION', 'EXTORNO') THEN ${schema.caja_chica_movimientos.total} ELSE -${schema.caja_chica_movimientos.total} END), 0)::bigint`,
       })
       .from(schema.caja_chica_movimientos)
       .where(
@@ -417,7 +584,7 @@ class CajaChicaRepository {
           eq(schema.caja_chica_movimientos.estado, 'APROBADO')
         )
       )
-      .groupBy(schema.caja_chica_movimientos.metodo_pago_id)
+      .groupBy(metodoExpr)
   }
 
   async listarTotalesPorSesion(dbOrTx, sesionId) {
@@ -454,7 +621,9 @@ class CajaChicaRepository {
         id: schema.auditoria_caja_chica.id,
         branch_id: schema.auditoria_caja_chica.branch_id,
         caja_chica_id: schema.auditoria_caja_chica.caja_chica_id,
+        moneda_id: schema.caja_chica.moneda_id,
         caja_chica_sesion_id: schema.auditoria_caja_chica.caja_chica_sesion_id,
+        sesion_estado: schema.caja_chica_sesiones.estado,
         movimiento_id: schema.auditoria_caja_chica.movimiento_id,
         usuario_id: schema.auditoria_caja_chica.usuario_id,
         usuario_nombre: schema.usuarios.nombre,
@@ -471,6 +640,8 @@ class CajaChicaRepository {
       })
       .from(schema.auditoria_caja_chica)
       .leftJoin(schema.usuarios, eq(schema.usuarios.id, schema.auditoria_caja_chica.usuario_id))
+      .leftJoin(schema.caja_chica, eq(schema.caja_chica.id, schema.auditoria_caja_chica.caja_chica_id))
+      .leftJoin(schema.caja_chica_sesiones, eq(schema.caja_chica_sesiones.id, schema.auditoria_caja_chica.caja_chica_sesion_id))
       .where(conditions.length > 0 ? and(...conditions) : undefined)
       .orderBy(desc(schema.auditoria_caja_chica.created_at))
       .limit(safeLimit)
@@ -483,6 +654,19 @@ class CajaChicaRepository {
       .select()
       .from(schema.caja_chica_totales)
       .where(inArray(schema.caja_chica_totales.caja_chica_sesion_id, sesionIds))
+  }
+
+  async obtenerBancoActivoTx(tx, bancoId, branchId) {
+    const conditions = [eq(schema.bancos.id, bancoId)]
+    if (branchId) {
+      conditions.push(sql`(${schema.bancos.branch_id} IS NULL OR ${schema.bancos.branch_id} = ${branchId})`)
+    }
+    const [row] = await tx
+      .select()
+      .from(schema.bancos)
+      .where(and(...conditions))
+      .limit(1)
+    return row || null
   }
 
   async obtenerEmpresaIdPorBranch(dbOrTx, branchId) {
@@ -683,12 +867,24 @@ class CajaChicaRepository {
     return row || null
   }
 
-  async contarValesBranchTx(tx, branchId) {
+  async generarSiguienteCorrelativoValeTx(tx, branchId) {
+    await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtext(${`cc_vale:${branchId}`}))`)
     const [row] = await tx
-      .select({ total: sql`COUNT(*)::int` })
+      .select({
+        max_seq: sql`COALESCE(MAX(NULLIF(regexp_replace(${schema.caja_chica_vales.correlativo}, '[^0-9]', '', 'g'), '')::int), 0)::int`,
+      })
       .from(schema.caja_chica_vales)
       .where(eq(schema.caja_chica_vales.branch_id, branchId))
-    return Number(row?.total || 0)
+    const next = Number(row?.max_seq || 0) + 1
+    return `VALE-CC-${String(next).padStart(4, '0')}`
+  }
+
+  async contarValesPendientesSesionTx(dbOrTx, sesionId) {
+    const [row] = await dbOrTx
+      .select({ count: sql`COUNT(*)::int` })
+      .from(schema.caja_chica_vales)
+      .where(and(eq(schema.caja_chica_vales.caja_chica_sesion_id, sesionId), eq(schema.caja_chica_vales.estado, 'ENTREGADO')))
+    return Number(row?.count || 0)
   }
 
   async sumarValesPendientesSesionTx(dbOrTx, sesionId) {

@@ -27,6 +27,7 @@ __export(schema_exports, {
   bancos: () => bancos,
   caja_arqueos: () => caja_arqueos,
   caja_chica: () => caja_chica,
+  caja_chica_saldos: () => caja_chica_saldos,
   caja_chica_arqueos: () => caja_chica_arqueos,
   caja_chica_categorias: () => caja_chica_categorias,
   caja_chica_movimientos: () => caja_chica_movimientos,
@@ -1696,6 +1697,13 @@ const caja_chica = (0, import_pg_core.pgTable)("caja_chica", {
   created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow().notNull(),
   updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow().notNull()
 });
+const caja_chica_saldos = (0, import_pg_core.pgTable)("caja_chica_saldos", {
+  id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
+  caja_chica_id: (0, import_pg_core.uuid)("caja_chica_id").notNull(),
+  metodo_pago_id: (0, import_pg_core.varchar)("metodo_pago_id", { length: 5 }).notNull(),
+  saldo_actual: (0, import_pg_core.bigint)("saldo_actual", { mode: "number" }).default(0).notNull(),
+  updated_at: (0, import_pg_core.timestamp)("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull()
+});
 const caja_chica_categorias = (0, import_pg_core.pgTable)("caja_chica_categorias", {
   id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
   empresa_id: (0, import_pg_core.uuid)("empresa_id").notNull(),
@@ -1743,6 +1751,7 @@ const caja_chica_sesiones = (0, import_pg_core.pgTable)("caja_chica_sesiones", {
   fecha_cierre: (0, import_pg_core.timestamp)("fecha_cierre", { mode: "string" }),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
   monto_inicial: (0, import_pg_core.bigint)("monto_inicial", { mode: "number" }).default(0).notNull(),
+  saldos_apertura: (0, import_pg_core.jsonb)("saldos_apertura").default({}).notNull(),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
   monto_gastado: (0, import_pg_core.bigint)("monto_gastado", { mode: "number" }).default(0).notNull(),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations

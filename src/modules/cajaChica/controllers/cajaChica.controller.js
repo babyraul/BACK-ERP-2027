@@ -148,16 +148,19 @@ class CajaChicaController {
         allowAllForSuperAdmin: true,
         explicitBranchId: q.branch_id || null,
       })
-      const data = await service.listarSesiones({
-        branchId,
-        cajaChicaId: q.caja_chica_id,
-        estado: q.estado,
-        usuarioId: q.usuario_id,
-        fechaDesde: q.fecha_desde,
-        fechaHasta: q.fecha_hasta,
-        page: q.page,
-        limit: q.limit,
-      })
+      const data = await service.listarSesiones(
+        {
+          branchId,
+          cajaChicaId: q.caja_chica_id,
+          estado: q.estado,
+          usuarioId: q.usuario_id,
+          fechaDesde: q.fecha_desde,
+          fechaHasta: q.fecha_hasta,
+          page: q.page,
+          limit: q.limit,
+        },
+        request.user
+      )
       return reply.send({ ok: true, data })
     } catch (err) {
       return handleError(reply, err)
@@ -230,6 +233,11 @@ class CajaChicaController {
           metodoPagoId: body.metodo_pago_id,
           bancoId: body.banco_id,
           numeroOperacion: body.numero_operacion,
+          categoriaId: body.categoria_id,
+          areaDestino: body.area_destino,
+          fechaComprobante: body.fecha_comprobante,
+          fotoComprobante: body.foto_comprobante,
+          archivoPdf: body.archivo_pdf,
           observacion: body.observacion,
           idempotencyKey: request.headers['idempotency-key'] || body.idempotency_key || null,
         },
@@ -272,6 +280,7 @@ class CajaChicaController {
           arqueos: body.arqueos,
           montoDeclarado: body.monto_declarado,
           metodoPagoId: body.metodo_pago_id,
+          totalesMetodos: body.totales_metodos || [],
           observacion: body.observacion,
           resolucionDiferencia: body.resolucion_diferencia,
         },
@@ -368,16 +377,19 @@ class CajaChicaController {
         allowAllForSuperAdmin: true,
         explicitBranchId: q.branch_id || null,
       })
-      const data = await service.listarAuditoria({
-        branchId,
-        cajaChicaId: q.caja_chica_id,
-        sesionId: q.sesion_id,
-        accion: q.accion,
-        fechaDesde: q.fecha_desde,
-        fechaHasta: q.fecha_hasta,
-        page: q.page,
-        limit: q.limit,
-      })
+      const data = await service.listarAuditoria(
+        {
+          branchId,
+          cajaChicaId: q.caja_chica_id,
+          sesionId: q.sesion_id,
+          accion: q.accion,
+          fechaDesde: q.fecha_desde,
+          fechaHasta: q.fecha_hasta,
+          page: q.page,
+          limit: q.limit,
+        },
+        request.user
+      )
       return reply.send({ ok: true, data })
     } catch (err) {
       return handleError(reply, err)
@@ -552,8 +564,11 @@ class CajaChicaController {
   // R201 / R203: Revisión ligera, envío a Compras y Hoja de Rendición
   async revisarMovimiento(request, reply) {
     try {
-      const branchId = resolveBranchId(request)
       const body = request.body || {}
+      const branchId = resolveBranchId(request, {
+        allowAllForSuperAdmin: true,
+        explicitBranchId: body.branch_id || null,
+      })
       const data = await service.revisarMovimiento(
         {
           branchId,

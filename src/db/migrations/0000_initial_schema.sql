@@ -244,6 +244,14 @@ CREATE TABLE IF NOT EXISTS "caja_chica_movimientos" (
 	"updated_at" timestamp DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "caja_chica_saldos" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"caja_chica_id" uuid NOT NULL,
+	"metodo_pago_id" varchar(5) NOT NULL,
+	"saldo_actual" bigint DEFAULT 0 NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "caja_chica_sesiones" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"branch_id" uuid NOT NULL,
@@ -252,6 +260,7 @@ CREATE TABLE IF NOT EXISTS "caja_chica_sesiones" (
 	"fecha_apertura" timestamp DEFAULT now() NOT NULL,
 	"fecha_cierre" timestamp,
 	"monto_inicial" bigint DEFAULT 0 NOT NULL,
+	"saldos_apertura" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"monto_gastado" bigint DEFAULT 0 NOT NULL,
 	"monto_reembolsado" bigint DEFAULT 0 NOT NULL,
 	"estado" varchar(20) DEFAULT 'ABIERTA' NOT NULL,

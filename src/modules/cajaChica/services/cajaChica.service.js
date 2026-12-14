@@ -13,17 +13,21 @@ const {
   calcularSaldoSistemaCaja,
   clasificarEstadoArqueo,
   calcularResumenCierre,
-  normalizarArqueoDenominaciones
+  normalizarArqueoDenominaciones,
+  METODO_EFECTIVO_CANONICO,
+  normalizarMetodoPagoCajaChica,
+  validarTransicionRevisionCajaChica,
+  calcularConciliacionMultiMetodoCajaChica,
 } = require('../../../utils/Operaciones')
 
-const TIPOS_INGRESO_PERMITIDOS = new Set(['REEMBOLSO', 'DEVOLUCION', 'EXTORNO'])
+const TIPOS_INGRESO_PERMITIDOS = new Set(['REEMBOLSO', 'INGRESO', 'DEVOLUCION'])
 const RESOLUCIONES_DIFERENCIA_PERMITIDAS = new Set(['CARGO_RESPONSABLE', 'AJUSTE_ADMIN'])
 const TIPOS_AJUSTE_CIERRE = new Set(['AJUSTE_FALTANTE', 'AJUSTE_SOBRANTE'])
 const ESTADOS_REVISION_PERMITIDOS = new Set(['PENDIENTE_REVISION', 'REVISADO', 'OBSERVADO'])
 const ORIGENES_REPOSICION_PERMITIDOS = new Set(['CAJA_TURNO', 'BANCO', 'EXTERNO'])
 const TIPOS_COMPROBANTE_FORMAL = new Set(['01', '03'])
 const MONEDAS_PERMITIDAS = new Set(['PEN', 'USD'])
-const METODO_EFECTIVO = '01'
+const METODO_EFECTIVO = METODO_EFECTIVO_CANONICO
 
 function createError(statusCode, message, code = 'CAJA_CHICA_ERROR') {
   const err = new Error(message)
@@ -56,6 +60,13 @@ function puedeAdministrarCaja(user) {
   if (user.es_super_admin) return true
   const permisos = Array.isArray(user.permisos) ? user.permisos : []
   return permisos.includes('caja_chica.administrar')
+}
+
+function puedeRevisarMovimiento(user) {
+  if (!user) return false
+  if (user.es_super_admin) return true
+  const permisos = Array.isArray(user.permisos) ? user.permisos : []
+  return permisos.includes('caja_chica.editar')
 }
 
 /**
@@ -137,11 +148,17 @@ function calcularLiquidacionVale({ montoEntregadoInt, totalRendidoInt }) {
 function calcularConciliacionArqueoConVales({
   montoInicial = 0,
   montoReembolsado = 0,
+  montoOtrosIngresos = 0,
   montoGastado = 0,
   montoDeclarado = 0,
   montoValesPendientes = 0,
 }) {
-  const monto_sistema = calcularSaldoSistemaCaja({ montoInicial, montoReembolsado, montoGastado })
+  const monto_sistema = calcularSaldoSistemaCaja({
+    montoInicial,
+    montoReembolsado,
+    montoOtrosIngresos,
+    montoGastado,
+  })
   const valesPend = Number(montoValesPendientes) || 0
   const declarado = Number(montoDeclarado) || 0
   const diferencia = declarado + valesPend - monto_sistema
@@ -181,8 +198,29 @@ function validarAnulacionMovimiento(movimiento, sesion) {
   if (movimiento.comprobante_id) {
     throw createError(
       409,
-      'No se puede anular desde Caja Chica un movimiento originado en Cuentas por Pagar. Ejecute un Extorno en Cuentas por Pagar (R92)',
+      'No se puede anular desde Caja Chica un movimiento originado en Cuentas por Pagar o Compras. Ejecute un Extorno en Cuentas por Pagar (R92)',
       'CAJA_CHICA_MOV_DESDE_CXP'
+    )
+  }
+  if (movimiento.compra_id) {
+    throw createError(
+      409,
+      'No se puede anular un movimiento ya enviado a Compras (R94/R203)',
+      'CAJA_CHICA_MOV_EN_COMPRAS'
+    )
+  }
+  if (movimiento.vale_id) {
+    throw createError(
+      409,
+      'No se puede anular individualmente un movimiento derivado de la rendición de un vale provisional (R200)',
+      'CAJA_CHICA_MOV_DE_VALE'
+    )
+  }
+  if (String(movimiento.estado_revision || '').toUpperCase() === 'REVISADO') {
+    throw createError(
+      409,
+      'No se puede anular un movimiento que ya fue conformado como REVISADO (R94/R201)',
+      'CAJA_CHICA_MOV_REVISADO_INMUTABLE'
     )
   }
   if (TIPOS_AJUSTE_CIERRE.has(movimiento.tipo_movimiento)) {
@@ -201,6 +239,21 @@ function validarAnulacionMovimiento(movimiento, sesion) {
   }
 }
 
+function formatearSaldosVisual(saldos = [], factor) {
+  return (Array.isArray(saldos) ? saldos : []).map((s) => ({
+    ...s,
+    saldo_actual: toPrecioVisual(s.saldo_actual, factor),
+  }))
+}
+
+function formatearSaldosMapVisual(saldosMap = {}, factor) {
+  const out = {}
+  for (const [k, v] of Object.entries(saldosMap || {})) {
+    out[k] = toPrecioVisual(v, factor)
+  }
+  return out
+}
+
 function formatearCajaVisual(caja, factor) {
   if (!caja) return null
   return {
@@ -209,15 +262,18 @@ function formatearCajaVisual(caja, factor) {
     monto_actual: toPrecioVisual(caja.monto_actual, factor),
     monto_maximo_gasto: toPrecioVisual(caja.monto_maximo_gasto || 0, factor),
     monto_minimo_sustento: toPrecioVisual(caja.monto_minimo_sustento || 0, factor),
+    saldos_por_metodo: formatearSaldosVisual(caja.saldos_por_metodo, factor),
     sesion_abierta: caja.sesion_abierta ? formatearSesionVisual(caja.sesion_abierta, factor) : null,
   }
 }
 
 function formatearSesionVisual(sesion, factor) {
   if (!sesion) return null
+  const montoOtrosIngresosInt = Number(sesion.monto_otros_ingresos || 0)
   const montoSistemaInt = calcularSaldoSistemaCaja({
     montoInicial: sesion.monto_inicial,
     montoReembolsado: sesion.monto_reembolsado,
+    montoOtrosIngresos: montoOtrosIngresosInt,
     montoGastado: sesion.monto_gastado,
   })
   return {
@@ -225,8 +281,10 @@ function formatearSesionVisual(sesion, factor) {
     monto_fondo_fijo:
       sesion.monto_fondo_fijo !== undefined ? toPrecioVisual(sesion.monto_fondo_fijo, factor) : undefined,
     monto_inicial: toPrecioVisual(sesion.monto_inicial, factor),
+    saldos_apertura: formatearSaldosMapVisual(sesion.saldos_apertura, factor),
     monto_gastado: toPrecioVisual(sesion.monto_gastado, factor),
     monto_reembolsado: toPrecioVisual(sesion.monto_reembolsado, factor),
+    monto_otros_ingresos: toPrecioVisual(montoOtrosIngresosInt, factor),
     monto_sistema: toPrecioVisual(montoSistemaInt, factor),
   }
 }
@@ -270,7 +328,20 @@ class CajaChicaService {
     if (soloOperativas && user && !puedeAdministrarCaja(user)) {
       rows = rows.filter((r) => r.usuario_id === user.id)
     }
-    return rows.map((r) => formatearCajaVisual(r, factor))
+    const verTotales = user ? puedeVerTotalesCierre(user) : true
+    return rows.map((r) => {
+      const formatted = formatearCajaVisual(r, factor)
+      if (!verTotales) {
+        formatted.monto_actual = null
+        formatted.saldos_por_metodo = (formatted.saldos_por_metodo || []).map((s) => ({ ...s, saldo_actual: null }))
+        if (formatted.sesion_abierta) {
+          formatted.sesion_abierta.monto_inicial = null
+          formatted.sesion_abierta.monto_sistema = null
+          formatted.sesion_abierta.saldos_apertura = null
+        }
+      }
+      return formatted
+    })
   }
 
   /**
@@ -349,6 +420,12 @@ class CajaChicaService {
         monto_minimo_sustento: minSustentoInt,
         porcentaje_alerta_reposicion: pctAlerta,
         activo: true,
+      })
+
+      await repo.reemplazarSaldoMetodoTx(tx, {
+        cajaChicaId: caja.id,
+        metodoPagoId: METODO_EFECTIVO,
+        nuevoSaldoInt: montoActualInt,
       })
 
       await repo.insertarAuditoriaTx(tx, {
@@ -533,11 +610,18 @@ class CajaChicaService {
         )
       }
 
+      const saldosRows = await repo.obtenerSaldosCajaForUpdateTx(tx, caja.id, caja.monto_actual)
+      const saldosApertura = {}
+      for (const s of saldosRows) {
+        saldosApertura[String(s.metodo_pago_id)] = Number(s.saldo_actual || 0)
+      }
+
       const nuevaSesion = await repo.crearSesionTx(tx, {
         branch_id: branchId,
         caja_chica_id: caja.id,
         usuario_id: user.id,
         monto_inicial: caja.monto_actual,
+        saldos_apertura: saldosApertura,
         monto_gastado: 0,
         monto_reembolsado: 0,
         estado: 'ABIERTA',
@@ -723,6 +807,7 @@ class CajaChicaService {
         }
       }
 
+      const metodoNorm = normalizarMetodoPagoCajaChica(metodoPagoId)
       const politicaRes = validarPoliticasEgreso({
         totalInt,
         caja,
@@ -731,7 +816,7 @@ class CajaChicaService {
         bloqueaBancarizacion,
         tieneComprobante,
         tieneAdjunto,
-        esEfectivo: esMetodoEfectivo(metodoPagoId),
+        esEfectivo: esMetodoEfectivo(metodoNorm),
         factor,
       })
 
@@ -771,6 +856,20 @@ class CajaChicaService {
         )
       }
 
+      await repo.obtenerSaldosCajaForUpdateTx(tx, caja.id, caja.monto_actual)
+      const ajusteSaldo = await repo.ajustarSaldoMetodoTx(tx, {
+        cajaChicaId: caja.id,
+        metodoPagoId: metodoNorm,
+        deltaInt: -totalInt,
+      })
+      if (!ajusteSaldo.ok) {
+        throw createError(
+          400,
+          `Saldo insuficiente en el método de pago seleccionado (${toPrecioVisual(ajusteSaldo.saldo_actual, factor)} disponible, solicitado ${toPrecioVisual(totalInt, factor)}) (R90/R190)`,
+          'CAJA_CHICA_SALDO_METODO_INSUFICIENTE'
+        )
+      }
+
       const saldoAnterior = caja.monto_actual
       const saldoNuevo = saldoAnterior - totalInt
       const nuevoGastado = (Number(sesion.monto_gastado) || 0) + totalInt
@@ -784,7 +883,7 @@ class CajaChicaService {
         tipo_comprobante_id: tipoComprobanteId || null,
         serie: serie ? String(serie).trim().toUpperCase() : null,
         correlativo: correlativo ? String(correlativo).trim() : null,
-        metodo_pago_id: metodoPagoId || METODO_EFECTIVO,
+        metodo_pago_id: metodoNorm,
         banco_id: null,
         numero_operacion: null,
         proveedor_id: proveedorId || null,
@@ -885,6 +984,11 @@ class CajaChicaService {
       metodoPagoId = METODO_EFECTIVO,
       bancoId,
       numeroOperacion,
+      categoriaId,
+      areaDestino,
+      fechaComprobante,
+      fotoComprobante,
+      archivoPdf,
       observacion,
       idempotencyKey,
     } = payload
@@ -893,7 +997,7 @@ class CajaChicaService {
     if (!TIPOS_INGRESO_PERMITIDOS.has(tipoNorm)) {
       throw createError(
         400,
-        'Tipo de ingreso inválido. Use REEMBOLSO, DEVOLUCION o EXTORNO (R91)',
+        'Tipo de ingreso inválido. Use REEMBOLSO, INGRESO, DEVOLUCION o EXTORNO (R91)',
         'CAJA_CHICA_TIPO_INGRESO_INVALIDO'
       )
     }
@@ -914,13 +1018,25 @@ class CajaChicaService {
       )
     }
 
+    const metodoNorm =
+      tipoNorm === 'REEMBOLSO' && origenRepNorm === 'CAJA_TURNO'
+        ? METODO_EFECTIVO
+        : normalizarMetodoPagoCajaChica(metodoPagoId)
+
     const requiereDatosBanco =
-      tipoNorm === 'REEMBOLSO' && (origenRepNorm === 'BANCO' || !esMetodoEfectivo(metodoPagoId))
+      tipoNorm === 'REEMBOLSO' && (origenRepNorm === 'BANCO' || !esMetodoEfectivo(metodoNorm))
     if (requiereDatosBanco && (!bancoId || !numeroOperacion || !String(numeroOperacion).trim())) {
       throw createError(
         400,
         'Para reposiciones vía transferencia bancaria se exige banco_id y numero_operacion (R91/R190)',
         'CAJA_CHICA_DATOS_BANCO_REQUERIDOS'
+      )
+    }
+    if (!esMetodoEfectivo(metodoNorm) && (!numeroOperacion || !String(numeroOperacion).trim())) {
+      throw createError(
+        400,
+        'Todo ingreso por medio digital o bancario requiere N° de operación / referencia (R190)',
+        'CAJA_CHICA_OPERACION_REQUERIDA'
       )
     }
 
@@ -930,6 +1046,7 @@ class CajaChicaService {
       throw createError(400, 'El monto del ingreso debe ser mayor a 0 (R91)', 'CAJA_CHICA_MONTO_INVALIDO')
     }
 
+    const fechaCompFinal = fechaComprobante ? String(fechaComprobante).slice(0, 10) : getFechaLimaIso()
     const resultado = await db.transaction(async (tx) => {
       const sesion = await repo.obtenerSesionForUpdate(tx, sesionId, branchId)
       if (!sesion) throw createError(404, 'Sesión de caja chica no encontrada', 'CAJA_CHICA_SESION_NOT_FOUND')
@@ -939,6 +1056,22 @@ class CajaChicaService {
 
       const caja = await repo.obtenerCajaForUpdate(tx, sesion.caja_chica_id, branchId)
       validarAutorizacionResponsable(caja, user)
+
+      if (bancoId) {
+        const banco = await repo.obtenerBancoActivoTx(tx, bancoId, branchId)
+        if (!banco) {
+          throw createError(400, 'La cuenta bancaria seleccionada no existe o no pertenece a la sucursal (R190)', 'CAJA_CHICA_BANCO_INVALIDO')
+        }
+        if (banco.tipo_moneda && String(banco.tipo_moneda).toUpperCase() !== String(caja.moneda_id || 'PEN').toUpperCase()) {
+          throw createError(
+            400,
+            `La moneda de la cuenta bancaria (${banco.tipo_moneda}) no coincide con la moneda de la caja chica (${caja.moneda_id}) (R201)`,
+            'CAJA_CHICA_MONEDA_BANCO_DIFERENTE'
+          )
+        }
+      }
+
+      await repo.obtenerSaldosCajaForUpdateTx(tx, caja.id, caja.monto_actual)
 
       const saldoAnterior = caja.monto_actual
       const saldoNuevo = saldoAnterior + totalInt
@@ -1013,7 +1146,10 @@ class CajaChicaService {
         cajaMovimientoOrigenId = movPos.id
       }
 
-      const nuevoReembolsado = (Number(sesion.monto_reembolsado) || 0) + totalInt
+      const nuevoReembolsado =
+        tipoNorm === 'REEMBOLSO'
+          ? (Number(sesion.monto_reembolsado) || 0) + totalInt
+          : Number(sesion.monto_reembolsado) || 0
 
       const movimiento = await repo.insertarMovimientoTx(tx, {
         branch_id: branchId,
@@ -1021,22 +1157,34 @@ class CajaChicaService {
         usuario_id: user.id,
         tipo_movimiento: tipoNorm,
         comprobante_id: null,
-        metodo_pago_id: metodoPagoId || METODO_EFECTIVO,
+        metodo_pago_id: metodoNorm,
         banco_id: bancoId || null,
         numero_operacion: numeroOperacion ? String(numeroOperacion).trim() : null,
         origen_reposicion: tipoNorm === 'REEMBOLSO' ? origenRepNorm : null,
         caja_movimiento_origen_id: cajaMovimientoOrigenId,
+        categoria_id: categoriaId || null,
+        area_destino: areaDestino ? String(areaDestino).trim() : null,
+        fecha_comprobante: fechaCompFinal,
         subtotal: 0,
         igv: 0,
         total: totalInt,
         concepto: String(concepto).trim(),
+        foto_comprobante: fotoComprobante || null,
+        archivo_pdf: archivoPdf || null,
         observacion: observacion ? String(observacion).trim() : null,
         idempotency_key: idempotencyKey || null,
         estado: 'APROBADO',
       })
 
+      await repo.ajustarSaldoMetodoTx(tx, {
+        cajaChicaId: caja.id,
+        metodoPagoId: metodoNorm,
+        deltaInt: totalInt,
+      })
       await repo.actualizarCajaTx(tx, caja.id, { monto_actual: saldoNuevo })
-      await repo.actualizarSesionTx(tx, sesion.id, { monto_reembolsado: nuevoReembolsado })
+      if (tipoNorm === 'REEMBOLSO') {
+        await repo.actualizarSesionTx(tx, sesion.id, { monto_reembolsado: nuevoReembolsado })
+      }
 
       await repo.insertarAuditoriaTx(tx, {
         branch_id: branchId,
@@ -1079,6 +1227,7 @@ class CajaChicaService {
     return {
       movimiento: formatearMovimientoVisual(resultado.movimiento, factor),
       saldo_actual: toPrecioVisual(resultado.saldoNuevo, factor),
+      excede_fondo_fijo: resultado.saldoNuevo > resultado.caja.monto_fondo_fijo,
     }
   }
 
@@ -1103,6 +1252,7 @@ class CajaChicaService {
       validarAutorizacionResponsable(caja, user)
 
       const esEgreso = movimiento.tipo_movimiento === 'EGRESO'
+      const metodoMov = normalizarMetodoPagoCajaChica(movimiento.metodo_pago_id)
       const saldoAnterior = caja.monto_actual
       const saldoNuevo = esEgreso ? saldoAnterior + movimiento.total : saldoAnterior - movimiento.total
 
@@ -1112,6 +1262,62 @@ class CajaChicaService {
           'No se puede anular este ingreso porque el efectivo ya fue gastado y dejaría saldo negativo (R90/R94)',
           'CAJA_CHICA_SALDO_NEGATIVO_ANULACION'
         )
+      }
+
+      await repo.obtenerSaldosCajaForUpdateTx(tx, caja.id, caja.monto_actual)
+      const ajusteSaldo = await repo.ajustarSaldoMetodoTx(tx, {
+        cajaChicaId: caja.id,
+        metodoPagoId: metodoMov,
+        deltaInt: esEgreso ? movimiento.total : -movimiento.total,
+      })
+      if (!ajusteSaldo.ok) {
+        throw createError(
+          409,
+          'No se puede anular este ingreso porque el sub-saldo del método de pago ya fue gastado y dejaría saldo negativo (R90/R94/R190)',
+          'CAJA_CHICA_SALDO_NEGATIVO_ANULACION'
+        )
+      }
+
+      // R202: Si se anula una reposición originada en CAJA_TURNO, revertir atómicamente en el turno POS abierto
+      let cajaMovimientoReversionId = null
+      if (
+        movimiento.tipo_movimiento === 'REEMBOLSO' &&
+        movimiento.origen_reposicion === 'CAJA_TURNO' &&
+        movimiento.caja_movimiento_origen_id
+      ) {
+        const [movPosOrigen] = await tx
+          .select()
+          .from(schema.caja_movimientos)
+          .where(eq(schema.caja_movimientos.id, movimiento.caja_movimiento_origen_id))
+          .limit(1)
+        if (movPosOrigen) {
+          const [turnoPos] = await tx
+            .select()
+            .from(schema.caja_turnos)
+            .where(eq(schema.caja_turnos.id, movPosOrigen.caja_turno_id))
+            .for('update')
+            .limit(1)
+          if (!turnoPos || turnoPos.estado !== 'ABIERTA') {
+            throw createError(
+              409,
+              'No se puede anular esta reposición porque el turno de Caja POS de origen ya fue cerrado (R202)',
+              'CAJA_TURNO_ORIGEN_CERRADO'
+            )
+          }
+          const [revPos] = await tx
+            .insert(schema.caja_movimientos)
+            .values({
+              branch_id: branchId,
+              caja_turno_id: turnoPos.id,
+              usuario_id: user.id,
+              tipo_movimiento: 'INGRESO',
+              concepto: `REVERSION REPOSICION CAJA CHICA: ${caja.nombre}`,
+              monto_total: movimiento.total,
+              observacion: `Anulación en Caja Chica: ${String(motivo).trim()}`,
+            })
+            .returning({ id: schema.caja_movimientos.id })
+          cajaMovimientoReversionId = revPos.id
+        }
       }
 
       const observacionNueva = [movimiento.observacion, `ANULADO: ${String(motivo).trim()}`]
@@ -1128,7 +1334,7 @@ class CajaChicaService {
       if (esEgreso) {
         const nuevoGastado = Math.max(0, (Number(sesion.monto_gastado) || 0) - movimiento.total)
         await repo.actualizarSesionTx(tx, sesion.id, { monto_gastado: nuevoGastado })
-      } else {
+      } else if (movimiento.tipo_movimiento === 'REEMBOLSO') {
         const nuevoReembolsado = Math.max(0, (Number(sesion.monto_reembolsado) || 0) - movimiento.total)
         await repo.actualizarSesionTx(tx, sesion.id, { monto_reembolsado: nuevoReembolsado })
       }
@@ -1149,6 +1355,8 @@ class CajaChicaService {
         metadata: {
           tipo_movimiento_original: movimiento.tipo_movimiento,
           concepto_original: movimiento.concepto,
+          metodo_pago_id: metodoMov,
+          caja_movimiento_reversion_id: cajaMovimientoReversionId,
         },
         ip_origen: ipOrigen || null,
       })
@@ -1216,16 +1424,67 @@ class CajaChicaService {
       const caja = await repo.obtenerCajaForUpdate(tx, sesion.caja_chica_id, branchId)
       validarAutorizacionResponsable(caja, user)
 
+      const valesPendientesCount = await repo.contarValesPendientesSesionTx(tx, sesion.id)
+      if (valesPendientesCount > 0) {
+        throw createError(
+          409,
+          `No se puede cerrar la sesión mientras existan ${valesPendientesCount} vale(s) provisional(es) en estado ENTREGADO. Ríndalos o anúlelos antes de cerrar (R200)`,
+          'CAJA_CHICA_VALES_PENDIENTES_CIERRE'
+        )
+      }
+
       const montoValesPendientes = await repo.sumarValesPendientesSesionTx(tx, sesion.id)
-      const resumen = calcularConciliacionArqueoConVales({
-        montoInicial: sesion.monto_inicial,
-        montoReembolsado: sesion.monto_reembolsado,
-        montoGastado: sesion.monto_gastado,
-        montoDeclarado: declaradoInt,
-        montoValesPendientes,
+      const montoOtrosIngresos = await repo.sumarOtrosIngresosSesionTx(tx, sesion.id)
+      await repo.obtenerSaldosCajaForUpdateTx(tx, caja.id, caja.monto_actual)
+
+      const saldosAperturaRaw =
+        sesion.saldos_apertura && typeof sesion.saldos_apertura === 'object' && Object.keys(sesion.saldos_apertura).length > 0
+          ? sesion.saldos_apertura
+          : { [METODO_EFECTIVO]: Number(sesion.monto_inicial || 0) }
+      const saldosApertura = {}
+      for (const [k, v] of Object.entries(saldosAperturaRaw)) {
+        const keyNorm = normalizarMetodoPagoCajaChica(k)
+        saldosApertura[keyNorm] = (saldosApertura[keyNorm] || 0) + Number(v || 0)
+      }
+
+      const resumenMetodos = await repo.resumirMovimientosPorMetodoSesionTx(tx, sesion.id)
+      const netosMap = {}
+      for (const m of resumenMetodos) {
+        const keyNorm = normalizarMetodoPagoCajaChica(m.metodo_pago_id)
+        netosMap[keyNorm] = (netosMap[keyNorm] || 0) + Number(m.neto || 0)
+      }
+
+      const declaradosPorMetodo = {}
+      for (const t of Array.isArray(totalesMetodos) ? totalesMetodos : []) {
+        const keyNorm = normalizarMetodoPagoCajaChica(t.metodo_pago_id)
+        const valInt = toPrecioInt(t.monto_declarado ?? 0, factor)
+        if (valInt < 0) {
+          throw createError(400, 'El monto declarado por método no puede ser negativo (R93)', 'CAJA_CHICA_DECLARADO_INVALIDO')
+        }
+        declaradosPorMetodo[keyNorm] = valInt
+      }
+
+      const conciliaciones = calcularConciliacionMultiMetodoCajaChica({
+        saldosApertura,
+        movimientosNetosPorMetodo: netosMap,
+        declaradosPorMetodo,
+        metodoEfectivoId: METODO_EFECTIVO,
+        declaradoEfectivoInt: declaradoInt,
       })
 
-      if (resumen.monto_declarado === 0 && resumen.monto_sistema > 0 && (!observacion || !String(observacion).trim())) {
+      const totalSistemaGlobal = conciliaciones.reduce((acc, c) => acc + c.monto_sistema, 0)
+      const totalDeclaradoGlobal = conciliaciones.reduce((acc, c) => acc + c.monto_declarado, 0)
+      const diferenciaGlobal = totalDeclaradoGlobal - totalSistemaGlobal
+      const resumen = {
+        monto_sistema: totalSistemaGlobal,
+        monto_declarado: totalDeclaradoGlobal,
+        monto_vales_pendientes: montoValesPendientes,
+        diferencia: diferenciaGlobal,
+        estado_arqueo: clasificarEstadoArqueo(diferenciaGlobal),
+      }
+
+      const requiereJustificacionCero = conciliaciones.some((c) => c.monto_declarado === 0 && c.monto_sistema > 0)
+      if (requiereJustificacionCero && (!observacion || !String(observacion).trim())) {
         throw createError(
           400,
           'No se permite declarar monto_declarado = 0 cuando existe saldo teórico en sistema sin una observación justificatoria (R93)',
@@ -1233,10 +1492,11 @@ class CajaChicaService {
         )
       }
 
-      if (resumen.diferencia !== 0 && (!observacion || !String(observacion).trim())) {
+      const hayDiferenciaEnAlgunMetodo = conciliaciones.some((c) => c.diferencia !== 0)
+      if (hayDiferenciaEnAlgunMetodo && (!observacion || !String(observacion).trim())) {
         throw createError(
           400,
-          'Debe ingresar una observación justificatoria cuando el cierre tenga faltante o sobrante (R193)',
+          'Debe ingresar una observación justificatoria cuando el cierre tenga faltante o sobrante en algún método de pago (R193)',
           'CAJA_CHICA_OBS_DIFERENCIA_REQUERIDA'
         )
       }
@@ -1252,28 +1512,39 @@ class CajaChicaService {
       const saldoAnteriorCaja = caja.monto_actual
       let movimientoAjuste = null
 
-      if (resumen.diferencia !== 0) {
-        const esFaltante = resumen.diferencia < 0
-        const montoAjuste = Math.abs(resumen.diferencia)
-        movimientoAjuste = await repo.insertarMovimientoTx(tx, {
-          branch_id: branchId,
-          caja_chica_sesion_id: sesion.id,
-          usuario_id: user.id,
-          tipo_movimiento: esFaltante ? 'AJUSTE_FALTANTE' : 'AJUSTE_SOBRANTE',
-          metodo_pago_id: metodoPagoId || METODO_EFECTIVO,
-          subtotal: 0,
-          igv: 0,
-          total: montoAjuste,
-          concepto: esFaltante
-            ? `Ajuste por faltante al cierre (${resolucionNorm})`
-            : `Ajuste por sobrante al cierre (${resolucionNorm})`,
-          observacion: obsFinal || null,
-          resolucion_diferencia: resolucionNorm,
-          estado: 'APROBADO',
+      for (const c of conciliaciones) {
+        if (c.diferencia !== 0) {
+          const esFaltante = c.diferencia < 0
+          const montoAjuste = Math.abs(c.diferencia)
+          const movAj = await repo.insertarMovimientoTx(tx, {
+            branch_id: branchId,
+            caja_chica_sesion_id: sesion.id,
+            usuario_id: user.id,
+            tipo_movimiento: esFaltante ? 'AJUSTE_FALTANTE' : 'AJUSTE_SOBRANTE',
+            metodo_pago_id: c.metodo_pago_id,
+            estado_revision: 'REVISADO',
+            subtotal: 0,
+            igv: 0,
+            total: montoAjuste,
+            concepto: esFaltante
+              ? `Ajuste por faltante al cierre método ${c.metodo_pago_id} (${resolucionNorm})`
+              : `Ajuste por sobrante al cierre método ${c.metodo_pago_id} (${resolucionNorm})`,
+            observacion: obsFinal || null,
+            resolucion_diferencia: resolucionNorm,
+            estado: 'APROBADO',
+          })
+          if (!movimientoAjuste) movimientoAjuste = movAj
+        }
+        await repo.reemplazarSaldoMetodoTx(tx, {
+          cajaChicaId: caja.id,
+          metodoPagoId: c.metodo_pago_id,
+          nuevoSaldoInt: c.monto_declarado,
         })
+      }
 
+      if (hayDiferenciaEnAlgunMetodo || saldoAnteriorCaja !== totalDeclaradoGlobal) {
         // R193: Sincronizar saldo físico real para eliminar dinero fantasma en la siguiente apertura
-        await repo.actualizarCajaTx(tx, caja.id, { monto_actual: resumen.monto_declarado })
+        await repo.actualizarCajaTx(tx, caja.id, { monto_actual: totalDeclaradoGlobal })
       }
 
       if (filasArqueo.length > 0) {
@@ -1288,43 +1559,16 @@ class CajaChicaService {
         )
       }
 
-      const metodoPrincipal = metodoPagoId || METODO_EFECTIVO
-      const declaradosMap = new Map(
-        (Array.isArray(totalesMetodos) ? totalesMetodos : []).map((t) => [
-          String(t.metodo_pago_id || '').trim(),
-          toPrecioInt(t.monto_declarado ?? 0, factor),
-        ])
-      )
-      const resumenMetodos = await repo.resumirMovimientosPorMetodoSesionTx(tx, sesion.id)
-      const filasTotales = [
-        {
-          caja_chica_sesion_id: sesion.id,
-          metodo_pago_id: metodoPrincipal,
-          monto_sistema: resumen.monto_sistema,
-          monto_declarado: resumen.monto_declarado,
-          monto_vales_pendientes: resumen.monto_vales_pendientes,
-          diferencia: resumen.diferencia,
-          resolucion_diferencia: resumen.diferencia !== 0 ? resolucionNorm : null,
-          observacion: obsFinal || null,
-        },
-      ]
-      for (const m of resumenMetodos) {
-        const codigo = String(m.metodo_pago_id || '').trim()
-        if (!codigo || esMetodoEfectivo(codigo) || codigo === metodoPrincipal) continue
-        const montoSisMetodo = Number(m.neto || 0)
-        const montoDecMetodo = declaradosMap.has(codigo) ? declaradosMap.get(codigo) : montoSisMetodo
-        const diffMetodo = montoDecMetodo - montoSisMetodo
-        filasTotales.push({
-          caja_chica_sesion_id: sesion.id,
-          metodo_pago_id: codigo,
-          monto_sistema: montoSisMetodo,
-          monto_declarado: montoDecMetodo,
-          monto_vales_pendientes: 0,
-          diferencia: diffMetodo,
-          resolucion_diferencia: diffMetodo !== 0 ? resolucionNorm : null,
-          observacion: obsFinal || null,
-        })
-      }
+      const filasTotales = conciliaciones.map((c) => ({
+        caja_chica_sesion_id: sesion.id,
+        metodo_pago_id: c.metodo_pago_id,
+        monto_sistema: c.monto_sistema,
+        monto_declarado: c.monto_declarado,
+        monto_vales_pendientes: c.metodo_pago_id === METODO_EFECTIVO ? montoValesPendientes : 0,
+        diferencia: c.diferencia,
+        resolucion_diferencia: c.diferencia !== 0 ? resolucionNorm : null,
+        observacion: obsFinal || null,
+      }))
 
       const totalesGuardados = await repo.insertarTotalesTx(tx, filasTotales)
       const totalGuardado = totalesGuardados[0]
@@ -1344,6 +1588,7 @@ class CajaChicaService {
         motivo: obsFinal || 'Cierre y rendición de sesión de caja chica',
         metadata: {
           monto_sistema: resumen.monto_sistema,
+          monto_otros_ingresos: montoOtrosIngresos,
           monto_declarado: resumen.monto_declarado,
           monto_vales_pendientes: resumen.monto_vales_pendientes,
           diferencia: resumen.diferencia,
@@ -1360,7 +1605,7 @@ class CajaChicaService {
         ip_origen: ipOrigen || null,
       })
 
-      return { sesionCerrada, totalGuardado, resumen }
+      return { sesionCerrada: { ...sesionCerrada, monto_otros_ingresos: montoOtrosIngresos }, totalGuardado, resumen }
     })
 
     return {
@@ -1375,10 +1620,19 @@ class CajaChicaService {
     }
   }
 
-  async listarSesiones(filtros) {
+  async listarSesiones(filtros, user = null) {
     const { factorPrecio: factor } = await getFactores()
     const rows = await repo.listarSesiones(filtros)
-    return rows.map((r) => formatearSesionVisual(r, factor))
+    const verTotales = user ? puedeVerTotalesCierre(user) : true
+    return rows.map((r) => {
+      const formatted = formatearSesionVisual(r, factor)
+      if (!verTotales && r.estado === 'ABIERTA') {
+        formatted.monto_inicial = null
+        formatted.monto_sistema = null
+        formatted.saldos_apertura = null
+      }
+      return formatted
+    })
   }
 
   async obtenerDetalleSesion({ branchId, sesionId, user = null }) {
@@ -1386,25 +1640,36 @@ class CajaChicaService {
     const sesion = await repo.obtenerSesionPorId(db, sesionId, branchId)
     if (!sesion) throw createError(404, 'Sesión de caja chica no encontrada', 'CAJA_CHICA_SESION_NOT_FOUND')
 
-    const [movimientos, arqueos, totales, vales] = await Promise.all([
+    const [movimientos, arqueos, totales, vales, saldosMap] = await Promise.all([
       repo.listarMovimientos({ branchId, sesionId, limit: 200 }),
       repo.listarArqueosPorSesion(db, sesionId),
       repo.listarTotalesPorSesion(db, sesionId),
       repo.listarVales({ branchId, sesionId, limit: 100 }),
+      repo.listarSaldosPorCajas(db, [sesion.caja_chica_id]),
     ])
 
     const verTotales = user ? puedeVerTotalesCierre(user) : true
     const sesionVisual = formatearSesionVisual(sesion, factor)
+    const saldosRaw = saldosMap.get(sesion.caja_chica_id) || []
+    const saldosVisual = formatearSaldosVisual(saldosRaw, factor)
+    const efectivoRow = saldosVisual.find((s) => esMetodoEfectivo(s.metodo_pago_id))
     const montoValesPendInt = vales
       .filter((v) => v.estado === 'ENTREGADO')
       .reduce((acc, v) => acc + (Number(v.monto_entregado) || 0), 0)
     if (sesion.estado === 'ABIERTA' && !verTotales) {
+      sesionVisual.monto_inicial = null
       sesionVisual.monto_sistema = null
+      sesionVisual.saldos_apertura = null
     }
 
     return {
       puede_ver_totales_cierre: verTotales,
       sesion: sesionVisual,
+      saldos_por_metodo:
+        sesion.estado === 'ABIERTA' && !verTotales
+          ? saldosVisual.map((s) => ({ ...s, saldo_actual: null }))
+          : saldosVisual,
+      efectivo_disponible: sesion.estado === 'ABIERTA' && !verTotales ? null : Number(efectivoRow?.saldo_actual || 0),
       monto_vales_pendientes: toPrecioVisual(montoValesPendInt, factor),
       vales: vales.map((v) => formatearValeVisual(v, factor)),
       movimientos: movimientos.map((m) => formatearMovimientoVisual(m, factor)),
@@ -1447,9 +1712,11 @@ class CajaChicaService {
     }
 
     return sesiones.map((s) => {
+      const montoOtrosIngresosInt = Number(s.monto_otros_ingresos || 0)
       const montoSistemaInt = calcularSaldoSistemaCaja({
         montoInicial: s.monto_inicial,
         montoReembolsado: s.monto_reembolsado,
+        montoOtrosIngresos: montoOtrosIngresosInt,
         montoGastado: s.monto_gastado,
       })
       const cierre = totalesPorSesion.get(s.id) || null
@@ -1465,6 +1732,7 @@ class CajaChicaService {
         monto_fondo_fijo: toPrecioVisual(s.monto_fondo_fijo, factor),
         monto_inicial: toPrecioVisual(s.monto_inicial, factor),
         total_reposiciones: toPrecioVisual(s.monto_reembolsado, factor),
+        total_otros_ingresos: toPrecioVisual(montoOtrosIngresosInt, factor),
         total_gastos: toPrecioVisual(s.monto_gastado, factor),
         saldo_teorico: toPrecioVisual(montoSistemaInt, factor),
         arqueo_declarado: cierre ? toPrecioVisual(cierre.monto_declarado, factor) : null,
@@ -1514,10 +1782,18 @@ class CajaChicaService {
     }
   }
 
-  async listarAuditoria(filtros) {
+  async listarAuditoria(filtros, user = null) {
     const { factorPrecio: factor } = await getFactores()
     const rows = await repo.listarAuditoria(filtros)
-    return rows.map((r) => formatearAuditoriaVisual(r, factor))
+    const verTotales = user ? puedeVerTotalesCierre(user) : true
+    return rows.map((r) => {
+      const formatted = formatearAuditoriaVisual(r, factor)
+      if (!verTotales && r.sesion_estado === 'ABIERTA') {
+        formatted.saldo_anterior = null
+        formatted.saldo_nuevo = null
+      }
+      return formatted
+    })
   }
 
   /**
@@ -1556,16 +1832,21 @@ class CajaChicaService {
       const caja = await repo.obtenerCajaForUpdate(tx, sesion.caja_chica_id, branchId)
       validarAutorizacionResponsable(caja, user)
 
-      if (montoInt > caja.monto_actual) {
+      await repo.obtenerSaldosCajaForUpdateTx(tx, caja.id, caja.monto_actual)
+      const ajusteEf = await repo.ajustarSaldoMetodoTx(tx, {
+        cajaChicaId: caja.id,
+        metodoPagoId: METODO_EFECTIVO,
+        deltaInt: -montoInt,
+      })
+      if (!ajusteEf.ok || montoInt > caja.monto_actual) {
         throw createError(
           400,
-          `Efectivo insuficiente en caja chica (${toPrecioVisual(caja.monto_actual, factor)}) para entregar el vale (R200)`,
+          `Efectivo físico insuficiente en caja chica (${toPrecioVisual(ajusteEf.saldo_actual ?? caja.monto_actual, factor)}) para entregar el vale (R200)`,
           'CAJA_CHICA_SALDO_INSUFICIENTE'
         )
       }
 
-      const seq = (await repo.contarValesBranchTx(tx, branchId)) + 1
-      const correlativo = `VALE-CC-${String(seq).padStart(4, '0')}`
+      const correlativo = await repo.generarSiguienteCorrelativoValeTx(tx, branchId)
       const saldoAnterior = caja.monto_actual
       const saldoNuevo = saldoAnterior - montoInt
 
@@ -1606,8 +1887,33 @@ class CajaChicaService {
         ip_origen: ipOrigen || null,
       })
 
-      return { vale, saldoNuevo }
+      return { vale, saldoNuevo, caja }
     })
+
+    const pctAlerta = Number(res.caja.porcentaje_alerta_reposicion || 0)
+    const simboloAlerta = String(res.caja.moneda_id || 'PEN').toUpperCase() === 'USD' ? 'US$' : 'S/'
+    const umbralAlertaInt = Math.round((Number(res.caja.monto_fondo_fijo || 0) * pctAlerta) / 100)
+    if (pctAlerta > 0 && res.saldoNuevo <= umbralAlertaInt) {
+      const empId = user?.empresa_id || (await repo.obtenerEmpresaIdPorBranch(db, branchId))
+      await notificacionesService.emitirSeguro({
+        empresaId: empId,
+        branchId,
+        categoria: 'CAJA_CHICA_SALDO_MINIMO',
+        severidad: res.saldoNuevo === 0 ? 'CRITICAL' : 'WARNING',
+        tipo: res.saldoNuevo === 0 ? 'error' : 'warning',
+        titulo: `Saldo bajo en Caja Chica: ${res.caja.nombre}`,
+        mensaje: `Saldo disponible ${simboloAlerta} ${toPrecioVisual(res.saldoNuevo, factor)} (umbral ${pctAlerta}%: ${simboloAlerta} ${toPrecioVisual(umbralAlertaInt, factor)}). Requiere reposición.`,
+        entidadTipo: 'caja_chica',
+        entidadId: res.caja.id,
+        claveDeduplicacion: `CC_SALDO_MIN:${res.caja.id}`,
+        accionUrl: '/caja-chica',
+        metadata: {
+          caja_chica_id: res.caja.id,
+          saldo_actual: toPrecioVisual(res.saldoNuevo, factor),
+          fondo_fijo: toPrecioVisual(res.caja.monto_fondo_fijo, factor),
+        },
+      })
+    }
 
     return { vale: formatearValeVisual(res.vale, factor), saldo_actual: toPrecioVisual(res.saldoNuevo, factor) }
   }
@@ -1664,14 +1970,40 @@ class CajaChicaService {
         )
       }
 
+      if (liq.delta_efectivo_caja !== 0) {
+        await repo.obtenerSaldosCajaForUpdateTx(tx, caja.id, caja.monto_actual)
+        const ajVale = await repo.ajustarSaldoMetodoTx(tx, {
+          cajaChicaId: caja.id,
+          metodoPagoId: METODO_EFECTIVO,
+          deltaInt: liq.delta_efectivo_caja,
+        })
+        if (!ajVale.ok) {
+          throw createError(
+            400,
+            'Efectivo físico insuficiente en caja chica para cubrir el reembolso adicional del vale (R200)',
+            'CAJA_CHICA_SALDO_METODO_INSUFICIENTE'
+          )
+        }
+      }
+
       const movimientosCreados = []
+      const comprobantesBatch = new Set()
       for (let i = 0; i < itemsParsed.length; i++) {
         const it = itemsParsed[i]
         const tieneComp = Boolean(it.tipo_comprobante_id && it.serie && it.correlativo)
         const tieneAdj = Boolean(it.foto_comprobante || it.archivo_pdf)
+        let categoria = null
+        if (it.categoria_id) {
+          categoria = await repo.obtenerCategoriaPorId(tx, it.categoria_id, empresaIdResuelta)
+          if (!categoria || !categoria.activo) {
+            throw createError(400, `Categoría de gasto inválida o inactiva en gasto #${i + 1} (R197)`, 'CAJA_CHICA_CAT_INVALIDA')
+          }
+        }
+
         validarPoliticasEgreso({
           totalInt: it.totalInt,
           caja,
+          categoria,
           user,
           bloqueaBancarizacion,
           tieneComprobante: tieneComp,
@@ -1679,6 +2011,38 @@ class CajaChicaService {
           esEfectivo: true,
           factor,
         })
+
+        let rucFinal = it.proveedor_ruc ? String(it.proveedor_ruc).trim() : null
+        if (!rucFinal && it.proveedor_id) {
+          const [prov] = await tx
+            .select({ ruc: schema.proveedores.ruc })
+            .from(schema.proveedores)
+            .where(eq(schema.proveedores.id, it.proveedor_id))
+            .limit(1)
+          rucFinal = prov?.ruc || null
+        }
+
+        if (it.tipo_comprobante_id && TIPOS_COMPROBANTE_FORMAL.has(String(it.tipo_comprobante_id).trim()) && it.serie && it.correlativo && rucFinal) {
+          const batchKey = `${rucFinal}|${String(it.tipo_comprobante_id).trim()}|${String(it.serie).trim().toUpperCase()}|${String(it.correlativo).trim()}`
+          if (comprobantesBatch.has(batchKey)) {
+            throw createError(409, `Comprobante duplicado dentro de la misma rendición (${it.serie}-${it.correlativo}) (R199)`, 'CAJA_CHICA_COMPROBANTE_DUPLICADO')
+          }
+          comprobantesBatch.add(batchKey)
+          const dup = await repo.buscarComprobanteDuplicadoEmpresaTx(tx, {
+            empresaId: empresaIdResuelta,
+            proveedorRuc: rucFinal,
+            tipoComprobanteId: it.tipo_comprobante_id,
+            serie: it.serie,
+            correlativo: it.correlativo,
+          })
+          if (dup) {
+            throw createError(
+              409,
+              `El comprobante ${it.tipo_comprobante_id} ${String(it.serie).toUpperCase()}-${it.correlativo} del RUC ${rucFinal} ya fue registrado en ${dup.origen === 'COMPRA' ? 'Compras' : 'Caja Chica'} (R199)`,
+              'CAJA_CHICA_COMPROBANTE_DUPLICADO'
+            )
+          }
+        }
 
         const mov = await repo.insertarMovimientoTx(tx, {
           branch_id: branchId,
@@ -1730,7 +2094,6 @@ class CajaChicaService {
       await repo.actualizarCajaTx(tx, caja.id, { monto_actual: saldoNuevo })
       await repo.actualizarSesionTx(tx, sesion.id, {
         monto_gastado: (Number(sesion.monto_gastado) || 0) + totalRendidoInt,
-        monto_reembolsado: (Number(sesion.monto_reembolsado) || 0) + liq.monto_vuelto,
       })
 
       const valeActualizado = await repo.actualizarValeTx(tx, vale.id, {
@@ -1758,8 +2121,38 @@ class CajaChicaService {
         ip_origen: ipOrigen || null,
       })
 
-      return { valeActualizado, movimientosCreados, saldoNuevo }
+      return { valeActualizado, movimientosCreados, saldoNuevo, caja }
     })
+
+    const pctAlerta = Number(res.caja.porcentaje_alerta_reposicion || 0)
+    const simboloAlerta = String(res.caja.moneda_id || 'PEN').toUpperCase() === 'USD' ? 'US$' : 'S/'
+    const umbralAlertaInt = Math.round((Number(res.caja.monto_fondo_fijo || 0) * pctAlerta) / 100)
+    if (pctAlerta > 0 && res.saldoNuevo <= umbralAlertaInt) {
+      await notificacionesService.emitirSeguro({
+        empresaId: empresaIdResuelta,
+        branchId,
+        categoria: 'CAJA_CHICA_SALDO_MINIMO',
+        severidad: res.saldoNuevo === 0 ? 'CRITICAL' : 'WARNING',
+        tipo: res.saldoNuevo === 0 ? 'error' : 'warning',
+        titulo: `Saldo bajo en Caja Chica: ${res.caja.nombre}`,
+        mensaje: `Saldo disponible ${simboloAlerta} ${toPrecioVisual(res.saldoNuevo, factor)} (umbral ${pctAlerta}%: ${simboloAlerta} ${toPrecioVisual(umbralAlertaInt, factor)}). Requiere reposición.`,
+        entidadTipo: 'caja_chica',
+        entidadId: res.caja.id,
+        claveDeduplicacion: `CC_SALDO_MIN:${res.caja.id}`,
+        accionUrl: '/caja-chica',
+        metadata: {
+          caja_chica_id: res.caja.id,
+          saldo_actual: toPrecioVisual(res.saldoNuevo, factor),
+          fondo_fijo: toPrecioVisual(res.caja.monto_fondo_fijo, factor),
+        },
+      })
+    } else if (res.saldoNuevo > umbralAlertaInt) {
+      await notificacionesService.autoResolverSeguro({
+        entidadTipo: 'caja_chica',
+        entidadId: res.caja.id,
+        categoria: 'CAJA_CHICA_SALDO_MINIMO',
+      })
+    }
 
     await notificacionesService.autoResolverSeguro({
       entidadTipo: 'caja_chica_vale',
@@ -1795,6 +2188,12 @@ class CajaChicaService {
 
       const saldoAnterior = caja.monto_actual
       const saldoNuevo = saldoAnterior + Number(vale.monto_entregado || 0)
+      await repo.obtenerSaldosCajaForUpdateTx(tx, caja.id, caja.monto_actual)
+      await repo.ajustarSaldoMetodoTx(tx, {
+        cajaChicaId: caja.id,
+        metodoPagoId: METODO_EFECTIVO,
+        deltaInt: Number(vale.monto_entregado || 0),
+      })
       await repo.actualizarCajaTx(tx, caja.id, { monto_actual: saldoNuevo })
 
       const valeAnulado = await repo.actualizarValeTx(tx, vale.id, {
@@ -1834,15 +2233,12 @@ class CajaChicaService {
    * R201: Revisión ligera por administración (PENDIENTE_REVISION | REVISADO | OBSERVADO)
    */
   async revisarMovimiento({ branchId, movimientoId, estadoRevision, notaRevision = null }, user, ipOrigen) {
-    if (!puedeAdministrarCaja(user)) {
-      throw createError(403, 'Se requiere permiso caja_chica.administrar para revisar movimientos (R201)', 'FORBIDDEN')
+    if (!puedeRevisarMovimiento(user)) {
+      throw createError(403, 'Se requiere permiso caja_chica.editar para revisar movimientos (R201)', 'FORBIDDEN')
     }
     const estadoNorm = String(estadoRevision || '').trim().toUpperCase()
     if (!ESTADOS_REVISION_PERMITIDOS.has(estadoNorm)) {
-      throw createError(400, 'estado_revision inválido. Use PENDIENTE_REVISION, REVISADO u OBSERVADO (R201)', 'CAJA_CHICA_REVISION_INVALIDA')
-    }
-    if (estadoNorm === 'OBSERVADO' && (!notaRevision || !String(notaRevision).trim())) {
-      throw createError(400, 'Debe ingresar nota_revision al marcar un gasto como OBSERVADO (R201)', 'CAJA_CHICA_NOTA_REVISION_REQUERIDA')
+      throw createError(400, 'estado_revision inválido. Use REVISADO u OBSERVADO (R201)', 'CAJA_CHICA_REVISION_INVALIDA')
     }
 
     const { factorPrecio: factor } = await getFactores()
@@ -1853,6 +2249,25 @@ class CajaChicaService {
         throw createError(409, 'No se puede revisar un movimiento ANULADO', 'CAJA_CHICA_MOV_YA_ANULADO')
       }
       const sesion = await repo.obtenerSesionForUpdate(tx, mov.caja_chica_sesion_id, branchId)
+      if (!sesion) throw createError(404, 'Sesión de caja chica no encontrada', 'CAJA_CHICA_SESION_NOT_FOUND')
+      if (sesion.estado !== 'ABIERTA' && !puedeAdministrarCaja(user)) {
+        throw createError(
+          409,
+          'Solo administración puede modificar la revisión de una sesión ya CERRADA (R93/R201)',
+          'CAJA_CHICA_SESION_CERRADA'
+        )
+      }
+
+      const caja = await repo.obtenerCajaForUpdate(tx, sesion.caja_chica_id, branchId || mov.branch_id)
+      validarTransicionRevisionCajaChica({
+        estadoActual: mov.estado_revision,
+        estadoNuevo: estadoNorm,
+        notaRevision,
+        puedeAdministrar: puedeAdministrarCaja(user),
+        esMismoUsuarioCreador: mov.usuario_id === user.id,
+        tieneVinculoCompraOCxp: Boolean(mov.compra_id || mov.comprobante_id),
+      })
+
       const movAct = await repo.actualizarRevisionMovimientoTx(tx, mov.id, {
         estado_revision: estadoNorm,
         nota_revision: notaRevision ? String(notaRevision).trim() : null,
@@ -1860,16 +2275,17 @@ class CajaChicaService {
         revisado_at: sql`now()`,
       })
 
+      const saldoActualCaja = Number(caja?.monto_actual || 0)
       await repo.insertarAuditoriaTx(tx, {
-        branch_id: branchId,
+        branch_id: branchId || mov.branch_id,
         caja_chica_id: sesion.caja_chica_id,
         caja_chica_sesion_id: sesion.id,
         movimiento_id: mov.id,
         usuario_id: user.id,
         accion: 'REVISION_MOVIMIENTO',
-        saldo_anterior: 0,
-        monto_afectado: mov.total,
-        saldo_nuevo: 0,
+        saldo_anterior: saldoActualCaja,
+        monto_afectado: 0,
+        saldo_nuevo: saldoActualCaja,
         estado_anterior: mov.estado_revision,
         estado_nuevo: estadoNorm,
         motivo: notaRevision ? String(notaRevision).trim() : `Revisión marcada como ${estadoNorm}`,
@@ -1908,17 +2324,33 @@ class CajaChicaService {
 
       let proveedorId = mov.proveedor_id
       if (!proveedorId && mov.proveedor_ruc) {
+        const rucTrim = String(mov.proveedor_ruc).trim()
         const [prov] = await tx
           .select({ id: schema.proveedores.id })
           .from(schema.proveedores)
-          .where(eq(schema.proveedores.ruc, String(mov.proveedor_ruc).trim()))
+          .where(eq(schema.proveedores.ruc, rucTrim))
           .limit(1)
-        proveedorId = prov?.id || null
+        if (prov?.id) {
+          proveedorId = prov.id
+        } else {
+          const empresaIdProv = user?.empresa_id || (await repo.obtenerEmpresaIdPorBranch(tx, branchId))
+          const [provCreado] = await tx
+            .insert(schema.proveedores)
+            .values({
+              empresa_id: empresaIdProv || null,
+              ruc: rucTrim,
+              razon_social: String(mov.proveedor_nombre || rucTrim).trim().slice(0, 200),
+              es_servicio: true,
+              activo: true,
+            })
+            .returning({ id: schema.proveedores.id })
+          proveedorId = provCreado?.id || null
+        }
       }
       if (!proveedorId) {
         throw createError(
           400,
-          'El gasto debe estar asociado a un proveedor registrado para enviarse a Compras (R203)',
+          'El gasto debe contar con un proveedor (RUC y Razón Social) para enviarse a Compras (R203)',
           'CAJA_CHICA_PROVEEDOR_REQUERIDO'
         )
       }
@@ -1946,8 +2378,17 @@ class CajaChicaService {
       const fechaEmision = mov.fecha_comprobante || getFechaLimaIso()
       const periodo = fechaEmision.slice(0, 7).replace('-', '')
       const totalInt = Number(mov.total || 0)
-      const subtotalInt = Number(mov.subtotal || 0) > 0 ? Number(mov.subtotal) : totalInt
-      const igvInt = Number(mov.igv || 0)
+      let subtotalInt = Number(mov.subtotal || 0)
+      let igvInt = Number(mov.igv || 0)
+      if (subtotalInt === 0 && igvInt === 0 && totalInt > 0) {
+        if (mov.tipo_comprobante_id === '01') {
+          subtotalInt = Math.round(totalInt / 1.18)
+          igvInt = totalInt - subtotalInt
+        } else {
+          subtotalInt = totalInt
+          igvInt = 0
+        }
+      }
 
       const [compraCreada] = await tx
         .insert(schema.compra)
@@ -2023,7 +2464,7 @@ class CajaChicaService {
         caja_chica_sesion_id: sesion.id,
         movimiento_id: mov.id,
         usuario_id: user.id,
-        accion: 'ENVIAR_A_COMPRAS',
+        accion: 'ENVIO_A_COMPRAS',
         saldo_anterior: caja?.monto_actual || 0,
         monto_afectado: totalInt,
         saldo_nuevo: caja?.monto_actual || 0,
@@ -2090,8 +2531,12 @@ module.exports.validarAutorizacionResponsable = validarAutorizacionResponsable
 module.exports.validarDesgloseTributario = validarDesgloseTributario
 module.exports.validarAnulacionMovimiento = validarAnulacionMovimiento
 module.exports.puedeAdministrarCaja = puedeAdministrarCaja
+module.exports.puedeRevisarMovimiento = puedeRevisarMovimiento
 module.exports.esMetodoEfectivo = esMetodoEfectivo
 module.exports.puedeVerTotalesCierre = puedeVerTotalesCierre
 module.exports.validarPoliticasEgreso = validarPoliticasEgreso
 module.exports.calcularLiquidacionVale = calcularLiquidacionVale
 module.exports.calcularConciliacionArqueoConVales = calcularConciliacionArqueoConVales
+module.exports.normalizarMetodoPagoCajaChica = normalizarMetodoPagoCajaChica
+module.exports.validarTransicionRevisionCajaChica = validarTransicionRevisionCajaChica
+module.exports.calcularConciliacionMultiMetodoCajaChica = calcularConciliacionMultiMetodoCajaChica

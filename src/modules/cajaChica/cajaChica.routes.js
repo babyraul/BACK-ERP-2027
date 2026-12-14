@@ -44,7 +44,7 @@ async function cajaChicaRoutes(fastify) {
   fastify.get('/movimientos', { config: { permission: 'caja_chica.ver' } }, controller.listarMovimientos)
   fastify.post('/sesiones/:sesionId/egresos', { preHandler: [idempotency], config: { permission: 'caja_chica.gastar' } }, controller.registrarEgreso)
   fastify.post('/sesiones/:sesionId/ingresos', { preHandler: [idempotency], config: { permission: 'caja_chica.reembolsar' } }, controller.registrarIngreso)
-  fastify.patch('/movimientos/:movimientoId/revision', { config: { permission: 'caja_chica.administrar' } }, controller.revisarMovimiento)
+  fastify.patch('/movimientos/:movimientoId/revision', { config: { permission: 'caja_chica.editar' } }, controller.revisarMovimiento)
   fastify.post('/movimientos/:movimientoId/enviar-a-compras', { preHandler: [idempotency], config: { permission: ['listcompras.crear', 'caja_chica.ver'] } }, controller.enviarMovimientoACompras)
   fastify.post('/movimientos/:movimientoId/anular', { preHandler: [idempotency], config: { permission: 'caja_chica.anular' } }, controller.anularMovimiento)
 

@@ -438,8 +438,18 @@ function validarDesgloseTributario({ subtotalInt, igvInt, totalInt }) {
   }
 }
 
-function calcularSaldoSistemaCaja({ montoInicial = 0, montoReembolsado = 0, montoGastado = 0 } = {}) {
-  return (Number(montoInicial) || 0) + (Number(montoReembolsado) || 0) - (Number(montoGastado) || 0)
+function calcularSaldoSistemaCaja({
+  montoInicial = 0,
+  montoReembolsado = 0,
+  montoOtrosIngresos = 0,
+  montoGastado = 0,
+} = {}) {
+  return (
+    (Number(montoInicial) || 0) +
+    (Number(montoReembolsado) || 0) +
+    (Number(montoOtrosIngresos) || 0) -
+    (Number(montoGastado) || 0)
+  )
 }
 
 function clasificarEstadoArqueo(diferencia = 0) {
@@ -449,9 +459,9 @@ function clasificarEstadoArqueo(diferencia = 0) {
   return 'CUADRADO'
 }
 
-function calcularResumenCierre({ montoInicial, montoReembolsado, montoGastado, montoDeclarado }) {
+function calcularResumenCierre({ montoInicial, montoReembolsado, montoOtrosIngresos = 0, montoGastado, montoDeclarado }) {
   const declarado = Number(montoDeclarado) || 0
-  const monto_sistema = calcularSaldoSistemaCaja({ montoInicial, montoReembolsado, montoGastado })
+  const monto_sistema = calcularSaldoSistemaCaja({ montoInicial, montoReembolsado, montoOtrosIngresos, montoGastado })
   const diferencia = declarado - monto_sistema
   return {
     monto_sistema,
@@ -490,6 +500,142 @@ function normalizarArqueoDenominaciones(arqueos = [], factorPrecio = 100) {
   return { filas, totalDeclaradoInt }
 }
 
+const METODO_EFECTIVO_CANONICO = '1'
+
+function normalizarMetodoPagoCajaChica(metodoPagoId) {
+  if (metodoPagoId === undefined || metodoPagoId === null || String(metodoPagoId).trim() === '') {
+    return METODO_EFECTIVO_CANONICO
+  }
+  const raw = String(metodoPagoId).trim()
+  const upper = raw.toUpperCase()
+  if (upper === '1' || upper === '01' || upper === 'EFECTIVO') {
+    return METODO_EFECTIVO_CANONICO
+  }
+  if (upper === '4' || upper === 'CREDITO' || upper === 'CRÉDITO') {
+    throw createOpError(
+      'El método CREDITO no está permitido en Caja Chica; use únicamente medios líquidos (R190)',
+      400,
+      'CAJA_CHICA_METODO_CREDITO_PROHIBIDO'
+    )
+  }
+  return raw
+}
+
+function validarTransicionRevisionCajaChica({
+  estadoActual = 'PENDIENTE_REVISION',
+  estadoNuevo,
+  notaRevision = null,
+  puedeAdministrar = false,
+  esMismoUsuarioCreador = false,
+  tieneVinculoCompraOCxp = false
+}) {
+  const actual = String(estadoActual || 'PENDIENTE_REVISION').trim().toUpperCase()
+  const nuevo = String(estadoNuevo || '').trim().toUpperCase()
+  const nota = String(notaRevision || '').trim()
+
+  if (!['REVISADO', 'OBSERVADO'].includes(nuevo)) {
+    throw createOpError(
+      'No se permite regresar un movimiento al estado PENDIENTE_REVISION; use REVISADO u OBSERVADO (R201)',
+      409,
+      'CAJA_CHICA_TRANSICION_REVISION_INVALIDA'
+    )
+  }
+
+  if (actual === 'REVISADO') {
+    if (!puedeAdministrar || nuevo !== 'OBSERVADO') {
+      throw createOpError(
+        'Un movimiento REVISADO es inmutable y no puede modificarse operativamente (R201)',
+        409,
+        'CAJA_CHICA_MOVIMIENTO_REVISADO_INMUTABLE'
+      )
+    }
+    if (tieneVinculoCompraOCxp) {
+      throw createOpError(
+        'No se puede reabrir un movimiento REVISADO que ya está vinculado a Compras o Cuentas por Pagar (R201/R203)',
+        409,
+        'CAJA_CHICA_REVISION_BLOQUEADA_COMPRAS'
+      )
+    }
+    if (!nota) {
+      throw createOpError(
+        'Debe ingresar un motivo administrativo en nota_revision para reabrir un movimiento REVISADO (R201)',
+        400,
+        'CAJA_CHICA_NOTA_REVISION_REQUERIDA'
+      )
+    }
+    return { estado_anterior: actual, estado_nuevo: nuevo }
+  }
+
+  if (nuevo === 'OBSERVADO' && !nota) {
+    throw createOpError(
+      'Debe ingresar nota_revision al marcar un movimiento como OBSERVADO (R201)',
+      400,
+      'CAJA_CHICA_NOTA_REVISION_REQUERIDA'
+    )
+  }
+
+  if (actual === 'OBSERVADO' && nuevo === 'REVISADO' && !nota) {
+    throw createOpError(
+      'Ingrese nota de subsanación al aprobar como REVISADO un movimiento previamente OBSERVADO (R201)',
+      400,
+      'CAJA_CHICA_NOTA_SUBSANACION_REQUERIDA'
+    )
+  }
+
+  if (nuevo === 'REVISADO' && esMismoUsuarioCreador && !puedeAdministrar) {
+    throw createOpError(
+      'Segregación de funciones: el usuario que registró el movimiento no puede auto-aprobarlo como REVISADO (R201)',
+      403,
+      'CAJA_CHICA_AUTOREVISION_PROHIBIDA'
+    )
+  }
+
+  return { estado_anterior: actual, estado_nuevo: nuevo }
+}
+
+function calcularConciliacionMultiMetodoCajaChica({
+  saldosApertura = {},
+  movimientosNetosPorMetodo = {},
+  declaradosPorMetodo = {},
+  metodoEfectivoId = METODO_EFECTIVO_CANONICO,
+  declaradoEfectivoInt = 0
+} = {}) {
+  const keys = new Set([metodoEfectivoId])
+  for (const [k, v] of Object.entries(saldosApertura || {})) {
+    if (Number(v || 0) !== 0) keys.add(String(k))
+  }
+  for (const k of Object.keys(movimientosNetosPorMetodo || {})) {
+    keys.add(String(k))
+  }
+  for (const k of Object.keys(declaradosPorMetodo || {})) {
+    keys.add(String(k))
+  }
+
+  return Array.from(keys)
+    .sort((a, b) => (a === metodoEfectivoId ? -1 : b === metodoEfectivoId ? 1 : a.localeCompare(b)))
+    .map((metodoId) => {
+      const aperturaInt = Number(saldosApertura?.[metodoId] || 0)
+      const netoMovInt = Number(movimientosNetosPorMetodo?.[metodoId] || 0)
+      const monto_sistema = aperturaInt + netoMovInt
+      const monto_declarado =
+        metodoId === metodoEfectivoId
+          ? Number(declaradoEfectivoInt || 0)
+          : declaradosPorMetodo?.[metodoId] !== undefined
+            ? Number(declaradosPorMetodo[metodoId])
+            : 0
+      const diferencia = monto_declarado - monto_sistema
+      return {
+        metodo_pago_id: metodoId,
+        saldo_apertura: aperturaInt,
+        neto_movimientos: netoMovInt,
+        monto_sistema,
+        monto_declarado,
+        diferencia,
+        estado_arqueo: clasificarEstadoArqueo(diferencia)
+      }
+    })
+}
+
 module.exports = {
   TASA_IGV,
   MONTO_ICBPER,
@@ -515,5 +661,9 @@ module.exports = {
   calcularSaldoSistemaCaja,
   clasificarEstadoArqueo,
   calcularResumenCierre,
-  normalizarArqueoDenominaciones
+  normalizarArqueoDenominaciones,
+  METODO_EFECTIVO_CANONICO,
+  normalizarMetodoPagoCajaChica,
+  validarTransicionRevisionCajaChica,
+  calcularConciliacionMultiMetodoCajaChica
 }
