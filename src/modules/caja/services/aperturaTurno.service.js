@@ -9,7 +9,7 @@ const { getFactores } = require('../../../utils/factores')
  * Caso de Uso Especializado: Apertura de Turno de Caja
  */
 const aperturaTurnoService = {
-  async aperturarTurno({ identificadorCaja, montoApertura, observacion, branchId, userId, esSuperAdmin }) {
+  async aperturarTurno({ identificadorCaja, montoApertura, observacion, branchId, userId, esSuperAdmin, idempotencyKey = null, ipOrigen = null }) {
     if (!identificadorCaja || identificadorCaja.trim() === '') {
       const error = new Error('El identificador de caja es requerido.')
       error.statusCode = 400
@@ -110,64 +110,90 @@ const aperturaTurnoService = {
       .select({ id: schema.tipo_metodo_pago.id, nombre: schema.tipo_metodo_pago.nombre })
       .from(schema.tipo_metodo_pago)
 
-    // 5. Transacción atómica de apertura
-    return db.transaction(async (tx) => {
-      const { factorPrecio } = await getFactores()
-      const montoEfectivoCentimos = Math.round(montoAperturaNum * factorPrecio)
+    // 5. Transacción atómica de apertura (R211 / R215)
+    try {
+      return await db.transaction(async (tx) => {
+        const { factorPrecio } = await getFactores()
+        const montoEfectivoCentimos = Math.round(montoAperturaNum * factorPrecio)
 
-      const [nuevoTurno] = await tx
-        .insert(schema.caja_turnos)
-        .values({
-          usuario_id: userId,
-          identificador_caja: idenLimpio,
-          branch_id: branchId,
-          fecha_apertura: sql`NOW()`,
-          estado: 'ABIERTA',
-          sincronizado: false,
+        const [nuevoTurno] = await tx
+          .insert(schema.caja_turnos)
+          .values({
+            usuario_id: userId,
+            identificador_caja: idenLimpio,
+            branch_id: branchId,
+            fecha_apertura: sql`NOW()`,
+            estado: 'ABIERTA',
+            observacion_apertura: observacion ? String(observacion).trim() : null,
+            idempotency_key: idempotencyKey || null,
+            sincronizado: false,
+            created_at: sql`NOW()`,
+            updated_at: sql`NOW()`
+          })
+          .returning()
+
+        await tx.insert(schema.caja_turnos_resumen).values({
+          caja_turno_id: nuevoTurno.id,
+          monto_apertura: montoEfectivoCentimos,
+          desglose_metodos_pago_jsonb: [],
+          desglose_tipos_pago_jsonb: [],
+          desglose_anulaciones_jsonb: [],
           created_at: sql`NOW()`,
           updated_at: sql`NOW()`
         })
-        .returning()
 
-      await tx.insert(schema.caja_turnos_resumen).values({
-        caja_turno_id: nuevoTurno.id,
-        monto_apertura: montoEfectivoCentimos,
-        desglose_metodos_pago_jsonb: [],
-        desglose_tipos_pago_jsonb: [],
-        desglose_anulaciones_jsonb: [],
-        created_at: sql`NOW()`,
-        updated_at: sql`NOW()`
+        const listaMetodos =
+          metodosExistentes.length > 0
+            ? metodosExistentes
+            : [
+                { id: '1', nombre: 'EFECTIVO' },
+                { id: '2', nombre: 'YAPE' },
+                { id: '3', nombre: 'TRANSFERENCIA' },
+                { id: '4', nombre: 'CREDITO' }
+              ]
+
+        const registrosTotales = listaMetodos.map((m) => ({
+          caja_turno_id: nuevoTurno.id,
+          metodo_pago_id: String(m.id),
+          monto_sistema: 0,
+          monto_declarado: 0,
+          diferencia: 0,
+          observacion: observacion || `Inicialización ${m.nombre}`,
+          sincronizado: false,
+          created_at: sql`NOW()`,
+          updated_at: sql`NOW()`
+        }))
+
+        await tx.insert(schema.caja_turno_pagos).values(registrosTotales)
+
+        await tx.insert(schema.auditoria_caja_turnos).values({
+          branch_id: branchId,
+          caja_turno_id: nuevoTurno.id,
+          usuario_id: userId,
+          accion: 'APERTURA_TURNO',
+          saldo_anterior: 0,
+          monto_afectado: montoEfectivoCentimos,
+          saldo_nuevo: montoEfectivoCentimos,
+          estado_anterior: 'CERRADA',
+          estado_nuevo: 'ABIERTA',
+          motivo: observacion ? String(observacion).trim() : `Apertura de turno en ${idenLimpio}`,
+          metadata: { identificador_caja: idenLimpio },
+          ip_origen: ipOrigen || null
+        })
+
+        return {
+          ...nuevoTurno,
+          monto_apertura: montoEfectivoCentimos
+        }
       })
-
-      const listaMetodos =
-        metodosExistentes.length > 0
-          ? metodosExistentes
-          : [
-              { id: '1', nombre: 'EFECTIVO' },
-              { id: '2', nombre: 'YAPE' },
-              { id: '3', nombre: 'TRANSFERENCIA' },
-              { id: '4', nombre: 'CREDITO' }
-            ]
-
-      const registrosTotales = listaMetodos.map((m) => ({
-        caja_turno_id: nuevoTurno.id,
-        metodo_pago_id: String(m.id),
-        monto_sistema: 0,
-        monto_declarado: 0,
-        diferencia: 0,
-        observacion: observacion || `Inicialización ${m.nombre}`,
-        sincronizado: false,
-        created_at: sql`NOW()`,
-        updated_at: sql`NOW()`
-      }))
-
-      await tx.insert(schema.caja_turno_pagos).values(registrosTotales)
-
-      return {
-        ...nuevoTurno,
-        monto_apertura: montoEfectivoCentimos
+    } catch (err) {
+      if (err?.code === '23505') {
+        const error = new Error(`La caja "${idenLimpio}" o el usuario ya tiene un turno ABIERTA concurrentemente (R32/R211).`)
+        error.statusCode = 400
+        throw error
       }
-    })
+      throw err
+    }
   }
 }
 

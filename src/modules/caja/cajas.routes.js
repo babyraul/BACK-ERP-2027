@@ -1,6 +1,7 @@
 'use strict'
 
 const cajasController = require('./controllers/cajas.controller')
+const { createIdempotencyHook, registerIdempotencyOnSend } = require('../../core/idempotency.hook')
 
 /**
  * Rutas especializadas para la Gestión de Cajas, Turnos, Arqueos y Cierres
@@ -13,6 +14,8 @@ const cajasController = require('./controllers/cajas.controller')
 async function cajasRoutes(fastify) {
   // Verificación de autenticación y autorización RBAC dinámica
   fastify.addHook('preHandler', fastify.authorize)
+  registerIdempotencyOnSend(fastify)
+  const idempotency = createIdempotencyHook({ required: true })
 
   // 1. Series y Correlativos de Caja (Configuración -> módulo CAJA)
   fastify.get('/', { config: { permission: ['caja.ver', 'cajas.ver'] } }, cajasController.listar)
@@ -24,19 +27,21 @@ async function cajasRoutes(fastify) {
   fastify.delete('/:id', { config: { permission: 'caja.eliminar' } }, cajasController.eliminar) // Inactivación visual (Soft delete)
 
   // 2. Gestión de Turnos de Caja (Administración -> módulo CAJAS)
-  fastify.get('/turnos', { config: { permission: 'cajas.ver' } }, cajasController.listarTurnos)
+  fastify.get('/turnos', cajasController.listarTurnos)
   fastify.get('/turnos/activo', { config: { permission: ['cajas.ver', 'vender.ver', 'vender.crear', 'movalmacen.ver', 'movalmacen.procesar'] } }, cajasController.obtenerTurnoActivo)
-  fastify.get('/turnos/:id', { config: { permission: 'cajas.ver' } }, cajasController.obtenerTurnoDetalle)
-  fastify.post('/turnos/apertura', { config: { permission: 'cajas.crear' } }, cajasController.aperturarTurno)
+  fastify.get('/turnos/:id', cajasController.obtenerTurnoDetalle)
+  fastify.get('/turnos/:id/auditoria', cajasController.listarAuditoriaTurno)
+  fastify.post('/turnos/apertura', { preHandler: [idempotency], config: { permission: 'cajas.crear' } }, cajasController.aperturarTurno)
 
-  // 3. Movimientos Manuales (Ingresos / Egresos) y Arqueos
-  fastify.get('/turnos/:id/movimientos', { config: { permission: 'cajas.ver' } }, cajasController.listarMovimientos)
-  fastify.post('/turnos/:id/movimientos', { config: { permission: ['cajas.crear', 'cajas.editar'] } }, cajasController.registrarMovimiento)
-  fastify.get('/movimientos/:movimientoId/arqueo', { config: { permission: 'cajas.ver' } }, cajasController.obtenerArqueoMovimiento)
-  fastify.get('/turnos/:id/arqueos', { config: { permission: 'cajas.ver' } }, cajasController.listarArqueosTurno)
+  // 3. Movimientos Manuales (Ingresos / Egresos), Anulación Lógica y Arqueos
+  fastify.get('/turnos/:id/movimientos', cajasController.listarMovimientos)
+  fastify.post('/turnos/:id/movimientos', { preHandler: [idempotency], config: { permission: ['cajas.crear', 'cajas.editar'] } }, cajasController.registrarMovimiento)
+  fastify.post('/movimientos/:movimientoId/anular', { preHandler: [idempotency], config: { permission: ['cajas.editar', 'cajas.crear'] } }, cajasController.anularMovimiento)
+  fastify.get('/movimientos/:movimientoId/arqueo', cajasController.obtenerArqueoMovimiento)
+  fastify.get('/turnos/:id/arqueos', cajasController.listarArqueosTurno)
 
   // 4. Cierre de Turno y Conciliación Final
-  fastify.post('/turnos/:id/cierre', { config: { permission: ['cajas.editar', 'cajas.crear'] } }, cajasController.cerrarTurno)
+  fastify.post('/turnos/:id/cierre', { preHandler: [idempotency], config: { permission: ['cajas.editar', 'cajas.crear'] } }, cajasController.cerrarTurno)
 }
 
 module.exports = cajasRoutes

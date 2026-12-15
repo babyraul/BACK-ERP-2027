@@ -183,7 +183,7 @@ const cajasController = {
       const userId = request.user?.id
       const esSuperAdmin = Boolean(request.user?.es_super_admin)
 
-      const data = await cajasService.obtenerTurnoActivo({ branchId, userId, esSuperAdmin })
+      const data = await cajasService.obtenerTurnoActivo({ branchId, userId, esSuperAdmin, user: request.user })
       if (!data) {
         return reply.code(200).send({ success: true, data: null, message: 'No hay turno abierto' })
       }
@@ -198,7 +198,22 @@ const cajasController = {
   // GET /api/cajas/turnos/:id
   async obtenerTurnoDetalle(request, reply) {
     try {
-      const data = await cajasService.obtenerTurnoDetalle(request.params.id)
+      const data = await cajasService.obtenerTurnoDetalle(request.params.id, request.user)
+      return reply.code(200).send({ success: true, data })
+    } catch (error) {
+      request.log.error(error)
+      const statusCode = error.statusCode || 500
+      return reply.code(statusCode).send({ success: false, message: error.message })
+    }
+  },
+
+  // GET /api/cajas/turnos/:id/auditoria
+  async listarAuditoriaTurno(request, reply) {
+    try {
+      const data = await cajasService.listarAuditoriaTurno({
+        turnoId: request.params.id,
+        user: request.user
+      })
       return reply.code(200).send({ success: true, data })
     } catch (error) {
       request.log.error(error)
@@ -214,6 +229,7 @@ const cajasController = {
       const branchId = request.user?.branch_id
       const userId = request.user?.id
       const esSuperAdmin = Boolean(request.user?.es_super_admin)
+      const idempotencyKey = request.headers['idempotency-key'] || null
 
       const result = await cajasService.aperturarTurno({
         identificadorCaja: identificador_caja,
@@ -221,7 +237,9 @@ const cajasController = {
         observacion,
         branchId,
         userId,
-        esSuperAdmin
+        esSuperAdmin,
+        idempotencyKey,
+        ipOrigen: request.ip
       })
 
       return reply.code(201).send({
@@ -253,11 +271,39 @@ const cajasController = {
     try {
       const userId = request.user?.id
       const branchId = request.user?.branch_id
+      const idempotencyKey = request.headers['idempotency-key'] || null
 
-      const result = await cajasService.registrarMovimiento(request.params.id, request.body, { userId, branchId })
+      const result = await cajasService.registrarMovimiento(request.params.id, request.body, {
+        userId,
+        branchId,
+        idempotencyKey,
+        ipOrigen: request.ip
+      })
       return reply.code(201).send({
         success: true,
         message: `Movimiento de ${request.body.tipo_movimiento?.toUpperCase()} registrado correctamente`,
+        data: result
+      })
+    } catch (error) {
+      request.log.error(error)
+      const statusCode = error.statusCode || 500
+      return reply.code(statusCode).send({ success: false, message: error.message })
+    }
+  },
+
+  // POST /api/cajas/movimientos/:movimientoId/anular
+  async anularMovimiento(request, reply) {
+    try {
+      const result = await cajasService.anularMovimiento({
+        movimientoId: request.params.movimientoId,
+        motivo: request.body?.motivo,
+        userId: request.user?.id,
+        branchId: request.user?.branch_id,
+        ipOrigen: request.ip
+      })
+      return reply.code(200).send({
+        success: true,
+        message: 'Movimiento de caja anulado lógicamente',
         data: result
       })
     } catch (error) {
@@ -294,7 +340,11 @@ const cajasController = {
   // POST /api/cajas/turnos/:id/cierre
   async cerrarTurno(request, reply) {
     try {
-      const result = await cajasService.cerrarTurno(request.params.id, request.body)
+      const result = await cajasService.cerrarTurno(request.params.id, request.body, {
+        userId: request.user?.id,
+        branchId: request.user?.branch_id,
+        ipOrigen: request.ip
+      })
       return reply.code(200).send({
         success: true,
         message: 'Turno de caja cerrado exitosamente',

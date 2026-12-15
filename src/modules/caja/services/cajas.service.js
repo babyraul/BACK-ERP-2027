@@ -17,6 +17,13 @@ const PREFIJO_SERIE_POR_COMPROBANTE = Object.freeze({
   '31': 'V'
 })
 
+function puedeVerTotalesCierreTurno(user) {
+  if (!user) return true
+  if (user.es_super_admin) return true
+  const permisos = Array.isArray(user.permisos) ? user.permisos : []
+  return permisos.includes('caja.ver_totales_cierre')
+}
+
 function validarPrefijoSerie(tipoComprobanteId, serie) {
   const serieNorm = String(serie || '').trim().toUpperCase()
   const tipoNorm = String(tipoComprobanteId || '').trim().toUpperCase()
@@ -331,10 +338,11 @@ const cajasService = {
     }))
   },
 
-  async obtenerTurnoActivo({ branchId, userId, esSuperAdmin }) {
+  async obtenerTurnoActivo({ branchId, userId, esSuperAdmin, user = null }) {
     const turno = await cajasRepository.getTurnoActivo({ branchId, userId, esSuperAdmin })
     if (!turno) return null
 
+    const verTotales = puedeVerTotalesCierreTurno(user)
     const pagosMetodos = await cajasRepository.getPagosMetodosTurno(turno.id)
     const pagosVentas = await cajasRepository.getTotalesPagosVentasTurno(turno.id)
 
@@ -351,15 +359,16 @@ const cajasService = {
     })
 
     const { factorPrecio } = await getFactores()
+    const ocultar = turno.estado === 'ABIERTA' && !verTotales
 
     const totalesFormateados = pagosMetodos.map((t) => {
       const metodoId = String(t.metodo_pago_id)
       const montoVentasPagos = mapaPagos[metodoId] || 0
       return {
         ...t,
-        monto_sistema: montoVentasPagos / factorPrecio,
+        monto_sistema: ocultar ? null : montoVentasPagos / factorPrecio,
         monto_declarado: Number(t.monto_declarado || 0) / factorPrecio,
-        diferencia: Number(t.diferencia || 0) / factorPrecio
+        diferencia: ocultar ? null : Number(t.diferencia || 0) / factorPrecio
       }
     })
 
@@ -370,14 +379,15 @@ const cajasService = {
 
     return {
       ...turno,
+      puede_ver_totales_cierre: verTotales,
       monto_apertura: montoAperturaNum / factorPrecio,
       totales: totalesFormateados,
-      efectivo_ventas_pagos: totalEfectivoVentasPagos,
-      efectivo_total_en_caja: totalEfectivoNeto
+      efectivo_ventas_pagos: ocultar ? null : totalEfectivoVentasPagos,
+      efectivo_total_en_caja: ocultar ? null : totalEfectivoNeto
     }
   },
 
-  async obtenerTurnoDetalle(id) {
+  async obtenerTurnoDetalle(id, user = null) {
     const turno = await cajasRepository.getTurnoById(id)
     if (!turno) {
       const error = new Error('Turno de caja no encontrado')
@@ -385,6 +395,7 @@ const cajasService = {
       throw error
     }
 
+    const verTotales = puedeVerTotalesCierreTurno(user)
     const pagosMetodos = await cajasRepository.getPagosMetodosTurno(id)
     const resumenCierre = await cajasRepository.getResumenTurno(id)
     const ventasTurno = await cajasRepository.getVentasTurno(id)
@@ -406,6 +417,7 @@ const cajasService = {
 
     const montoAperturaNum = Number(resumenCierre?.monto_apertura || 0)
     const esCerrada = turno.estado === 'CERRADA'
+    const ocultar = !esCerrada && !verTotales
 
     const totalesFormateados = pagosMetodos.map((t) => {
       const metodoId = String(t.metodo_pago_id)
@@ -418,9 +430,9 @@ const cajasService = {
           : montoVentasPagos
       return {
         ...t,
-        monto_sistema: montoSistemaInt / factorPrecio,
+        monto_sistema: ocultar ? null : montoSistemaInt / factorPrecio,
         monto_declarado: Number(t.monto_declarado || 0) / factorPrecio,
-        diferencia: Number(t.diferencia || 0) / factorPrecio
+        diferencia: ocultar ? null : Number(t.diferencia || 0) / factorPrecio
       }
     })
 
@@ -436,39 +448,40 @@ const cajasService = {
     const resumenFormateado = resumenCierre
       ? {
           ...resumenCierre,
-          total_ventas_brutas: Number(resumenCierre.total_ventas_brutas || 0) / factorPrecio,
-          total_ventas_netas: Number(resumenCierre.total_ventas_netas || 0) / factorPrecio,
-          total_ingresos: Number(resumenCierre.total_ingresos || 0) / factorPrecio,
-          total_egresos: Number(resumenCierre.total_egresos || 0) / factorPrecio,
-          total_ventas_credito: Number(resumenCierre.total_ventas_credito || 0) / factorPrecio,
-          total_ventas_contado: Number(resumenCierre.total_ventas_contado || 0) / factorPrecio,
-          total_facturas: Number(resumenCierre.total_facturas || 0) / factorPrecio,
-          total_boletas: Number(resumenCierre.total_boletas || 0) / factorPrecio,
-          total_vales: Number(resumenCierre.total_vales || 0) / factorPrecio,
-          total_notas_credito: Number(resumenCierre.total_notas_credito || 0) / factorPrecio,
-          total_notas_debito: Number(resumenCierre.total_notas_debito || 0) / factorPrecio,
-          total_anulaciones: Number(resumenCierre.total_anulaciones || 0) / factorPrecio,
-          total_descuentos: Number(resumenCierre.total_descuentos || 0) / factorPrecio,
-          total_impuestos: Number(resumenCierre.total_impuestos || 0) / factorPrecio,
-          total_gravado: Number(resumenCierre.total_gravado || 0) / factorPrecio,
-          total_exonerado: Number(resumenCierre.total_exonerado || 0) / factorPrecio,
-          total_inafecto: Number(resumenCierre.total_inafecto || 0) / factorPrecio,
+          total_ventas_brutas: ocultar ? null : Number(resumenCierre.total_ventas_brutas || 0) / factorPrecio,
+          total_ventas_netas: ocultar ? null : Number(resumenCierre.total_ventas_netas || 0) / factorPrecio,
+          total_ingresos: ocultar ? null : Number(resumenCierre.total_ingresos || 0) / factorPrecio,
+          total_egresos: ocultar ? null : Number(resumenCierre.total_egresos || 0) / factorPrecio,
+          total_ventas_credito: ocultar ? null : Number(resumenCierre.total_ventas_credito || 0) / factorPrecio,
+          total_ventas_contado: ocultar ? null : Number(resumenCierre.total_ventas_contado || 0) / factorPrecio,
+          total_facturas: ocultar ? null : Number(resumenCierre.total_facturas || 0) / factorPrecio,
+          total_boletas: ocultar ? null : Number(resumenCierre.total_boletas || 0) / factorPrecio,
+          total_vales: ocultar ? null : Number(resumenCierre.total_vales || 0) / factorPrecio,
+          total_notas_credito: ocultar ? null : Number(resumenCierre.total_notas_credito || 0) / factorPrecio,
+          total_notas_debito: ocultar ? null : Number(resumenCierre.total_notas_debito || 0) / factorPrecio,
+          total_anulaciones: ocultar ? null : Number(resumenCierre.total_anulaciones || 0) / factorPrecio,
+          total_descuentos: ocultar ? null : Number(resumenCierre.total_descuentos || 0) / factorPrecio,
+          total_impuestos: ocultar ? null : Number(resumenCierre.total_impuestos || 0) / factorPrecio,
+          total_gravado: ocultar ? null : Number(resumenCierre.total_gravado || 0) / factorPrecio,
+          total_exonerado: ocultar ? null : Number(resumenCierre.total_exonerado || 0) / factorPrecio,
+          total_inafecto: ocultar ? null : Number(resumenCierre.total_inafecto || 0) / factorPrecio,
           monto_apertura: Number(resumenCierre.monto_apertura || 0) / factorPrecio,
-          monto_sistema: Number(resumenCierre.monto_sistema || 0) / factorPrecio,
+          monto_sistema: ocultar ? null : Number(resumenCierre.monto_sistema || 0) / factorPrecio,
           monto_declarado: Number(resumenCierre.monto_declarado || 0) / factorPrecio,
-          diferencia: Number(resumenCierre.diferencia || 0) / factorPrecio
+          diferencia: ocultar ? null : Number(resumenCierre.diferencia || 0) / factorPrecio
         }
       : null
 
     return {
       ...turno,
+      puede_ver_totales_cierre: verTotales,
       monto_apertura: montoAperturaNum / factorPrecio,
       totales: totalesFormateados,
       resumen: resumenFormateado,
       ventas: ventasFormateadas,
       total_ventas_registradas: ventasTurno.length,
-      efectivo_ventas_pagos: totalEfectivoVentasPagos,
-      efectivo_total_en_caja: totalEfectivoNeto
+      efectivo_ventas_pagos: ocultar ? null : totalEfectivoVentasPagos,
+      efectivo_total_en_caja: ocultar ? null : totalEfectivoNeto
     }
   },
 
@@ -488,7 +501,7 @@ const cajasService = {
     }))
   },
 
-  async registrarMovimiento(cajaTurnoId, body, { userId, branchId }) {
+  async registrarMovimiento(cajaTurnoId, body, { userId, branchId, idempotencyKey = null, ipOrigen = null }) {
     const { tipo_movimiento, concepto, monto, observacion, conteos, arqueo } = body
 
     if (!tipo_movimiento || !['INGRESO', 'EGRESO'].includes(tipo_movimiento.toUpperCase())) {
@@ -525,45 +538,7 @@ const cajasService = {
 
     const { factorPrecio } = await getFactores()
     const montoCentimos = Math.round(montoNum * factorPrecio)
-
-    // Validar saldo suficiente en caso de EGRESO
-    if (tipo_movimiento.toUpperCase() === 'EGRESO') {
-      const resumenTurno = await cajasRepository.getResumenTurno(cajaTurnoId)
-      const aperturaEfectivo = Number(resumenTurno?.monto_apertura || 0)
-
-      const [ventasEfectivo] = await db
-        .select({
-          total: sql`COALESCE(SUM(${schema.ventas_pagos.monto}), 0)`
-        })
-        .from(schema.ventas_pagos)
-        .innerJoin(schema.ventas, eq(schema.ventas_pagos.venta_id, schema.ventas.id))
-        .where(
-          and(
-            eq(schema.ventas.caja_turno_id, cajaTurnoId),
-            eq(schema.ventas_pagos.estado, 'PAGADO'),
-            or(eq(schema.ventas_pagos.metodo_pago_id, '1'), eq(schema.ventas_pagos.metodo_pago_id, '01')),
-            or(eq(schema.ventas.estado, 'EMITIDO'), sql`${schema.ventas.estado} IS NULL`)
-          )
-        )
-      const ventasEfectivoTotal = Number(ventasEfectivo?.total || 0)
-
-      const movsPrevios = await cajasRepository.getTotalesMovimientosCaja(cajaTurnoId)
-      let netMovsPrevios = 0
-      movsPrevios.forEach((m) => {
-        if (m.tipo === 'INGRESO') netMovsPrevios += Number(m.total || 0)
-        if (m.tipo === 'EGRESO') netMovsPrevios -= Number(m.total || 0)
-      })
-
-      const saldoDisponibleCentimos = aperturaEfectivo + ventasEfectivoTotal + netMovsPrevios
-      if (montoCentimos > saldoDisponibleCentimos) {
-        const saldoDisponibleVisual = (saldoDisponibleCentimos / factorPrecio).toFixed(2)
-        const error = new Error(
-          `Saldo insuficiente en caja. El saldo disponible en efectivo es de S/ ${saldoDisponibleVisual}, no es posible retirar S/ ${montoNum.toFixed(2)}.`
-        )
-        error.statusCode = 400
-        throw error
-      }
-    }
+    const tipoNorm = tipo_movimiento.toUpperCase()
 
     // Normalizar denominaciones de arqueo
     let billete_200 = 0
@@ -609,16 +584,60 @@ const cajasService = {
     }
 
     return db.transaction(async (tx) => {
+      if (typeof tx.execute === 'function') {
+        await tx.execute(sql`SELECT id FROM caja_turnos WHERE id = ${cajaTurnoId} FOR UPDATE`)
+      }
+
+      const [resumenTurno, movsPrevios] = await Promise.all([
+        cajasRepository.getResumenTurno(cajaTurnoId),
+        cajasRepository.getTotalesMovimientosCaja(cajaTurnoId)
+      ])
+      const aperturaEfectivo = Number(resumenTurno?.monto_apertura || 0)
+      const [ventasEfectivo] = await db
+        .select({ total: sql`COALESCE(SUM(${schema.ventas_pagos.monto}), 0)` })
+        .from(schema.ventas_pagos)
+        .innerJoin(schema.ventas, eq(schema.ventas_pagos.venta_id, schema.ventas.id))
+        .where(
+          and(
+            eq(schema.ventas.caja_turno_id, cajaTurnoId),
+            eq(schema.ventas_pagos.estado, 'PAGADO'),
+            or(eq(schema.ventas_pagos.metodo_pago_id, '1'), eq(schema.ventas_pagos.metodo_pago_id, '01')),
+            or(eq(schema.ventas.estado, 'EMITIDO'), sql`${schema.ventas.estado} IS NULL`)
+          )
+        )
+      const ventasEfectivoTotal = Number(ventasEfectivo?.total || 0)
+      let netMovsPrevios = 0
+      movsPrevios.forEach((m) => {
+        if (m.tipo === 'INGRESO') netMovsPrevios += Number(m.total || 0)
+        if (m.tipo === 'EGRESO') netMovsPrevios -= Number(m.total || 0)
+      })
+      const saldoAnteriorCentimos = aperturaEfectivo + ventasEfectivoTotal + netMovsPrevios
+
+      if (tipoNorm === 'EGRESO' && montoCentimos > saldoAnteriorCentimos) {
+        const saldoDisponibleVisual = (saldoAnteriorCentimos / factorPrecio).toFixed(2)
+        const error = new Error(
+          `Saldo insuficiente en caja. El saldo disponible en efectivo es de S/ ${saldoDisponibleVisual}, no es posible retirar S/ ${montoNum.toFixed(2)}.`
+        )
+        error.statusCode = 400
+        throw error
+      }
+
+      const saldoNuevoCentimos =
+        tipoNorm === 'INGRESO' ? saldoAnteriorCentimos + montoCentimos : saldoAnteriorCentimos - montoCentimos
+
       const [mov] = await tx
         .insert(schema.caja_movimientos)
         .values({
           branch_id: branchId || turno.branch_id,
           caja_turno_id: cajaTurnoId,
           usuario_id: userId,
-          tipo_movimiento: tipo_movimiento.toUpperCase(),
+          tipo_movimiento: tipoNorm,
+          metodo_pago_id: '01',
           concepto: concepto.trim(),
           monto_total: montoCentimos,
           observacion: observacion || null,
+          estado: 'APROBADO',
+          idempotency_key: idempotencyKey || null,
           sincronizado: false,
           created_at: sql`NOW()`,
           updated_at: sql`NOW()`
@@ -647,6 +666,22 @@ const cajasService = {
         })
         .returning()
 
+      await tx.insert(schema.auditoria_caja_turnos).values({
+        branch_id: branchId || turno.branch_id,
+        caja_turno_id: cajaTurnoId,
+        movimiento_id: mov.id,
+        usuario_id: userId,
+        accion: tipoNorm,
+        saldo_anterior: saldoAnteriorCentimos,
+        monto_afectado: montoCentimos,
+        saldo_nuevo: saldoNuevoCentimos,
+        estado_anterior: 'ABIERTA',
+        estado_nuevo: 'ABIERTA',
+        motivo: concepto.trim(),
+        metadata: { metodo_pago_id: '01', observacion: observacion || null },
+        ip_origen: ipOrigen || null
+      })
+
       return {
         ...mov,
         monto_total: Number(mov.monto_total || 0) / factorPrecio,
@@ -656,6 +691,140 @@ const cajasService = {
         }
       }
     })
+  },
+
+  async anularMovimiento({ movimientoId, motivo, userId, branchId, ipOrigen = null }) {
+    if (!motivo || !String(motivo).trim()) {
+      const error = new Error('Debe especificar el motivo de anulación del movimiento (R212).')
+      error.statusCode = 400
+      throw error
+    }
+
+    const { factorPrecio } = await getFactores()
+    return db.transaction(async (tx) => {
+      const [mov] = await tx
+        .select()
+        .from(schema.caja_movimientos)
+        .where(eq(schema.caja_movimientos.id, movimientoId))
+        .for('update')
+        .limit(1)
+
+      if (!mov) {
+        const error = new Error('Movimiento de caja no encontrado.')
+        error.statusCode = 404
+        throw error
+      }
+      if (mov.estado === 'ANULADO') {
+        const error = new Error('El movimiento ya se encuentra ANULADO (R212).')
+        error.statusCode = 409
+        throw error
+      }
+
+      const [turno] = await tx
+        .select()
+        .from(schema.caja_turnos)
+        .where(eq(schema.caja_turnos.id, mov.caja_turno_id))
+        .for('update')
+        .limit(1)
+      if (!turno || turno.estado !== 'ABIERTA') {
+        const error = new Error('Solo se pueden anular movimientos mientras el turno permanezca ABIERTA (R212).')
+        error.statusCode = 409
+        throw error
+      }
+
+      const [vinculoCc] = await tx
+        .select({ id: schema.caja_chica_movimientos.id })
+        .from(schema.caja_chica_movimientos)
+        .where(eq(schema.caja_chica_movimientos.caja_movimiento_origen_id, mov.id))
+        .limit(1)
+      if (vinculoCc) {
+        const error = new Error('No se puede anular desde Caja de Turno una reposición vinculada a Caja Chica (R202/R212).')
+        error.statusCode = 409
+        throw error
+      }
+
+      const [resumenTurno, movsPrevios] = await Promise.all([
+        cajasRepository.getResumenTurno(turno.id),
+        cajasRepository.getTotalesMovimientosCaja(turno.id)
+      ])
+      const aperturaEfectivo = Number(resumenTurno?.monto_apertura || 0)
+      const [ventasEfectivo] = await db
+        .select({ total: sql`COALESCE(SUM(${schema.ventas_pagos.monto}), 0)` })
+        .from(schema.ventas_pagos)
+        .innerJoin(schema.ventas, eq(schema.ventas_pagos.venta_id, schema.ventas.id))
+        .where(
+          and(
+            eq(schema.ventas.caja_turno_id, turno.id),
+            eq(schema.ventas_pagos.estado, 'PAGADO'),
+            or(eq(schema.ventas_pagos.metodo_pago_id, '1'), eq(schema.ventas_pagos.metodo_pago_id, '01')),
+            or(eq(schema.ventas.estado, 'EMITIDO'), sql`${schema.ventas.estado} IS NULL`)
+          )
+        )
+      let netMovs = 0
+      movsPrevios.forEach((m) => {
+        if (m.tipo === 'INGRESO') netMovs += Number(m.total || 0)
+        if (m.tipo === 'EGRESO') netMovs -= Number(m.total || 0)
+      })
+      const saldoAnterior = aperturaEfectivo + Number(ventasEfectivo?.total || 0) + netMovs
+      const esIngreso = mov.tipo_movimiento === 'INGRESO'
+      const saldoNuevo = esIngreso ? saldoAnterior - Number(mov.monto_total || 0) : saldoAnterior + Number(mov.monto_total || 0)
+      if (saldoNuevo < 0) {
+        const error = new Error('No se puede anular este ingreso porque el efectivo ya fue gastado y dejaría saldo negativo (R212).')
+        error.statusCode = 409
+        throw error
+      }
+
+      const [anulado] = await tx
+        .update(schema.caja_movimientos)
+        .set({
+          estado: 'ANULADO',
+          motivo_anulacion: String(motivo).trim(),
+          anulado_por: userId,
+          anulado_at: sql`NOW()`,
+          updated_at: sql`NOW()`
+        })
+        .where(and(eq(schema.caja_movimientos.id, mov.id), eq(schema.caja_movimientos.estado, 'APROBADO')))
+        .returning()
+
+      await tx.insert(schema.auditoria_caja_turnos).values({
+        branch_id: branchId || turno.branch_id,
+        caja_turno_id: turno.id,
+        movimiento_id: mov.id,
+        usuario_id: userId,
+        accion: 'ANULACION_MOVIMIENTO',
+        saldo_anterior: saldoAnterior,
+        monto_afectado: Number(mov.monto_total || 0),
+        saldo_nuevo: saldoNuevo,
+        estado_anterior: 'APROBADO',
+        estado_nuevo: 'ANULADO',
+        motivo: String(motivo).trim(),
+        metadata: { tipo_movimiento_original: mov.tipo_movimiento, concepto_original: mov.concepto },
+        ip_origen: ipOrigen || null
+      })
+
+      return {
+        ...anulado,
+        monto_total: Number(anulado.monto_total || 0) / factorPrecio
+      }
+    })
+  },
+
+  async listarAuditoriaTurno({ turnoId, user = null }) {
+    const turno = await cajasRepository.getTurnoById(turnoId)
+    if (!turno) {
+      const error = new Error('Turno de caja no encontrado')
+      error.statusCode = 404
+      throw error
+    }
+    const { factorPrecio } = await getFactores()
+    const rows = await cajasRepository.getAuditoriaByTurnoId(turnoId)
+    const ocultar = turno.estado === 'ABIERTA' && !puedeVerTotalesCierreTurno(user)
+    return rows.map((r) => ({
+      ...r,
+      saldo_anterior: ocultar ? null : Number(r.saldo_anterior || 0) / factorPrecio,
+      monto_afectado: Number(r.monto_afectado || 0) / factorPrecio,
+      saldo_nuevo: ocultar ? null : Number(r.saldo_nuevo || 0) / factorPrecio
+    }))
   },
 
   async obtenerArqueoMovimiento(movimientoId) {
@@ -678,8 +847,8 @@ const cajasService = {
   },
 
   // ── CIERRE DE TURNO Y CONCILIACIÓN FINAL (Delegado a Caso de Uso Especializado) ──
-  async cerrarTurno(cajaTurnoId, body) {
-    return cierreTurnoService.cerrarTurno(cajaTurnoId, body)
+  async cerrarTurno(cajaTurnoId, body, meta = {}) {
+    return cierreTurnoService.cerrarTurno(cajaTurnoId, body, meta)
   }
 }
 

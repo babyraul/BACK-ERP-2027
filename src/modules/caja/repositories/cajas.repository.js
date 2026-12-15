@@ -364,11 +364,13 @@ const cajasRepository = {
         inafectas: schema.ventas.inafectas,
         facturado: schema.ventas.facturado,
         tipo_comprobante_id: schema.ventas.tipo_comprobante_id,
+        tipo_comprobante_nombre: schema.tipo_comprobante.descripcion,
         tipo_pago_id: schema.ventas.tipo_pago_id,
         estado: schema.ventas.estado,
         fecha_emision: schema.ventas.fecha_emision
       })
       .from(schema.ventas)
+      .leftJoin(schema.tipo_comprobante, eq(schema.ventas.tipo_comprobante_id, schema.tipo_comprobante.id))
       .where(eq(schema.ventas.caja_turno_id, cajaTurnoId))
   },
 
@@ -397,7 +399,12 @@ const cajasRepository = {
         total: sql`COALESCE(SUM(${schema.caja_movimientos.monto_total}), 0)`
       })
       .from(schema.caja_movimientos)
-      .where(eq(schema.caja_movimientos.caja_turno_id, cajaTurnoId))
+      .where(
+        and(
+          eq(schema.caja_movimientos.caja_turno_id, cajaTurnoId),
+          eq(schema.caja_movimientos.estado, 'APROBADO')
+        )
+      )
       .groupBy(schema.caja_movimientos.tipo_movimiento)
   },
 
@@ -407,9 +414,14 @@ const cajasRepository = {
         id: schema.caja_movimientos.id,
         caja_turno_id: schema.caja_movimientos.caja_turno_id,
         tipo_movimiento: schema.caja_movimientos.tipo_movimiento,
+        metodo_pago_id: schema.caja_movimientos.metodo_pago_id,
         concepto: schema.caja_movimientos.concepto,
         monto_total: schema.caja_movimientos.monto_total,
         observacion: schema.caja_movimientos.observacion,
+        estado: schema.caja_movimientos.estado,
+        motivo_anulacion: schema.caja_movimientos.motivo_anulacion,
+        anulado_por: schema.caja_movimientos.anulado_por,
+        anulado_at: schema.caja_movimientos.anulado_at,
         usuario_id: schema.caja_movimientos.usuario_id,
         usuario_nombre: schema.usuarios.nombre,
         created_at: schema.caja_movimientos.created_at
@@ -434,6 +446,32 @@ const cajasRepository = {
       .from(schema.caja_arqueos)
       .where(eq(schema.caja_arqueos.caja_turno_id, cajaTurnoId))
       .orderBy(desc(schema.caja_arqueos.created_at))
+  },
+
+  async getAuditoriaByTurnoId(cajaTurnoId) {
+    return db
+      .select({
+        id: schema.auditoria_caja_turnos.id,
+        branch_id: schema.auditoria_caja_turnos.branch_id,
+        caja_turno_id: schema.auditoria_caja_turnos.caja_turno_id,
+        movimiento_id: schema.auditoria_caja_turnos.movimiento_id,
+        usuario_id: schema.auditoria_caja_turnos.usuario_id,
+        usuario_nombre: schema.usuarios.nombre,
+        accion: schema.auditoria_caja_turnos.accion,
+        saldo_anterior: schema.auditoria_caja_turnos.saldo_anterior,
+        monto_afectado: schema.auditoria_caja_turnos.monto_afectado,
+        saldo_nuevo: schema.auditoria_caja_turnos.saldo_nuevo,
+        estado_anterior: schema.auditoria_caja_turnos.estado_anterior,
+        estado_nuevo: schema.auditoria_caja_turnos.estado_nuevo,
+        motivo: schema.auditoria_caja_turnos.motivo,
+        metadata: schema.auditoria_caja_turnos.metadata,
+        ip_origen: schema.auditoria_caja_turnos.ip_origen,
+        created_at: schema.auditoria_caja_turnos.created_at
+      })
+      .from(schema.auditoria_caja_turnos)
+      .leftJoin(schema.usuarios, eq(schema.auditoria_caja_turnos.usuario_id, schema.usuarios.id))
+      .where(eq(schema.auditoria_caja_turnos.caja_turno_id, cajaTurnoId))
+      .orderBy(desc(schema.auditoria_caja_turnos.created_at))
   }
 }
 

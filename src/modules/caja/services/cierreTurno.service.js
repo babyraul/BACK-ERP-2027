@@ -6,12 +6,24 @@ const { eq, and, sql } = require('drizzle-orm')
 const cajasRepository = require('../repositories/cajas.repository')
 const factores = require('../../../utils/factores')
 
+const RESOLUCIONES_DIFERENCIA_PERMITIDAS = new Set(['CARGO_RESPONSABLE', 'AJUSTE_ADMIN'])
+
 /**
  * Caso de Uso Especializado: Cierre de Turno de Caja y Conciliación Final
  */
 const cierreTurnoService = {
-  async cerrarTurno(cajaTurnoId, body) {
-    const { totales_cierre, observacion_general, arqueo, conteos } = body
+  async cerrarTurno(cajaTurnoId, body, meta = {}) {
+    const { totales_cierre, observacion_general, arqueo, conteos, resolucion_diferencia } = body || {}
+    const { userId = null, branchId = null, ipOrigen = null } = meta
+
+    const resolucionDefault = resolucion_diferencia
+      ? String(resolucion_diferencia).trim().toUpperCase()
+      : 'AJUSTE_ADMIN'
+    if (!RESOLUCIONES_DIFERENCIA_PERMITIDAS.has(resolucionDefault)) {
+      const error = new Error('resolucion_diferencia inválida. Use CARGO_RESPONSABLE o AJUSTE_ADMIN (R214).')
+      error.statusCode = 400
+      throw error
+    }
 
     const turno = await cajasRepository.getTurnoById(cajaTurnoId)
     if (!turno) {
@@ -213,7 +225,7 @@ const cierreTurnoService = {
     }
 
     return db.transaction(async (tx) => {
-      // 1. Actualizar estado del turno a CERRADA
+      // 1. Actualizar estado del turno a CERRADA de forma condicional/atómica (R211)
       const [turnoActualizado] = await tx
         .update(schema.caja_turnos)
         .set({
@@ -221,8 +233,14 @@ const cierreTurnoService = {
           fecha_cierre_f: sql`NOW()`,
           updated_at: sql`NOW()`
         })
-        .where(eq(schema.caja_turnos.id, cajaTurnoId))
+        .where(and(eq(schema.caja_turnos.id, cajaTurnoId), eq(schema.caja_turnos.estado, 'ABIERTA')))
         .returning()
+
+      if (!turnoActualizado) {
+        const error = new Error('El turno ya fue cerrado concurrentemente (R211).')
+        error.statusCode = 409
+        throw error
+      }
 
       // 2. Procesar caja_turno_pagos por cada método
       const listaMetodosCierre = Array.isArray(totales_cierre) ? totales_cierre : []
@@ -230,6 +248,9 @@ const cierreTurnoService = {
       const metodosProcesados = new Set()
       let totalSistemaGeneralInt = 0
       let totalDeclaradoGeneralInt = 0
+      let diferenciaEfectivoInt = 0
+      let sistemaEfectivoInt = 0
+      let declaradoEfectivoInt = 0
 
       for (const item of listaMetodosCierre) {
         const metodoIdStr = String(item.metodo_pago_id)
@@ -244,6 +265,28 @@ const cierreTurnoService = {
 
         const declaradoInt = Math.round(Number(item.monto_declarado || 0) * factorPrecio)
         const diferenciaInt = declaradoInt - sistemaEsperadoInt
+        const obsMetodo = item.observacion || observacion_general || null
+
+        if (diferenciaInt !== 0 && (!obsMetodo || !String(obsMetodo).trim())) {
+          const error = new Error('Debe ingresar una observación justificatoria cuando exista faltante o sobrante al cierre (R214).')
+          error.statusCode = 400
+          throw error
+        }
+
+        const resolucionMetodo = item.resolucion_diferencia
+          ? String(item.resolucion_diferencia).trim().toUpperCase()
+          : resolucionDefault
+        if (diferenciaInt !== 0 && !RESOLUCIONES_DIFERENCIA_PERMITIDAS.has(resolucionMetodo)) {
+          const error = new Error('resolucion_diferencia inválida. Use CARGO_RESPONSABLE o AJUSTE_ADMIN (R214).')
+          error.statusCode = 400
+          throw error
+        }
+
+        if (esEfectivo) {
+          sistemaEfectivoInt = sistemaEsperadoInt
+          declaradoEfectivoInt = declaradoInt
+          diferenciaEfectivoInt = diferenciaInt
+        }
 
         totalSistemaGeneralInt += sistemaEsperadoInt
         totalDeclaradoGeneralInt += declaradoInt
@@ -265,7 +308,8 @@ const cierreTurnoService = {
               monto_sistema: sistemaEsperadoInt,
               monto_declarado: declaradoInt,
               diferencia: diferenciaInt,
-              observacion: item.observacion || observacion_general || null,
+              resolucion_diferencia: diferenciaInt !== 0 ? resolucionMetodo : null,
+              observacion: obsMetodo,
               updated_at: sql`NOW()`
             })
             .where(eq(schema.caja_turno_pagos.id, pagoExistente.id))
@@ -276,7 +320,8 @@ const cierreTurnoService = {
             monto_sistema: sistemaEsperadoInt,
             monto_declarado: declaradoInt,
             diferencia: diferenciaInt,
-            observacion: item.observacion || observacion_general || null,
+            resolucion_diferencia: diferenciaInt !== 0 ? resolucionMetodo : null,
+            observacion: obsMetodo,
             sincronizado: false,
             created_at: sql`NOW()`,
             updated_at: sql`NOW()`
@@ -287,7 +332,8 @@ const cierreTurnoService = {
           metodo_pago_id: metodoIdStr,
           monto_sistema: sistemaEsperadoInt,
           monto_declarado: declaradoInt,
-          diferencia: diferenciaInt
+          diferencia: diferenciaInt,
+          resolucion_diferencia: diferenciaInt !== 0 ? resolucionMetodo : null
         })
       }
 
@@ -391,6 +437,26 @@ const cierreTurnoService = {
         sincronizado: false,
         created_at: sql`NOW()`,
         updated_at: sql`NOW()`
+      })
+
+      await tx.insert(schema.auditoria_caja_turnos).values({
+        branch_id: branchId || turno.branch_id,
+        caja_turno_id: cajaTurnoId,
+        usuario_id: userId || turno.usuario_id,
+        accion: 'CIERRE_TURNO',
+        saldo_anterior: sistemaEfectivoInt || totalSistemaGeneralInt,
+        monto_afectado: diferenciaEfectivoInt || (totalDeclaradoGeneralInt - totalSistemaGeneralInt),
+        saldo_nuevo: declaradoEfectivoInt || totalDeclaradoGeneralInt,
+        estado_anterior: 'ABIERTA',
+        estado_nuevo: 'CERRADA',
+        motivo: observacion_general || 'Cierre de turno de caja',
+        metadata: {
+          monto_sistema: totalSistemaGeneralInt,
+          monto_declarado: totalDeclaradoGeneralInt,
+          diferencia: totalDeclaradoGeneralInt - totalSistemaGeneralInt,
+          totales: desgloseMetodosJSON
+        },
+        ip_origen: ipOrigen || null
       })
 
       return {
