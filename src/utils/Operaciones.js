@@ -526,6 +526,7 @@ function validarTransicionRevisionCajaChica({
   estadoNuevo,
   notaRevision = null,
   puedeAdministrar = false,
+  puedeAutoAprobar = false,
   esMismoUsuarioCreador = false,
   tieneVinculoCompraOCxp = false
 }) {
@@ -582,9 +583,9 @@ function validarTransicionRevisionCajaChica({
     )
   }
 
-  if (nuevo === 'REVISADO' && esMismoUsuarioCreador && !puedeAdministrar) {
+  if (nuevo === 'REVISADO' && esMismoUsuarioCreador && !puedeAdministrar && !puedeAutoAprobar) {
     throw createOpError(
-      'Segregación de funciones: el usuario que registró el movimiento no puede auto-aprobarlo como REVISADO (R201)',
+      'Segregación de funciones: el usuario que registró el movimiento no puede auto-aprobarlo como REVISADO sin el permiso caja_chica.autoaprobar_revision (R201)',
       403,
       'CAJA_CHICA_AUTOREVISION_PROHIBIDA'
     )

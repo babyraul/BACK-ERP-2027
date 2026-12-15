@@ -75,7 +75,7 @@ async function authPlugin(fastify) {
       const match = request.routeOptions.url.match(/^\/api\/([^/]+)/)
       if (!match) return // No es una ruta estándar de API, dejar pasar o manejar diferente
       
-      const resource = match[1] // ej. "productos", "clientes"
+      const resource = match[1].replace(/-/g, '_') // ej. "productos", "clientes", "caja_chica"
       
       const methodMap = {
         GET: 'ver',

@@ -2366,6 +2366,7 @@ FROM (
     ('CAJA-CHICA', 'caja_chica.anular', 'Anular movimientos de caja chica', 'Permite anular lógicamente movimientos dentro de una sesión abierta'),
     ('CAJA-CHICA', 'caja_chica.administrar', 'Administrar fondos fijos y responsables', 'Permite crear cajas chicas, ajustar fondo fijo y operar cajas de otros responsables'),
     ('CAJA-CHICA', 'caja_chica.ver_totales_cierre', 'Ver totales teóricos al cerrar caja chica', 'Sin este permiso el responsable realiza Cierre a Ciegas en Caja Chica (R194)'),
+    ('CAJA-CHICA', 'caja_chica.autoaprobar_revision', 'Auto-aprobar revisión de movimientos propios', 'Permite marcar como REVISADO los movimientos registrados por el mismo usuario sin restricción de segregación de funciones (R201)'),
 
     ('CAJAS', 'caja.ver_totales_cierre', 'Ver totales teóricos al cerrar caja', 'Sin este permiso el cajero realiza Cierre a Ciegas (R36)'),
     ('MOVALMACEN', 'movalmacen.procesar', 'Procesar y despachar movimientos', 'Permite procesar movimientos de almacén e impactar stock y CxP'),
