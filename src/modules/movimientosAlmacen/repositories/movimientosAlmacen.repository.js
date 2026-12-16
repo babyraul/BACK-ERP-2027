@@ -17,7 +17,7 @@ const movimientosAlmacenRepository = {
         nombre: schema.almacenes.nombre,
         es_principal: schema.almacenes.es_principal,
         abastecimiento: schema.sucursales.abastecimiento,
-        sucursal_nombre: schema.sucursales.nombre
+        sucursal_nombre: schema.sucursales.sucursal_nombre
       })
       .from(schema.almacenes)
       .leftJoin(schema.sucursales, eq(schema.almacenes.branch_id, schema.sucursales.id))
@@ -37,12 +37,12 @@ const movimientosAlmacenRepository = {
         nombre: schema.almacenes.nombre,
         es_principal: schema.almacenes.es_principal,
         abastecimiento: schema.sucursales.abastecimiento,
-        sucursal_nombre: schema.sucursales.nombre
+        sucursal_nombre: schema.sucursales.sucursal_nombre
       })
       .from(schema.almacenes)
       .leftJoin(schema.sucursales, eq(schema.almacenes.branch_id, schema.sucursales.id))
       .where(and(...conds))
-      .orderBy(asc(schema.sucursales.nombre), desc(schema.almacenes.es_principal), asc(schema.almacenes.nombre))
+      .orderBy(asc(schema.sucursales.sucursal_nombre), desc(schema.almacenes.es_principal), asc(schema.almacenes.nombre))
   },
 
   async getSucursalById(branchId) {
@@ -81,10 +81,10 @@ const movimientosAlmacenRepository = {
       )
     }
     if (desde) {
-      conds.push(gte(schema.movimiento_almacen.fecha_movimiento, `${desde} 00:00:00`))
+      conds.push(sql`${schema.movimiento_almacen.fecha_registro}::date >= ${desde}`)
     }
     if (hasta) {
-      conds.push(lte(schema.movimiento_almacen.fecha_movimiento, `${hasta} 23:59:59`))
+      conds.push(sql`${schema.movimiento_almacen.fecha_registro}::date <= ${hasta}`)
     }
     if (estado && estado !== 'Todos') {
       conds.push(eq(schema.movimiento_almacen.estado, estado))
@@ -110,6 +110,7 @@ const movimientosAlmacenRepository = {
         correlativo: schema.movimiento_almacen.correlativo,
         nro_documento_sunat: schema.movimiento_almacen.nro_documento_sunat,
         fecha_movimiento: schema.movimiento_almacen.fecha_movimiento,
+        fecha_registro: schema.movimiento_almacen.fecha_registro,
         id_tipo_pago: schema.movimiento_almacen.id_tipo_pago,
         tipo_pago_desc: schema.tipo_pago.nombre,
         total_gravadas: schema.movimiento_almacen.total_gravadas,
@@ -127,7 +128,7 @@ const movimientosAlmacenRepository = {
       .leftJoin(schema.tipo_comprobante, eq(schema.movimiento_almacen.tipo_comprobante_id, schema.tipo_comprobante.id))
       .leftJoin(schema.tipo_pago, eq(schema.movimiento_almacen.id_tipo_pago, schema.tipo_pago.id))
       .where(conds.length ? and(...conds) : undefined)
-      .orderBy(desc(schema.movimiento_almacen.fecha_movimiento), desc(schema.movimiento_almacen.created_at))
+      .orderBy(desc(schema.movimiento_almacen.fecha_registro), desc(schema.movimiento_almacen.created_at))
 
     if (rows.length === 0) return []
 

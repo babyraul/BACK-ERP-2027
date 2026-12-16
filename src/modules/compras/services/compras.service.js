@@ -101,6 +101,7 @@ function calcularTotalesCompra({
     const esBonificacion = Boolean(procItem.es_bonificacion)
     const cantidadInt = toVolumenInt(procItem.cantVisual, volFactor)
     const precioUnitInt = esBonificacion ? 0 : toPrecioInt(procItem.precioVisual, factorPrecio)
+    const precioVentaInt = toPrecioInt(Number(procItem.precio_venta || 0), factorPrecio)
 
     // R87: Bonificaciones / ítems gratuitos nunca suman a subtotal, igv, total ni CxP
     const lineaSubtotalInt = esBonificacion ? 0 : toPrecioInt(procItem.itemSubtotalVisual, factorPrecio)
@@ -115,6 +116,7 @@ function calcularTotalesCompra({
       cantidad: cantidadInt,
       cantidad_recibida: 0,
       precio_unitario: precioUnitInt,
+      precio_venta: precioVentaInt,
       subtotal: lineaSubtotalInt,
       igv: lineaIgvInt,
       total: lineaTotalInt,
@@ -306,6 +308,7 @@ function formatearCompraVisual(c, factorPrecio = 100, factorVolumen = 1000000) {
           cantidad: toVolumenVisual(d.cantidad, factorVolumen),
           cantidad_recibida: toVolumenVisual(d.cantidad_recibida, factorVolumen),
           precio_unitario: toPrecioVisual(d.precio_unitario, factorPrecio),
+          precio_venta: toPrecioVisual(d.precio_venta, factorPrecio),
           subtotal: toPrecioVisual(d.subtotal, factorPrecio),
           igv: toPrecioVisual(d.igv, factorPrecio),
           total: toPrecioVisual(d.total, factorPrecio),
@@ -1437,7 +1440,8 @@ class ComprasService {
           correlativo: compra.correlativo,
           nro_documento_sunat: `${compra.serie}-${compra.correlativo}`,
           id_tipo_pago: compra.tipo_pago,
-          fecha_movimiento: compra.fecha_emision || new Date().toISOString().slice(0, 10),
+          fecha_movimiento: new Date().toISOString().replace('T', ' ').slice(0, 23),
+          fecha_registro: new Date().toISOString().replace('T', ' ').slice(0, 23),
           tipo_movimiento: 1,
           total_gravadas: totalGravadasPen,
           total_igv: totalIgvPen,
@@ -1462,6 +1466,7 @@ class ComprasService {
           cantidad: l.cantidad,
           precio_unitario: l.precio_unitario_pen,
           precio_costo: precioCostoPen,
+          precio_venta: Number(l.det.precio_venta || l.det.presentacion_precio_venta || 0),
           monto_flete: l.flete_asignado,
           tipo_afectacion_igv_id: l.det.tipo_afectacion_igv_id || '10',
           subtotal: l.subtotal_pen,

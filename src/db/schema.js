@@ -1143,6 +1143,7 @@ const compra_detalle = (0, import_pg_core.pgTable)("compra_detalle", {
   cantidad: (0, import_pg_core.bigint)("cantidad", { mode: "number" }).default(0).notNull(),
   cantidad_recibida: (0, import_pg_core.bigint)("cantidad_recibida", { mode: "number" }).default(0).notNull(),
   precio_unitario: (0, import_pg_core.bigint)("precio_unitario", { mode: "number" }).default(0).notNull(),
+  precio_venta: (0, import_pg_core.bigint)("precio_venta", { mode: "number" }).default(0).notNull(),
   subtotal: (0, import_pg_core.bigint)("subtotal", { mode: "number" }).default(0).notNull(),
   igv: (0, import_pg_core.bigint)("igv", { mode: "number" }).default(0).notNull(),
   total: (0, import_pg_core.bigint)("total", { mode: "number" }).default(0).notNull(),
@@ -1205,6 +1206,7 @@ const movimiento_almacen = (0, import_pg_core.pgTable)("movimiento_almacen", {
   nro_documento_sunat: (0, import_pg_core.varchar)("nro_documento_sunat", { length: 35 }),
   id_tipo_pago: (0, import_pg_core.varchar)("id_tipo_pago", { length: 5 }),
   fecha_movimiento: (0, import_pg_core.timestamp)("fecha_movimiento", { mode: "string" }).defaultNow().notNull(),
+  fecha_registro: (0, import_pg_core.timestamp)("fecha_registro", { mode: "string" }).defaultNow().notNull(),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
   tipo_movimiento: (0, import_pg_core.bigint)("tipo_movimiento", { mode: "number" }),
   total_gravadas: (0, import_pg_core.bigint)("total_gravadas", { mode: "number" }).default(0).notNull(),
