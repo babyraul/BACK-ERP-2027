@@ -2366,6 +2366,7 @@ FROM (
     ('LISTCOMPRAS', 'listcompras.pagar', 'REGISTRAR PAGO DIRECTO EN COMPRA', 'Permite liquidar compras al contado o definir condiciones financieras de pago'),
     ('LISTCOMPRAS', 'listcompras.sire_sync', 'SINCRONIZAR Y CONCILIAR SIRE', 'Permite importar, conciliar y convertir registros de compras_sire SUNAT'),
     ('LISTCOMPRAS', 'listcompras.recepcionar', 'RECEPCIONAR COMPRAS EN ALMACÉN', 'Permite generar ingresos a almacén desde compras o vincular guías en flujo inverso'),
+    ('LISTCOMPRAS', 'listcompras.inserta_p_venta', 'INSERTAR P. VENTA EN PRODUCTOS NUEVOS (INSERTA_P_VENTA)', 'Permite ingresar el precio de venta al crear productos nuevos desde una compra; sin este permiso se crean con precio_venta = 0 y es_vendible = false'),
 
     ('CUEPAGAR', 'cuepagar.pagar', 'REGISTRAR PAGOS Y ABONOS CXP', 'Permite pagar cuotas, registrar abonos parciales y pagos masivos a proveedores'),
     ('CUEPAGAR', 'cuepagar.reprogramar', 'REPROGRAMAR CUOTAS CXP', 'Permite ajustar fechas y montos de cuotas pendientes'),

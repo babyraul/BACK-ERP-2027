@@ -18,9 +18,10 @@ async function comprasRoutes(fastify) {
   const PERM_VER = ['listcompras.ver', 'compras.ver']
   const PERM_CREAR = ['listcompras.crear', 'compras.crear']
   const PERM_EDITAR = ['listcompras.editar', 'compras.editar']
-  const PERM_ANULAR = ['listcompras.anular', 'compras.anular', 'listcompras.eliminar', 'compras.eliminar']
-  const PERM_RECEPCIONAR = ['listcompras.recepcionar', 'compras.recepcionar', 'listcompras.crear', 'compras.crear', 'movalmacen.crear']
-  const PERM_SIRE = ['listcompras.sire_sync', 'compras.sire_sync', 'listcompras.crear', 'compras.crear']
+  const PERM_ANULAR = ['listcompras.anular', 'compras.anular']
+  const PERM_PAGAR = ['listcompras.pagar', 'compras.pagar']
+  const PERM_RECEPCIONAR = ['listcompras.recepcionar', 'compras.recepcionar']
+  const PERM_SIRE = ['listcompras.sire_sync', 'compras.sire_sync']
 
   // Catálogos y consultas
   fastify.get('/', { config: { permission: PERM_VER } }, controller.listar)
@@ -35,6 +36,11 @@ async function comprasRoutes(fastify) {
 
   // Ciclo de vida de compra (R66-R75, R86-R88)
   fastify.post('/', { config: { permission: PERM_CREAR }, preHandler: [idempotency] }, controller.crear)
+  fastify.post(
+    '/:id/procesar',
+    { config: { permission: PERM_PAGAR }, preHandler: [idempotency] },
+    controller.procesar
+  )
   fastify.get('/:id', { config: { permission: PERM_VER } }, controller.obtenerPorId)
   fastify.put('/:id', { config: { permission: PERM_EDITAR } }, controller.editar)
   fastify.get('/:id/auditoria', { config: { permission: PERM_VER } }, controller.listarAuditoria)

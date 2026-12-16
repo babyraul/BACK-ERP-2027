@@ -1103,6 +1103,7 @@ const compra = (0, import_pg_core.pgTable)("compra", {
   id_moneda: (0, import_pg_core.varchar)("id_moneda", { length: 3 }).default("PEN"),
   correlativo: (0, import_pg_core.varchar)("correlativo", { length: 20 }).notNull(),
   fecha_emision: (0, import_pg_core.date)("fecha_emision").notNull(),
+  fecha_registro: (0, import_pg_core.timestamp)("fecha_registro", { mode: "string" }).defaultNow().notNull(),
   fecha_vencimiento: (0, import_pg_core.date)("fecha_vencimiento"),
   tipo_cambio: (0, import_pg_core.bigint)("tipo_cambio", { mode: "number" }).default(1),
   subtotal: (0, import_pg_core.bigint)("subtotal", { mode: "number" }).default(0).notNull(),

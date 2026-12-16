@@ -23,6 +23,7 @@ const CATALOGO_OFICIAL_ESPECIALES = [
   { modulos: ['LISTCOMPRAS'], codigo: 'listcompras.pagar', nombre: 'Registrar pago directo en compra', descripcion: 'Permite liquidar compras al contado o definir condiciones financieras de pago' },
   { modulos: ['LISTCOMPRAS'], codigo: 'listcompras.sire_sync', nombre: 'Sincronizar y conciliar SIRE', descripcion: 'Permite importar, conciliar y convertir registros de compras_sire SUNAT' },
   { modulos: ['LISTCOMPRAS'], codigo: 'listcompras.recepcionar', nombre: 'Recepcionar compras en almacén', descripcion: 'Permite generar ingresos a almacén desde compras o vincular guías en flujo inverso' },
+  { modulos: ['LISTCOMPRAS'], codigo: 'listcompras.inserta_p_venta', nombre: 'Insertar P. Venta en productos nuevos (INSERTA_P_VENTA)', descripcion: 'Permite ingresar el precio de venta al crear productos nuevos desde una compra; sin este permiso se crean con precio_venta = 0 y es_vendible = false' },
 
   { modulos: ['CUEPAGAR'], codigo: 'cuepagar.pagar', nombre: 'Registrar pagos y abonos CxP', descripcion: 'Permite pagar cuotas, registrar abonos parciales y pagos masivos a proveedores' },
   { modulos: ['CUEPAGAR'], codigo: 'cuepagar.reprogramar', nombre: 'Reprogramar cuotas CxP', descripcion: 'Permite ajustar fechas y montos de cuotas pendientes' },

@@ -155,6 +155,33 @@ class ComprasController {
     }
   }
 
+  async procesar(request, reply) {
+    try {
+      const branchId = getBranchId(request)
+      const b = request.body || {}
+      const data = await service.procesarCompra(
+        request.params.id,
+        {
+          branchId,
+          tipoPago: b.tipo_pago,
+          metodoPagoId: b.metodo_pago_id,
+          origenFondo: b.origen_fondo,
+          bancoId: b.banco_id,
+          nuevoBanco: b.nuevo_banco || null,
+          numeroOperacion: b.numero_operacion,
+          cantCuotas: b.cant_cuotas,
+          cantDias: b.cant_dias,
+          observacion: b.observacion,
+        },
+        request.user,
+        getIp(request)
+      )
+      return reply.send({ ok: true, data })
+    } catch (err) {
+      return handleError(reply, err)
+    }
+  }
+
   async anular(request, reply) {
     try {
       const branchId = getBranchId(request)

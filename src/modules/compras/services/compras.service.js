@@ -548,9 +548,6 @@ class ComprasService {
         }
       }
 
-      const esCredito = String(tipoPago) === '6'
-      const estadoPagoInicial = detraccion.monto_neto_cxp === 0 ? 'PAGADO' : esCredito ? 'PENDIENTE' : 'PAGADO'
-
       const compraCreada = await repo.crearCompraTx(tx, {
         branch_id: branchId,
         id_orden_compra: idOrdenCompra,
@@ -561,6 +558,7 @@ class ComprasService {
         correlativo: correlativoNorm,
         id_moneda: monedaNorm,
         fecha_emision: fechaEmisionNorm,
+        fecha_registro: new Date().toISOString().replace('T', ' ').slice(0, 23),
         fecha_vencimiento: fechaVencimiento || fechaEmisionNorm,
         tipo_cambio: tcInt,
         subtotal: calculo.subtotal,
@@ -568,14 +566,14 @@ class ComprasService {
         monto_flete: fleteInt,
         ajuste_redondeo: calculo.ajuste_redondeo,
         total: calculo.total,
-        tipo_pago: String(tipoPago),
+        tipo_pago: String(tipoPago || '6'),
         aplica_detraccion: detraccion.aplica_detraccion,
         codigo_detraccion: detraccion.codigo_detraccion,
         monto_detraccion: detraccion.monto_detraccion,
         es_formal: Boolean(esFormal),
         tipo_origen: origenNorm,
-        estado: 'ACEPTADO',
-        estado_pago: estadoPagoInicial,
+        estado: 'PENDIENTE',
+        estado_pago: 'PENDIENTE',
         estado_recepcion: 'PENDIENTE',
         estado_sunat: estadoSunat,
         archivo_xml: archivoXml,
@@ -608,55 +606,8 @@ class ComprasService {
         indicadorPasos: idOrdenCompra ? 3 : 1,
       })
 
-      // R64 / R70 / R72 / R85: Validar tesorería en contado y crear obligación centralizada en cuentas_por_pagar
-      let cxp = null
-      if (detraccion.monto_neto_cxp > 0) {
-        const origenFondoNorm = String(origenFondo || 'BANCO').toUpperCase()
-        let resolvedBancoId = bancoId
-        let resolvedCajaMovId = null
-
-        if (!esCredito) {
-          const tesoreria = await cuentasPorPagarService._aplicarTesoreriaTx(tx, {
-            origenFondo: origenFondoNorm,
-            montoInt: detraccion.monto_neto_cxp,
-            branchId,
-            userId: user.id,
-            permisos: user.permisos || [],
-            esSuperAdmin: Boolean(user.es_super_admin),
-            bancoId,
-            nuevoBanco,
-            numeroOperacion,
-            observacion: origenFondoNorm === 'OTRO' ? observacion : (observacion || `Compra ${serieNorm}-${correlativoNorm}`),
-            concepto: `COMPRA ${serieNorm}-${correlativoNorm}`,
-          })
-          resolvedBancoId = tesoreria.banco_id
-          resolvedCajaMovId = tesoreria.caja_movimiento_id
-        }
-
-        cxp = await cuentasPorPagarService.crearObligacionTx(tx, {
-          branchId,
-          userId: user.id,
-          proveedorId,
-          origen: 'COMPRA',
-          compraId: compraCreada.id,
-          tipoPagoId: String(tipoPago),
-          metodoPagoId: String(metodoPagoId || '1'),
-          origenFondo: origenFondoNorm,
-          bancoId: resolvedBancoId,
-          cajaMovimientoId: resolvedCajaMovId,
-          numeroOperacion,
-          moneda: monedaNorm,
-          tipoCambio: tcInt,
-          montoTotalInt: detraccion.monto_neto_cxp,
-          cantCuotas,
-          cantDias,
-          fechaEmision: fechaEmisionNorm,
-          observacion: detraccion.aplica_detraccion
-            ? `Compra ${serieNorm}-${correlativoNorm} (neto tras detracción ${detraccion.codigo_detraccion})`
-            : `Compra ${serieNorm}-${correlativoNorm}`,
-          ipOrigen,
-        })
-      }
+      // R64: El registro inicial crea la compra en estado PENDIENTE sin procesar pagos ni mover tesorería.
+      const cxp = null
 
       // R86: Auditoría inmutable de compra
       const accionAuditoria =
@@ -674,7 +625,7 @@ class ComprasService {
         usuario_id: user.id,
         accion: accionAuditoria,
         estado_anterior: null,
-        estado_nuevo: 'ACEPTADO',
+        estado_nuevo: 'PENDIENTE',
         estado_recepcion_anterior: null,
         estado_recepcion_nuevo: 'PENDIENTE',
         datos_anteriores: null,
@@ -811,7 +762,14 @@ class ComprasService {
       })
 
       const esCredito = String(tipoPago) === '6'
-      const estadoPagoNuevo = detraccion.monto_neto_cxp === 0 ? 'PAGADO' : esCredito ? 'PENDIENTE' : 'PAGADO'
+      const estaPendiente = compra.estado === 'PENDIENTE'
+      const estadoPagoNuevo = estaPendiente
+        ? 'PENDIENTE'
+        : detraccion.monto_neto_cxp === 0
+          ? 'PAGADO'
+          : esCredito
+            ? 'PENDIENTE'
+            : 'PAGADO'
 
       const updated = await repo.actualizarCompraTx(tx, compra.id, {
         id_orden_compra: idOrdenCompra !== undefined ? idOrdenCompra : compra.id_orden_compra,
@@ -932,7 +890,7 @@ class ComprasService {
             })
             .where(eq(schema.cuentas_por_pagar.id, cxp.id))
         }
-      } else if (detraccion.monto_neto_cxp > 0) {
+      } else if (!estaPendiente && detraccion.monto_neto_cxp > 0) {
         await cuentasPorPagarService.crearObligacionTx(tx, {
           branchId,
           userId: user.id,
@@ -987,6 +945,121 @@ class ComprasService {
     })
 
     return formatearCompraVisual({ ...resultado.compra, detalles: resultado.detalles }, factorPrecio, factorVolumen)
+  }
+
+  /**
+   * R64 / R72 / R85: Procesar compra PENDIENTE (aplica tesorería si es Contado y crea obligación en cuentas_por_pagar).
+   */
+  async procesarCompra(compraId, payload, user, ipOrigen) {
+    const {
+      branchId,
+      tipoPago = '12',
+      metodoPagoId = '1',
+      origenFondo = 'BANCO',
+      bancoId = null,
+      nuevoBanco = null,
+      numeroOperacion = null,
+      cantCuotas = 1,
+      cantDias = 30,
+      observacion = null,
+    } = payload
+
+    const { factorPrecio, factorVolumen } = await getFactores()
+
+    const resultado = await db.transaction(async (tx) => {
+      const compra = await repo.obtenerCompraForUpdate(tx, compraId, branchId)
+      if (!compra) throw createError(404, 'Compra no encontrada', 'COMPRA_NO_ENCONTRADA')
+      if (compra.estado !== 'PENDIENTE') {
+        throw createError(409, 'Solo se pueden procesar compras en estado PENDIENTE', 'COMPRA_YA_PROCESADA')
+      }
+
+      const netoCxp = Math.max(0, Number(compra.total || 0) - Number(compra.monto_detraccion || 0))
+      const esCredito = String(tipoPago) === '6'
+      const origenFondoNorm = String(origenFondo || 'BANCO').toUpperCase()
+
+      let cxp = null
+      if (netoCxp > 0) {
+        let resolvedBancoId = bancoId
+        let resolvedCajaMovId = null
+
+        if (!esCredito) {
+          const tesoreria = await cuentasPorPagarService._aplicarTesoreriaTx(tx, {
+            origenFondo: origenFondoNorm,
+            montoInt: netoCxp,
+            branchId,
+            userId: user.id,
+            permisos: user.permisos || [],
+            esSuperAdmin: Boolean(user.es_super_admin),
+            bancoId,
+            nuevoBanco,
+            numeroOperacion,
+            observacion: observacion || `Compra ${compra.serie}-${compra.correlativo}`,
+            concepto: `COMPRA ${compra.serie}-${compra.correlativo}`,
+          })
+          resolvedBancoId = tesoreria.banco_id
+          resolvedCajaMovId = tesoreria.caja_movimiento_id
+        }
+
+        cxp = await cuentasPorPagarService.crearObligacionTx(tx, {
+          branchId,
+          userId: user.id,
+          proveedorId: compra.id_proveedor,
+          origen: 'COMPRA',
+          compraId: compra.id,
+          tipoPagoId: String(tipoPago),
+          metodoPagoId: String(metodoPagoId || '1'),
+          origenFondo: origenFondoNorm,
+          bancoId: resolvedBancoId,
+          cajaMovimientoId: resolvedCajaMovId,
+          numeroOperacion,
+          moneda: compra.id_moneda || 'PEN',
+          tipoCambio: Number(compra.tipo_cambio || factorPrecio),
+          montoTotalInt: netoCxp,
+          cantCuotas,
+          cantDias,
+          fechaEmision: compra.fecha_emision,
+          observacion: compra.aplica_detraccion
+            ? `Compra ${compra.serie}-${compra.correlativo} (neto tras detracción ${compra.codigo_detraccion})`
+            : `Compra ${compra.serie}-${compra.correlativo}`,
+          ipOrigen,
+        })
+      }
+
+      const estadoPagoNuevo = netoCxp === 0 || !esCredito ? 'PAGADO' : 'PENDIENTE'
+      const updated = await repo.actualizarCompraTx(tx, compra.id, {
+        estado: 'ACEPTADO',
+        tipo_pago: String(tipoPago),
+        estado_pago: estadoPagoNuevo,
+        observacion: observacion !== null && observacion !== undefined ? observacion : compra.observacion,
+      })
+
+      await repo.insertarAuditoriaTx(tx, {
+        branch_id: branchId,
+        compra_id: compra.id,
+        usuario_id: user.id,
+        accion: 'PROCESAMIENTO',
+        estado_anterior: compra.estado,
+        estado_nuevo: 'ACEPTADO',
+        estado_recepcion_anterior: compra.estado_recepcion,
+        estado_recepcion_nuevo: updated.estado_recepcion,
+        datos_anteriores: { estado: compra.estado, estado_pago: compra.estado_pago },
+        datos_nuevos: {
+          estado: 'ACEPTADO',
+          tipo_pago: String(tipoPago),
+          estado_pago: estadoPagoNuevo,
+          cuenta_por_pagar_id: cxp?.id || null,
+        },
+        motivo: observacion || `Procesamiento de compra (${esCredito ? 'Crédito' : 'Contado'})`,
+        ip_origen: ipOrigen || null,
+      })
+
+      return { compra: updated, cxp }
+    })
+
+    return {
+      compra: formatearCompraVisual(resultado.compra, factorPrecio, factorVolumen),
+      cuenta_por_pagar_id: resultado.cxp?.id || null,
+    }
   }
 
   /**

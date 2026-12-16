@@ -27,8 +27,8 @@ class ComprasRepository {
     if (typeof esFormal === 'boolean') conditions.push(eq(schema.compra.es_formal, esFormal))
     if (tipoOrigen) conditions.push(eq(schema.compra.tipo_origen, String(tipoOrigen).toUpperCase()))
     if (periodo) conditions.push(eq(schema.compra.periodo, String(periodo)))
-    if (fechaDesde) conditions.push(gte(schema.compra.fecha_emision, fechaDesde))
-    if (fechaHasta) conditions.push(lte(schema.compra.fecha_emision, fechaHasta))
+    if (fechaDesde) conditions.push(sql`${schema.compra.fecha_registro}::date >= ${fechaDesde}`)
+    if (fechaHasta) conditions.push(sql`${schema.compra.fecha_registro}::date <= ${fechaHasta}`)
 
     const safeLimit = Math.min(100, Math.max(1, Number(limit)))
     const offset = (Math.max(1, Number(page)) - 1) * safeLimit
@@ -49,6 +49,7 @@ class ComprasRepository {
         id_moneda: schema.compra.id_moneda,
         tipo_cambio: schema.compra.tipo_cambio,
         fecha_emision: schema.compra.fecha_emision,
+        fecha_registro: schema.compra.fecha_registro,
         fecha_vencimiento: schema.compra.fecha_vencimiento,
         subtotal: schema.compra.subtotal,
         igv: schema.compra.igv,
@@ -75,7 +76,7 @@ class ComprasRepository {
       .leftJoin(schema.proveedores, eq(schema.proveedores.id, schema.compra.id_proveedor))
       .leftJoin(schema.usuarios, eq(schema.usuarios.id, schema.compra.id_usuario))
       .where(and(...conditions))
-      .orderBy(desc(schema.compra.fecha_emision), desc(schema.compra.created_at))
+      .orderBy(desc(schema.compra.fecha_registro), desc(schema.compra.created_at))
       .limit(safeLimit)
       .offset(offset)
   }
@@ -97,6 +98,7 @@ class ComprasRepository {
         id_moneda: schema.compra.id_moneda,
         tipo_cambio: schema.compra.tipo_cambio,
         fecha_emision: schema.compra.fecha_emision,
+        fecha_registro: schema.compra.fecha_registro,
         fecha_vencimiento: schema.compra.fecha_vencimiento,
         subtotal: schema.compra.subtotal,
         igv: schema.compra.igv,
