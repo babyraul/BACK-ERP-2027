@@ -1,6 +1,6 @@
 {
-  "id": "c8f7b98f-0614-4ec0-8a61-77a8fe611060",
-  "prevId": "cda447ce-3947-4846-b157-1ab1fed299db",
+  "id": "039422ca-8464-4a4c-a015-b651ed2ce124",
+  "prevId": "9baba1eb-a2f1-40c2-83f6-682ac2ee08e7",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -108,6 +108,111 @@
           "type": "uuid",
           "primaryKey": false,
           "notNull": false
+        },
+        "movimiento_id": {
+          "name": "movimiento_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "usuario_id": {
+          "name": "usuario_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "accion": {
+          "name": "accion",
+          "type": "varchar(40)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "saldo_anterior": {
+          "name": "saldo_anterior",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "monto_afectado": {
+          "name": "monto_afectado",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "saldo_nuevo": {
+          "name": "saldo_nuevo",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "estado_anterior": {
+          "name": "estado_anterior",
+          "type": "varchar(30)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "estado_nuevo": {
+          "name": "estado_nuevo",
+          "type": "varchar(30)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "motivo": {
+          "name": "motivo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "metadata": {
+          "name": "metadata",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "ip_origen": {
+          "name": "ip_origen",
+          "type": "varchar(45)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {}
+    },
+    "public.auditoria_caja_turnos": {
+      "name": "auditoria_caja_turnos",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "branch_id": {
+          "name": "branch_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "caja_turno_id": {
+          "name": "caja_turno_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
         },
         "movimiento_id": {
           "name": "movimiento_id",
@@ -777,6 +882,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "titular": {
+          "name": "titular",
+          "type": "varchar(150)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "numero_cuenta": {
           "name": "numero_cuenta",
           "type": "varchar(100)",
@@ -802,6 +913,13 @@
           "primaryKey": false,
           "notNull": false,
           "default": false
+        },
+        "activo": {
+          "name": "activo",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": true
         },
         "sincronizado": {
           "name": "sincronizado",
@@ -1065,6 +1183,49 @@
         "updated_at": {
           "name": "updated_at",
           "type": "timestamp",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {}
+    },
+    "public.caja_chica_saldos": {
+      "name": "caja_chica_saldos",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true,
+          "default": "gen_random_uuid()"
+        },
+        "caja_chica_id": {
+          "name": "caja_chica_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "metodo_pago_id": {
+          "name": "metodo_pago_id",
+          "type": "varchar(5)",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "saldo_actual": {
+          "name": "saldo_actual",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
@@ -1512,6 +1673,13 @@
           "notNull": true,
           "default": 0
         },
+        "saldos_apertura": {
+          "name": "saldos_apertura",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'{}'::jsonb"
+        },
         "monto_gastado": {
           "name": "monto_gastado",
           "type": "bigint",
@@ -1835,6 +2003,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "metodo_pago_id": {
+          "name": "metodo_pago_id",
+          "type": "varchar(5)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'01'"
+        },
         "concepto": {
           "name": "concepto",
           "type": "varchar(150)",
@@ -1851,6 +2026,37 @@
         "observacion": {
           "name": "observacion",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "estado": {
+          "name": "estado",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'APROBADO'"
+        },
+        "motivo_anulacion": {
+          "name": "motivo_anulacion",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "anulado_por": {
+          "name": "anulado_por",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "anulado_at": {
+          "name": "anulado_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "varchar(100)",
           "primaryKey": false,
           "notNull": false
         },
@@ -2292,6 +2498,18 @@
           "primaryKey": false,
           "notNull": false,
           "default": "'ABIERTA'"
+        },
+        "observacion_apertura": {
+          "name": "observacion_apertura",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "idempotency_key": {
+          "name": "idempotency_key",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": false
         },
         "sincronizado": {
           "name": "sincronizado",
@@ -6063,6 +6281,13 @@
           "notNull": true,
           "default": 0
         },
+        "tarifa_aplicada": {
+          "name": "tarifa_aplicada",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'MENOR'"
+        },
         "subtotal": {
           "name": "subtotal",
           "type": "bigint",
@@ -6159,6 +6384,13 @@
           "primaryKey": false,
           "notNull": true,
           "default": 0
+        },
+        "tarifa_aplicada": {
+          "name": "tarifa_aplicada",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'MENOR'"
         },
         "subtotal": {
           "name": "subtotal",
@@ -6343,6 +6575,38 @@
           "type": "varchar(20)",
           "primaryKey": false,
           "notNull": false
+        },
+        "distrito": {
+          "name": "distrito",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "codigo_anexo": {
+          "name": "codigo_anexo",
+          "type": "varchar(4)",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "'0000'"
+        },
+        "sunat_api_email": {
+          "name": "sunat_api_email",
+          "type": "varchar(150)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sunat_api_password_enc": {
+          "name": "sunat_api_password_enc",
+          "type": "varchar(500)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "envio_sunat_activo": {
+          "name": "envio_sunat_activo",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         },
         "activo": {
           "name": "activo",
@@ -8122,9 +8386,45 @@
           "notNull": false,
           "default": 0
         },
+        "ultimo_intento_envio_at": {
+          "name": "ultimo_intento_envio_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "codigo_respuesta_sunat": {
+          "name": "codigo_respuesta_sunat",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "observacion_sunat": {
           "name": "observacion_sunat",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fecha_aceptacion_sunat": {
+          "name": "fecha_aceptacion_sunat",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "baja_ticket": {
+          "name": "baja_ticket",
+          "type": "varchar(250)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "baja_xml_url": {
+          "name": "baja_xml_url",
+          "type": "varchar(500)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "baja_cdr_url": {
+          "name": "baja_cdr_url",
+          "type": "varchar(500)",
           "primaryKey": false,
           "notNull": false
         },
@@ -8714,11 +9014,25 @@
           "notNull": false,
           "default": 0
         },
+        "cantidad_minima_mayor": {
+          "name": "cantidad_minima_mayor",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
         "precio_especial": {
           "name": "precio_especial",
           "type": "bigint",
           "primaryKey": false,
           "notNull": false,
+          "default": 0
+        },
+        "cantidad_minima_especial": {
+          "name": "cantidad_minima_especial",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
           "default": 0
         },
         "precio_otros": {
@@ -9998,6 +10312,12 @@
           "type": "varchar(100)",
           "primaryKey": false,
           "notNull": true
+        },
+        "titular": {
+          "name": "titular",
+          "type": "varchar(150)",
+          "primaryKey": false,
+          "notNull": false
         },
         "numero_cuenta": {
           "name": "numero_cuenta",
@@ -11833,6 +12153,13 @@
           "notNull": false,
           "default": "'PAGADO'"
         },
+        "estado_sunat": {
+          "name": "estado_sunat",
+          "type": "varchar(30)",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'PENDIENTE'"
+        },
         "facturado": {
           "name": "facturado",
           "type": "boolean",
@@ -11871,9 +12198,27 @@
           "notNull": false,
           "default": 0
         },
+        "ultimo_intento_envio_at": {
+          "name": "ultimo_intento_envio_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "codigo_respuesta_sunat": {
+          "name": "codigo_respuesta_sunat",
+          "type": "varchar(50)",
+          "primaryKey": false,
+          "notNull": false
+        },
         "observacion_sunat": {
           "name": "observacion_sunat",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fecha_aceptacion_sunat": {
+          "name": "fecha_aceptacion_sunat",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },

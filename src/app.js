@@ -28,6 +28,7 @@ const cuentasPorPagarRoutes = require('./modules/cuentasPorPagar/cuentasPorPagar
 const cuentasPorCobrarRoutes = require('./modules/cuentasPorCobrar/cuentasPorCobrar.routes')
 const cajaChicaRoutes = require('./modules/cajaChica/cajaChica.routes')
 const comprasRoutes = require('./modules/compras/compras.routes')
+const facturacionRoutes = require('./modules/facturacion/facturacion.routes')
 const guiasRoutes = require('./modules/guias/guias.routes')
 
 async function buildApp(opts = {}) {
@@ -75,6 +76,8 @@ async function buildApp(opts = {}) {
   await app.register(comprasRoutes, { prefix: '/api/listcompras' })
   await app.register(guiasRoutes, { prefix: '/api/guias' })
   await app.register(guiasRoutes, { prefix: '/api/guias-remision' })
+  await app.register(facturacionRoutes, { prefix: '/api/facturacion' })
+  await app.register(facturacionRoutes, { prefix: '/api/listfacturacion' })
 
   return app
 }

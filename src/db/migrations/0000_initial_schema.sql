@@ -30,6 +30,24 @@ CREATE TABLE IF NOT EXISTS "auditoria_caja_chica" (
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "auditoria_caja_turnos" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"branch_id" uuid NOT NULL,
+	"caja_turno_id" uuid NOT NULL,
+	"movimiento_id" uuid,
+	"usuario_id" uuid NOT NULL,
+	"accion" varchar(40) NOT NULL,
+	"saldo_anterior" bigint DEFAULT 0 NOT NULL,
+	"monto_afectado" bigint DEFAULT 0 NOT NULL,
+	"saldo_nuevo" bigint DEFAULT 0 NOT NULL,
+	"estado_anterior" varchar(30),
+	"estado_nuevo" varchar(30),
+	"motivo" text,
+	"metadata" jsonb,
+	"ip_origen" varchar(45),
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "auditoria_compras" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"branch_id" uuid NOT NULL,
@@ -131,10 +149,12 @@ CREATE TABLE IF NOT EXISTS "bancos" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"branch_id" uuid,
 	"banco" varchar(100) NOT NULL,
+	"titular" varchar(150),
 	"numero_cuenta" varchar(100) NOT NULL,
 	"cci" varchar(100),
 	"tipo_moneda" varchar(10) DEFAULT 'PEN' NOT NULL,
 	"es_detraccion" boolean DEFAULT false,
+	"activo" boolean DEFAULT true NOT NULL,
 	"sincronizado" boolean DEFAULT false,
 	"created_at" timestamp DEFAULT now(),
 	"updated_at" timestamp DEFAULT now()
@@ -177,6 +197,14 @@ CREATE TABLE IF NOT EXISTS "caja_chica" (
 	"sincronizado" boolean DEFAULT false,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "caja_chica_saldos" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"caja_chica_id" uuid NOT NULL,
+	"metodo_pago_id" varchar(5) NOT NULL,
+	"saldo_actual" bigint DEFAULT 0 NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "caja_chica_arqueos" (
@@ -244,14 +272,6 @@ CREATE TABLE IF NOT EXISTS "caja_chica_movimientos" (
 	"updated_at" timestamp DEFAULT now() NOT NULL
 );
 --> statement-breakpoint
-CREATE TABLE IF NOT EXISTS "caja_chica_saldos" (
-	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
-	"caja_chica_id" uuid NOT NULL,
-	"metodo_pago_id" varchar(5) NOT NULL,
-	"saldo_actual" bigint DEFAULT 0 NOT NULL,
-	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
-);
---> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "caja_chica_sesiones" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"branch_id" uuid NOT NULL,
@@ -315,9 +335,15 @@ CREATE TABLE IF NOT EXISTS "caja_movimientos" (
 	"caja_turno_id" uuid NOT NULL,
 	"usuario_id" uuid NOT NULL,
 	"tipo_movimiento" varchar(20) NOT NULL,
+	"metodo_pago_id" varchar(5) DEFAULT '01' NOT NULL,
 	"concepto" varchar(150) NOT NULL,
 	"monto_total" bigint DEFAULT 0 NOT NULL,
 	"observacion" text,
+	"estado" varchar(20) DEFAULT 'APROBADO' NOT NULL,
+	"motivo_anulacion" text,
+	"anulado_por" uuid,
+	"anulado_at" timestamp with time zone,
+	"idempotency_key" varchar(100),
 	"sincronizado" boolean DEFAULT false,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL
@@ -363,6 +389,8 @@ CREATE TABLE IF NOT EXISTS "caja_turnos" (
 	"fecha_apertura" timestamp DEFAULT now(),
 	"fecha_cierre_f" timestamp,
 	"estado" varchar(20) DEFAULT 'ABIERTA',
+	"observacion_apertura" text,
+	"idempotency_key" varchar(100),
 	"sincronizado" boolean DEFAULT false,
 	"created_at" timestamp DEFAULT now(),
 	"updated_at" timestamp DEFAULT now()
@@ -943,6 +971,7 @@ CREATE TABLE IF NOT EXISTS "detalle_pre_ventas" (
 	"lote_id" uuid,
 	"cantidad" bigint DEFAULT 0 NOT NULL,
 	"precio_unitario" bigint DEFAULT 0 NOT NULL,
+	"tarifa_aplicada" varchar(20) DEFAULT 'MENOR' NOT NULL,
 	"subtotal" bigint DEFAULT 0 NOT NULL,
 	"igv" bigint DEFAULT 0 NOT NULL,
 	"total" bigint DEFAULT 0 NOT NULL,
@@ -959,6 +988,7 @@ CREATE TABLE IF NOT EXISTS "detalle_ventas" (
 	"lote_id" uuid,
 	"cantidad" bigint DEFAULT 0 NOT NULL,
 	"precio_unitario" bigint DEFAULT 0 NOT NULL,
+	"tarifa_aplicada" varchar(20) DEFAULT 'MENOR' NOT NULL,
 	"subtotal" bigint DEFAULT 0 NOT NULL,
 	"igv" bigint DEFAULT 0 NOT NULL,
 	"total" bigint DEFAULT 0 NOT NULL,
@@ -990,6 +1020,11 @@ CREATE TABLE IF NOT EXISTS "empresas" (
 	"telefono2" varchar(20),
 	"email1" varchar(20),
 	"email2" varchar(20),
+	"distrito" varchar(100),
+	"codigo_anexo" varchar(4) DEFAULT '0000',
+	"sunat_api_email" varchar(150),
+	"sunat_api_password_enc" varchar(500),
+	"envio_sunat_activo" boolean DEFAULT false NOT NULL,
 	"activo" boolean DEFAULT true,
 	"sincronizado" boolean DEFAULT false,
 	"created_at" timestamp with time zone DEFAULT now(),
@@ -1282,7 +1317,13 @@ CREATE TABLE IF NOT EXISTS "notas_credito" (
 	"cdr_url" varchar(500),
 	"pdf_url" varchar(500),
 	"intentos_envio" integer DEFAULT 0,
+	"ultimo_intento_envio_at" timestamp with time zone,
+	"codigo_respuesta_sunat" varchar(50),
 	"observacion_sunat" text,
+	"fecha_aceptacion_sunat" timestamp with time zone,
+	"baja_ticket" varchar(250),
+	"baja_xml_url" varchar(500),
+	"baja_cdr_url" varchar(500),
 	"sincronizado" boolean DEFAULT false,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL
@@ -1373,7 +1414,9 @@ CREATE TABLE IF NOT EXISTS "presentaciones" (
 	"precio_costo" bigint DEFAULT 0,
 	"precio_venta" bigint DEFAULT 0,
 	"precio_mayor" bigint DEFAULT 0,
+	"cantidad_minima_mayor" integer DEFAULT 0 NOT NULL,
 	"precio_especial" bigint DEFAULT 0,
+	"cantidad_minima_especial" integer DEFAULT 0 NOT NULL,
 	"precio_otros" bigint DEFAULT 0,
 	"descuento_predefinido" bigint DEFAULT 0,
 	"fecha_inicio_descuento" timestamp with time zone,
@@ -1574,6 +1617,7 @@ CREATE TABLE IF NOT EXISTS "tipo_afectacion_igv" (
 CREATE TABLE IF NOT EXISTS "tipo_bancos" (
 	"id" uuid PRIMARY KEY NOT NULL,
 	"banco" varchar(100) NOT NULL,
+	"titular" varchar(150),
 	"numero_cuenta" varchar(100) NOT NULL,
 	"cci" varchar(100),
 	"tipo_moneda" varchar(10) DEFAULT 'PEN' NOT NULL,
@@ -1839,13 +1883,17 @@ CREATE TABLE IF NOT EXISTS "ventas" (
 	"impuesto_id" varchar(10),
 	"tipo_operacion_id" varchar(5) DEFAULT '1',
 	"estado_pago" varchar(20) DEFAULT 'PAGADO',
+	"estado_sunat" varchar(30) DEFAULT 'PENDIENTE' NOT NULL,
 	"facturado" boolean DEFAULT false,
 	"ventas_facturacion_id" uuid,
 	"xml_url" varchar(500),
 	"cdr_url" varchar(500),
 	"pdf_url" varchar(500),
 	"intentos_envio" integer DEFAULT 0,
+	"ultimo_intento_envio_at" timestamp with time zone,
+	"codigo_respuesta_sunat" varchar(50),
 	"observacion_sunat" text,
+	"fecha_aceptacion_sunat" timestamp with time zone,
 	"payment_info" jsonb,
 	"detraccion_info" jsonb,
 	"baja_ticket" varchar(250),

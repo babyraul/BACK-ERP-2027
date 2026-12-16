@@ -2264,65 +2264,79 @@ VALUES
 ON CONFLICT DO NOTHING;
 
 -- ============================================================================
--- Módulos del Sistema (4 contenedores MODULO + 27 sub-módulos MENU)
+-- Módulos del Sistema (4 contenedores MODULO + 28 sub-módulos MENU)
 -- ============================================================================
 INSERT INTO modulos (codigo, nombre, descripcion, padre_id, ruta, tipo, orden, icon, activo)
 VALUES
-('ADMINISTRACION', 'ADMINISTRACION', NULL, NULL, NULL, 'MODULO', 0, NULL, true),
-('GESCOMPRAS', 'Gestion Compras', NULL, NULL, NULL, 'MODULO', 0, NULL, true),
-('CONFIGURACION', 'GESTION EMPRESA', NULL, NULL, NULL, 'MODULO', 1, NULL, true),
-('GESVENTAS', 'Gestion Ventas', NULL, NULL, NULL, 'MODULO', 2, NULL, true)
+('ADMINISTRACION', 'ADMINISTRACION', 'Operación diaria de cajas POS, caja chica, inventario, productos, clientes y proveedores', NULL, NULL, 'MODULO', 0, NULL, true),
+('GESCOMPRAS', 'GESTION COMPRAS', 'Gestión de compras, cuentas por pagar y movimientos de almacén', NULL, NULL, 'MODULO', 0, NULL, true),
+('CONFIGURACION', 'GESTION EMPRESA', 'Gestión superior y configuración de empresa, sucursales, cajas, roles y usuarios', NULL, NULL, 'MODULO', 1, NULL, true),
+('GESVENTAS', 'GESTION VENTAS', 'Operación de ventas, preventas, facturación electrónica, guías y cuentas por cobrar', NULL, NULL, 'MODULO', 2, NULL, true)
 ON CONFLICT (codigo) DO NOTHING;
 
 INSERT INTO modulos (codigo, nombre, descripcion, padre_id, ruta, tipo, orden, icon, activo)
 SELECT v.codigo, v.nombre, v.descripcion, p.id, v.ruta, 'MENU', v.orden, v.icon, true
 FROM (
   VALUES
-    ('ADMINISTRACION', 'CAJAS', 'CAJAS', NULL, '/cajas', 0, 'fa-solid fa-cash-register'),
-    ('ADMINISTRACION', 'PRODUCTOS', 'PRODUCTOS', NULL, '/productos', 1, 'fa-solid fa-boxes-stacked'),
-    ('ADMINISTRACION', 'PROVEEDORES', 'PROVEEDORES', NULL, '/proveedores', 2, 'fa-solid fa-warehouse'),
-    ('ADMINISTRACION', 'CAJA-CHICA', 'CAJA CHICA', NULL, '/caja-chica', 3, NULL),
-    ('ADMINISTRACION', 'STOCK', 'STOCK ACTUAL', NULL, '/stock', 4, 'fa-solid fa-dolly'),
-    ('ADMINISTRACION', 'COMBOS', 'GESTION COMBOS', NULL, '/combos', 5, 'fa-solid fa-boxes-stacked'),
-    ('ADMINISTRACION', 'CLIENTES', 'CLIENTES', NULL, '/clientes', 6, 'fa-solid fa-users'),
+    ('ADMINISTRACION', 'CAJAS', 'CAJAS', 'Operación diaria de turnos de caja POS (apertura, movimientos y cierre)', '/cajas', 0, 'fa-solid fa-cash-register'),
+    ('ADMINISTRACION', 'PRODUCTOS', 'PRODUCTOS', 'Catálogo operativo de productos, presentaciones y precios', '/productos', 1, 'fa-solid fa-boxes-stacked'),
+    ('ADMINISTRACION', 'PROVEEDORES', 'PROVEEDORES', 'Directorio operativo de proveedores', '/proveedores', 2, 'fa-solid fa-warehouse'),
+    ('ADMINISTRACION', 'CAJA-CHICA', 'CAJA CHICA', 'Operación diaria de sesiones, gastos, vales y arqueos de caja chica', '/caja-chica', 3, NULL),
+    ('ADMINISTRACION', 'STOCK', 'STOCK ACTUAL', 'Consulta de stock actual y kárdex de productos', '/stock', 4, 'fa-solid fa-dolly'),
+    ('ADMINISTRACION', 'COMBOS', 'GESTION COMBOS', 'Armado y mantenimiento de combos de productos', '/combos', 5, 'fa-solid fa-boxes-stacked'),
+    ('ADMINISTRACION', 'CLIENTES', 'CLIENTES', 'Directorio operativo de clientes', '/clientes', 6, 'fa-solid fa-users'),
 
-    ('GESCOMPRAS', 'CUEPAGAR', 'CUENTAS POR PAGAR', NULL, '/cuepagar', 0, 'fa-solid fa-money-bill-transfer'),
-    ('GESCOMPRAS', 'LISTCOMPRAS', 'LISTA COMPRAS', NULL, '/compras', 0, 'fa-solid fa-table-list'),
-    ('GESCOMPRAS', 'MOVALMACEN', 'MOVIMIENTOS DE ALMACÉN', NULL, '/movalmacen', 0, NULL),
+    ('GESCOMPRAS', 'CUEPAGAR', 'CUENTAS POR PAGAR', 'Gestión operativa de cuentas por pagar a proveedores', '/cuepagar', 0, 'fa-solid fa-money-bill-transfer'),
+    ('GESCOMPRAS', 'LISTCOMPRAS', 'LISTA COMPRAS', 'Registro, recepción y consulta de compras', '/compras', 0, 'fa-solid fa-table-list'),
+    ('GESCOMPRAS', 'MOVALMACEN', 'MOVIMIENTOS DE ALMACÉN', 'Ingresos, salidas y transferencias entre almacenes', '/movalmacen', 0, NULL),
 
-    ('CONFIGURACION', 'MODULOS', 'Modulos', NULL, '/modulos', 2, NULL),
-    ('CONFIGURACION', 'ROLES', 'Roles', NULL, '/roles', 2, NULL),
-    ('CONFIGURACION', 'EMPRESAS', 'Empresas', NULL, '/empresas', 3, NULL),
-    ('CONFIGURACION', 'CAJA', 'CAJA', NULL, '/caja', 4, NULL),
-    ('CONFIGURACION', 'CAJAS_CHICAS', 'Cajas Chicas', NULL, '/cajas-chicas', 5, NULL),
-    ('CONFIGURACION', 'SUCURSALES', 'Sucursales', NULL, '/sucursales', 4, NULL),
-    ('CONFIGURACION', 'USUARIOS', 'Usuarios', NULL, '/usuarios', 5, NULL),
-    ('CONFIGURACION', 'ALMACENES', 'Almacenes', NULL, '/almacenes', 7, NULL),
-    ('CONFIGURACION', 'COMUNICACIONES', 'Comunicaciones WhatsApp', NULL, '/comunicaciones', 8, NULL),
-    ('CONFIGURACION', 'BANCOS', 'Bancos', NULL, '/bancos', 9, NULL),
+    ('CONFIGURACION', 'MODULOS', 'GESTION MODULOS', 'Gestión superior de módulos y menús del sistema', '/modulos', 1, NULL),
+    ('CONFIGURACION', 'ROLES', 'GESTION ROLES', 'Gestión superior de roles y matriz de permisos', '/roles', 2, NULL),
+    ('CONFIGURACION', 'EMPRESAS', 'GESTION EMPRESAS', 'Gestión superior y configuración de empresas', '/empresas', 3, NULL),
+    ('CONFIGURACION', 'SUCURSALES', 'GESTION SUCURSALES', 'Gestión superior y configuración de sucursales', '/sucursales', 4, NULL),
+    ('CONFIGURACION', 'USUARIOS', 'GESTION USUARIOS', 'Gestión superior de usuarios y accesos', '/usuarios', 5, NULL),
+    ('CONFIGURACION', 'CAJA', 'GESTION CAJAS', 'Gestión superior y configuración de cajas POS y series de comprobantes', '/caja', 6, NULL),
+    ('CONFIGURACION', 'CAJAS_CHICAS', 'GESTION CAJAS CHICAS', 'Gestión superior y configuración de fondos fijos, responsables y categorías de caja chica', '/cajas-chicas', 7, NULL),
+    ('CONFIGURACION', 'ALMACENES', 'GESTION ALMACENES', 'Gestión superior y configuración de almacenes', '/almacenes', 8, NULL),
+    ('CONFIGURACION', 'COMUNICACIONES', 'GESTION COMUNICACIONES WHATSAPP', 'Gestión superior de instancias y mensajería WhatsApp', '/comunicaciones', 9, NULL),
+    ('CONFIGURACION', 'BANCOS', 'GESTION BANCOS', 'Gestión superior de bancos y cuentas bancarias', '/bancos', 10, NULL),
 
-    ('GESVENTAS', 'VENDER', 'VENDER', NULL, '/vender', 0, 'fa-solid fa-cart-shopping'),
-    ('GESVENTAS', 'GESPREVENTAS', 'GESTION PREVENTAS', NULL, '/gespreventas', 1, 'fa-solid fa-boxes-packing'),
-    ('GESVENTAS', 'LISTVENTAS', 'LISTA VENTAS', NULL, '/listventas', 2, 'fa-solid fa-table-list'),
-    ('GESVENTAS', 'LISTVALES', 'LISTA DE VALES', NULL, '/vales', 3, 'fa-solid fa-table-list'),
-    ('GESVENTAS', 'FACTURACION', 'FACTURACION ELECTRONICA', NULL, '/facturacion', 4, 'fa-solid fa-file-export'),
-    ('GESVENTAS', 'GUIAS', 'GUIAS REMISION', NULL, '/guias', 5, 'fa-solid fa-truck-fast'),
-    ('GESVENTAS', 'PRECIOS', 'LISTA DE PRECIOS', NULL, '/consultar-precios', 6, 'fa-solid fa-boxes-stacked'),
-    ('GESVENTAS', 'CUECOBRAR', 'CUENTAS POR COBRAR', NULL, '/cuecobrar', 7, 'fa-solid fa-hand-holding-dollar')
+    ('GESVENTAS', 'VENDER', 'VENDER', 'Punto de venta (POS) y emisión de comprobantes', '/vender', 0, 'fa-solid fa-cart-shopping'),
+    ('GESVENTAS', 'GESPREVENTAS', 'GESTION PREVENTAS', 'Gestión de preventas y pedidos previos a facturación', '/gespreventas', 1, 'fa-solid fa-boxes-packing'),
+    ('GESVENTAS', 'LISTVENTAS', 'LISTA VENTAS', 'Historial, detalle y anulación de comprobantes de venta', '/listventas', 2, 'fa-solid fa-table-list'),
+    ('GESVENTAS', 'LISTVALES', 'LISTA DE VALES', 'Historial y control de vales de venta', '/vales', 3, 'fa-solid fa-table-list'),
+    ('GESVENTAS', 'FACTURACION', 'FACTURACION ELECTRONICA', 'Envío, consulta y gestión de comprobantes electrónicos SUNAT/OSE', '/facturacion', 4, 'fa-solid fa-file-export'),
+    ('GESVENTAS', 'GUIAS', 'GUIAS REMISION', 'Emisión y gestión de guías de remisión', '/guias', 5, 'fa-solid fa-truck-fast'),
+    ('GESVENTAS', 'PRECIOS', 'LISTA DE PRECIOS', 'Consulta de listas de precios por presentación', '/consultar-precios', 6, 'fa-solid fa-boxes-stacked'),
+    ('GESVENTAS', 'CUECOBRAR', 'CUENTAS POR COBRAR', 'Gestión operativa de cobranzas y créditos de clientes', '/cuecobrar', 7, 'fa-solid fa-hand-holding-dollar')
 ) AS v(padre_codigo, codigo, nombre, descripcion, ruta, orden, icon)
 INNER JOIN modulos p ON p.codigo = v.padre_codigo
 ON CONFLICT (codigo) DO NOTHING;
 
 -- ============================================================================
--- Permisos CRUD Base (4 acciones x 27 menús = 108 permisos)
+-- Permisos CRUD Base (4 acciones x 28 menús = 112 permisos)
 -- ============================================================================
 INSERT INTO permisos (modulo_id, codigo, nombre, descripcion)
 SELECT
   m.id,
   LOWER(REPLACE(m.codigo, '-', '_')) || '.' || a.accion,
-  a.verbo || ' ' || LOWER(m.nombre),
-  'Permiso base CRUD del módulo ' || m.codigo
+  UPPER(a.verbo || ' ' || m.nombre),
+  CASE
+    WHEN m.codigo = 'CAJAS' THEN
+      'Permiso operativo de caja POS (' || LOWER(a.verbo) || ' turnos, apertura, movimientos y cierre) [CAJAS]'
+    WHEN m.codigo = 'CAJA-CHICA' THEN
+      'Permiso operativo de caja chica (' || LOWER(a.verbo) || ' sesiones, gastos, vales y arqueos) [CAJA-CHICA]'
+    WHEN m.codigo = 'CAJA' THEN
+      'Permiso de gestión superior y configuración (' || LOWER(a.verbo) || ' cajas POS y series de comprobantes) [CAJA]'
+    WHEN m.codigo = 'CAJAS_CHICAS' THEN
+      'Permiso de gestión superior y configuración (' || LOWER(a.verbo) || ' fondos fijos, responsables y categorías de caja chica) [CAJAS_CHICAS]'
+    WHEN p.codigo = 'CONFIGURACION' THEN
+      'Permiso de gestión superior y configuración (' || LOWER(a.verbo) || ') para ' || m.nombre || ' [' || m.codigo || ']'
+    ELSE
+      'Permiso base CRUD (' || LOWER(a.verbo) || ') del módulo ' || m.nombre || ' [' || m.codigo || ']'
+  END
 FROM modulos m
+INNER JOIN modulos p ON p.id = m.padre_id
 CROSS JOIN (
   VALUES
     ('ver', 'Ver'),
@@ -2340,61 +2354,61 @@ INSERT INTO permisos (modulo_id, codigo, nombre, descripcion)
 SELECT m.id, p.codigo, p.nombre, p.descripcion
 FROM (
   VALUES
-    ('STOCK', 'stock.ver_kardex', 'Ver Kárdex de productos', 'Permite abrir y consultar el historial de movimientos (Kárdex físico) por producto y presentación en Stock'),
-    ('STOCK', 'kardex.ver_valorizado', 'Ver Kárdex Valorizado', 'Permite visualizar costos unitarios, costos totales y saldos valorizados SUNAT 13.1'),
-    ('STOCK', 'kardex.exportar_sunat', 'Exportar PLE 13.1 SUNAT', 'Permite descargar el Registro de Inventario Permanente Valorizado Formato 13.1'),
-    ('STOCK', 'kardex.cerrar_periodo', 'Cerrar periodo Kárdex', 'Permite ejecutar cierre mensual contable de Kárdex Tributario con hash SHA-256'),
-    ('STOCK', 'kardex.recalcular', 'Recalcular Kárdex Tributario', 'Permite reprocesar excepciones outbox y recalcular productos por documentos rezagados'),
-    ('STOCK', 'kardex.configurar_metodo', 'Configurar método de valuación', 'Permite definir PEPS o PROMEDIO_PONDERADO al iniciar un ejercicio fiscal'),
-    ('STOCK', 'kardex.conciliar', 'Conciliar Físico vs Tributario', 'Permite consultar el reporte de brechas entre stock_actual y kardex_tributario_saldo'),
+    ('STOCK', 'stock.ver_kardex', 'VER KÁRDEX DE PRODUCTOS', 'Permite abrir y consultar el historial de movimientos (Kárdex físico) por producto y presentación en Stock'),
+    ('STOCK', 'kardex.ver_valorizado', 'VER KÁRDEX VALORIZADO', 'Permite visualizar costos unitarios, costos totales y saldos valorizados SUNAT 13.1'),
+    ('STOCK', 'kardex.exportar_sunat', 'EXPORTAR PLE 13.1 SUNAT', 'Permite descargar el Registro de Inventario Permanente Valorizado Formato 13.1'),
+    ('STOCK', 'kardex.cerrar_periodo', 'CERRAR PERIODO KÁRDEX', 'Permite ejecutar cierre mensual contable de Kárdex Tributario con hash SHA-256'),
+    ('STOCK', 'kardex.recalcular', 'RECALCULAR KÁRDEX TRIBUTARIO', 'Permite reprocesar excepciones outbox y recalcular productos por documentos rezagados'),
+    ('STOCK', 'kardex.configurar_metodo', 'CONFIGURAR MÉTODO DE VALUACIÓN', 'Permite definir PEPS o PROMEDIO_PONDERADO al iniciar un ejercicio fiscal'),
+    ('STOCK', 'kardex.conciliar', 'CONCILIAR FÍSICO VS TRIBUTARIO', 'Permite consultar el reporte de brechas entre stock_actual y kardex_tributario_saldo'),
 
-    ('LISTCOMPRAS', 'listcompras.anular', 'Anular compras y emitir NC', 'Permite anular compras sin recepciones/pagos o registrar Notas de Crédito de compra (07)'),
-    ('LISTCOMPRAS', 'listcompras.pagar', 'Registrar pago directo en compra', 'Permite liquidar compras al contado o definir condiciones financieras de pago'),
-    ('LISTCOMPRAS', 'listcompras.sire_sync', 'Sincronizar y conciliar SIRE', 'Permite importar, conciliar y convertir registros de compras_sire SUNAT'),
-    ('LISTCOMPRAS', 'listcompras.recepcionar', 'Recepcionar compras en almacén', 'Permite generar ingresos a almacén desde compras o vincular guías en flujo inverso'),
+    ('LISTCOMPRAS', 'listcompras.anular', 'ANULAR COMPRAS Y EMITIR NC', 'Permite anular compras sin recepciones/pagos o registrar Notas de Crédito de compra (07)'),
+    ('LISTCOMPRAS', 'listcompras.pagar', 'REGISTRAR PAGO DIRECTO EN COMPRA', 'Permite liquidar compras al contado o definir condiciones financieras de pago'),
+    ('LISTCOMPRAS', 'listcompras.sire_sync', 'SINCRONIZAR Y CONCILIAR SIRE', 'Permite importar, conciliar y convertir registros de compras_sire SUNAT'),
+    ('LISTCOMPRAS', 'listcompras.recepcionar', 'RECEPCIONAR COMPRAS EN ALMACÉN', 'Permite generar ingresos a almacén desde compras o vincular guías en flujo inverso'),
 
-    ('CUEPAGAR', 'cuepagar.pagar', 'Registrar pagos y abonos CxP', 'Permite pagar cuotas, registrar abonos parciales y pagos masivos a proveedores'),
-    ('CUEPAGAR', 'cuepagar.reprogramar', 'Reprogramar cuotas CxP', 'Permite ajustar fechas y montos de cuotas pendientes'),
-    ('CUEPAGAR', 'cuepagar.extornar', 'Extornar pagos CxP', 'Permite anular/extornar pagos registrados con trazabilidad contable'),
-    ('CUEPAGAR', 'cuepagar.pagar_desde_caja_turno', 'Pagar CxP desde Caja POS', 'Permite usar origen_fondo = CAJA_TURNO para pagar obligaciones a proveedores'),
+    ('CUEPAGAR', 'cuepagar.pagar', 'REGISTRAR PAGOS Y ABONOS CXP', 'Permite pagar cuotas, registrar abonos parciales y pagos masivos a proveedores'),
+    ('CUEPAGAR', 'cuepagar.reprogramar', 'REPROGRAMAR CUOTAS CXP', 'Permite ajustar fechas y montos de cuotas pendientes'),
+    ('CUEPAGAR', 'cuepagar.extornar', 'EXTORNAR PAGOS CXP', 'Permite anular/extornar pagos registrados con trazabilidad contable'),
+    ('CUEPAGAR', 'cuepagar.pagar_desde_caja_turno', 'PAGAR CXP DESDE CAJA POS', 'Permite usar origen_fondo = CAJA_TURNO para pagar obligaciones a proveedores'),
 
-    ('CAJA-CHICA', 'caja_chica.ver', 'Ver caja chica y reportes', 'Permite consultar sesiones, movimientos, reportes y auditoría de caja chica'),
-    ('CAJA-CHICA', 'caja_chica.aperturar', 'Aperturar sesión de caja chica', 'Permite aperturar sesiones operativas de caja chica'),
-    ('CAJA-CHICA', 'caja_chica.gastar', 'Registrar egresos/gastos', 'Permite registrar gastos menores con sustento en sesión abierta'),
-    ('CAJA-CHICA', 'caja_chica.reembolsar', 'Registrar reposiciones/ingresos', 'Permite registrar reembolsos y devoluciones al fondo de caja chica'),
-    ('CAJA-CHICA', 'caja_chica.cerrar', 'Cerrar y arquear sesión', 'Permite ejecutar el arqueo físico y cierre de sesión de caja chica'),
-    ('CAJA-CHICA', 'caja_chica.anular', 'Anular movimientos de caja chica', 'Permite anular lógicamente movimientos dentro de una sesión abierta'),
-    ('CAJA-CHICA', 'caja_chica.administrar', 'Administrar fondos fijos y responsables', 'Permite crear cajas chicas, ajustar fondo fijo y operar cajas de otros responsables'),
-    ('CAJA-CHICA', 'caja_chica.ver_totales_cierre', 'Ver totales teóricos al cerrar caja chica', 'Sin este permiso el responsable realiza Cierre a Ciegas en Caja Chica (R194)'),
-    ('CAJA-CHICA', 'caja_chica.autoaprobar_revision', 'Auto-aprobar revisión de movimientos propios', 'Permite marcar como REVISADO los movimientos registrados por el mismo usuario sin restricción de segregación de funciones (R201)'),
+    ('CAJA-CHICA', 'caja_chica.ver', 'VER CAJA CHICA Y REPORTES', 'Permite consultar sesiones, movimientos, reportes y auditoría de caja chica'),
+    ('CAJA-CHICA', 'caja_chica.aperturar', 'APERTURAR SESIÓN DE CAJA CHICA', 'Permite aperturar sesiones operativas de caja chica'),
+    ('CAJA-CHICA', 'caja_chica.gastar', 'REGISTRAR EGRESOS/GASTOS', 'Permite registrar gastos menores con sustento en sesión abierta'),
+    ('CAJA-CHICA', 'caja_chica.reembolsar', 'REGISTRAR REPOSICIONES/INGRESOS', 'Permite registrar reembolsos y devoluciones al fondo de caja chica'),
+    ('CAJA-CHICA', 'caja_chica.cerrar', 'CERRAR Y ARQUEAR SESIÓN', 'Permite ejecutar el arqueo físico y cierre de sesión de caja chica'),
+    ('CAJA-CHICA', 'caja_chica.anular', 'ANULAR MOVIMIENTOS DE CAJA CHICA', 'Permite anular lógicamente movimientos dentro de una sesión abierta'),
+    ('CAJA-CHICA', 'caja_chica.administrar', 'ADMINISTRAR FONDOS FIJOS Y RESPONSABLES', 'Permite crear cajas chicas, ajustar fondo fijo y operar cajas de otros responsables'),
+    ('CAJA-CHICA', 'caja_chica.ver_totales_cierre', 'VER TOTALES TEÓRICOS AL CERRAR CAJA CHICA', 'Sin este permiso el responsable realiza Cierre a Ciegas en Caja Chica (R194)'),
+    ('CAJA-CHICA', 'caja_chica.autoaprobar_revision', 'AUTO-APROBAR REVISIÓN DE MOVIMIENTOS PROPIOS', 'Permite marcar como REVISADO los movimientos registrados por el mismo usuario sin restricción de segregación de funciones (R201)'),
 
-    ('CAJAS', 'caja.ver_totales_cierre', 'Ver totales teóricos al cerrar caja', 'Sin este permiso el cajero realiza Cierre a Ciegas (R36)'),
-    ('MOVALMACEN', 'movalmacen.procesar', 'Procesar y despachar movimientos', 'Permite procesar movimientos de almacén e impactar stock y CxP'),
-    ('MOVALMACEN', 'movalmacen.aprobar', 'Recepcionar y revertir transferencias', 'Permite confirmar recepción o revertir transferencias en tránsito entre almacenes'),
-    ('MOVALMACEN', 'movalmacen.filtrar_sucursal', 'Filtrar movimientos por sucursal', 'Permite consultar movimientos de almacenes de otras sucursales'),
-    ('MOVALMACEN', 'movalmacen.modificar_precio_costo', 'Modificar precio de costo en ingreso', 'Permite editar el precio de costo al registrar movimientos de almacén'),
-    ('MOVALMACEN', 'movalmacen.modificar_precio_venta', 'Modificar precio de venta en ingreso', 'Permite editar el precio de venta al registrar movimientos de almacén'),
-    ('EMPRESAS', 'empresas.modulos', 'Asignar módulos y configuraciones a empresas', 'Permite habilitar módulos contratados y banderas operativas por empresa'),
-    ('EMPRESAS', 'configuracion.editar', 'Editar configuraciones del sistema', 'Permite editar parámetros y configuraciones operativas de comunicación/sistema'),
-    ('PRODUCTOS', 'productos.vender_bajo_costo', 'Autorizar precio de venta bajo costo', 'Permite guardar precios de venta menores al precio de costo cuando aplica restricción'),
-    ('PRODUCTOS', 'productos.carga_masiva', 'Carga masiva de productos', 'Permite validar e importar productos, presentaciones, precios y stock inicial masivamente desde Excel'),
-    ('LISTVENTAS', 'listventas.anular', 'Anular comprobantes de venta', 'Permite anular ventas emitidas y restituir atómicamente el stock'),
-    ('LISTVENTAS', 'listventas.ver_totales', 'Ver totales y exportar ventas', 'Permite ver tarjetas resumen de totales y exportar el reporte de ventas a Excel'),
-    ('LISTVENTAS', 'listventas.ver_columna_total', 'Ver columna Total y detalle en ventas', 'Permite visualizar columna Total, abrir detalle del comprobante y reimprimir historial completo'),
-    ('LISTVENTAS', 'listventas.ver_info_pagos', 'Ver medios y montos de pago en ventas', 'Permite visualizar los medios y montos de pago en el listado y exportación de ventas'),
+    ('CAJAS', 'caja.ver_totales_cierre', 'VER TOTALES TEÓRICOS AL CERRAR CAJA', 'Sin este permiso el cajero realiza Cierre a Ciegas (R36)'),
+    ('MOVALMACEN', 'movalmacen.procesar', 'PROCESAR Y DESPACHAR MOVIMIENTOS', 'Permite procesar movimientos de almacén e impactar stock y CxP'),
+    ('MOVALMACEN', 'movalmacen.aprobar', 'RECEPCIONAR Y REVERTIR TRANSFERENCIAS', 'Permite confirmar recepción o revertir transferencias en tránsito entre almacenes'),
+    ('MOVALMACEN', 'movalmacen.filtrar_sucursal', 'FILTRAR MOVIMIENTOS POR SUCURSAL', 'Permite consultar movimientos de almacenes de otras sucursales'),
+    ('MOVALMACEN', 'movalmacen.modificar_precio_costo', 'MODIFICAR PRECIO DE COSTO EN INGRESO', 'Permite editar el precio de costo al registrar movimientos de almacén'),
+    ('MOVALMACEN', 'movalmacen.modificar_precio_venta', 'MODIFICAR PRECIO DE VENTA EN INGRESO', 'Permite editar el precio de venta al registrar movimientos de almacén'),
+    ('EMPRESAS', 'empresas.modulos', 'ASIGNAR MÓDULOS Y CONFIGURACIONES A EMPRESAS', 'Permite habilitar módulos contratados y banderas operativas por empresa'),
+    ('EMPRESAS', 'configuracion.editar', 'EDITAR CONFIGURACIONES DEL SISTEMA', 'Permite editar parámetros y configuraciones operativas de comunicación/sistema'),
+    ('PRODUCTOS', 'productos.vender_bajo_costo', 'AUTORIZAR PRECIO DE VENTA BAJO COSTO', 'Permite guardar precios de venta menores al precio de costo cuando aplica restricción'),
+    ('PRODUCTOS', 'productos.carga_masiva', 'CARGA MASIVA DE PRODUCTOS', 'Permite validar e importar productos, presentaciones, precios y stock inicial masivamente desde Excel'),
+    ('LISTVENTAS', 'listventas.anular', 'ANULAR COMPROBANTES DE VENTA', 'Permite anular ventas emitidas y restituir atómicamente el stock'),
+    ('LISTVENTAS', 'listventas.ver_totales', 'VER TOTALES Y EXPORTAR VENTAS', 'Permite ver tarjetas resumen de totales y exportar el reporte de ventas a Excel'),
+    ('LISTVENTAS', 'listventas.ver_columna_total', 'VER COLUMNA TOTAL Y DETALLE EN VENTAS', 'Permite visualizar columna Total, abrir detalle del comprobante y reimprimir historial completo'),
+    ('LISTVENTAS', 'listventas.ver_info_pagos', 'VER MEDIOS Y MONTOS DE PAGO EN VENTAS', 'Permite visualizar los medios y montos de pago en el listado y exportación de ventas'),
 
-    ('LISTVALES', 'vales.ver_totales', 'Ver totales y exportar vales', 'Permite ver tarjetas resumen de totales y exportar el reporte de vales a Excel'),
-    ('LISTVALES', 'vales.ver_columna_total', 'Ver columna Total y detalle en vales', 'Permite visualizar columna Total y abrir detalle de vales de venta'),
-    ('LISTVALES', 'vales.ver_info_pagos', 'Ver medios y montos de pago en vales', 'Permite visualizar medios y montos de pago en vales de venta'),
-    ('LISTVALES', 'vales.cambiar_fechas', 'Cambiar rango de fechas en vales', 'Permite filtrar vales por rangos de fechas distintos al día actual'),
+    ('LISTVALES', 'vales.ver_totales', 'VER TOTALES Y EXPORTAR VALES', 'Permite ver tarjetas resumen de totales y exportar el reporte de vales a Excel'),
+    ('LISTVALES', 'vales.ver_columna_total', 'VER COLUMNA TOTAL Y DETALLE EN VALES', 'Permite visualizar columna Total y abrir detalle de vales de venta'),
+    ('LISTVALES', 'vales.ver_info_pagos', 'VER MEDIOS Y MONTOS DE PAGO EN VALES', 'Permite visualizar medios y montos de pago en vales de venta'),
+    ('LISTVALES', 'vales.cambiar_fechas', 'CAMBIAR RANGO DE FECHAS EN VALES', 'Permite filtrar vales por rangos de fechas distintos al día actual'),
 
-    ('CUECOBRAR', 'cuecobrar.cobrar', 'Registrar cobros y abonos CxC', 'Permite cobrar cuotas, registrar abonos parciales y cobros masivos de clientes'),
-    ('CUECOBRAR', 'cuecobrar.reprogramar', 'Reprogramar cuotas CxC', 'Permite ajustar fechas y montos de cuotas pendientes de cobro'),
-    ('CUECOBRAR', 'cuecobrar.extornar', 'Extornar cobros CxC', 'Permite anular/extornar cobros registrados con trazabilidad contable'),
-    ('CUECOBRAR', 'cuecobrar.cobrar_en_caja_turno', 'Cobrar CxC en Caja POS', 'Permite usar destino_fondo = CAJA_TURNO para ingresar cobros de crédito en Caja POS'),
+    ('CUECOBRAR', 'cuecobrar.cobrar', 'REGISTRAR COBROS Y ABONOS CXC', 'Permite cobrar cuotas, registrar abonos parciales y cobros masivos de clientes'),
+    ('CUECOBRAR', 'cuecobrar.reprogramar', 'REPROGRAMAR CUOTAS CXC', 'Permite ajustar fechas y montos de cuotas pendientes de cobro'),
+    ('CUECOBRAR', 'cuecobrar.extornar', 'EXTORNAR COBROS CXC', 'Permite anular/extornar cobros registrados con trazabilidad contable'),
+    ('CUECOBRAR', 'cuecobrar.cobrar_en_caja_turno', 'COBRAR CXC EN CAJA POS', 'Permite usar destino_fondo = CAJA_TURNO para ingresar cobros de crédito en Caja POS'),
 
-    ('COMUNICACIONES', 'comunicaciones.enviar', 'Enviar mensajes WhatsApp', 'Permite enviar y reintentar mensajes vía Evolution API'),
-    ('COMUNICACIONES', 'comunicaciones.configurar', 'Configurar instancias Evolution API', 'Permite administrar instancias y plantillas de mensajería WhatsApp')
+    ('COMUNICACIONES', 'comunicaciones.enviar', 'ENVIAR MENSAJES WHATSAPP', 'Permite enviar y reintentar mensajes vía Evolution API'),
+    ('COMUNICACIONES', 'comunicaciones.configurar', 'CONFIGURAR INSTANCIAS EVOLUTION API', 'Permite administrar instancias y plantillas de mensajería WhatsApp')
 ) AS p(mod_codigo, codigo, nombre, descripcion)
 INNER JOIN modulos m ON m.codigo = p.mod_codigo
 ON CONFLICT (codigo) DO NOTHING;

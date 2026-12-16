@@ -42,17 +42,23 @@ const modulosService = {
 
   // Crear módulo con autogeneración de permisos CRUD si es de tipo MENU
   async crearModulo(payload) {
+    const normalizedPayload = {
+      ...payload,
+      ...(typeof payload.codigo === 'string' && { codigo: payload.codigo.trim().toUpperCase() }),
+      ...(typeof payload.nombre === 'string' && { nombre: payload.nombre.trim().toUpperCase() })
+    }
+
     return db.transaction(async (tx) => {
-      const nuevoModulo = await modulosRepository.createModuloTx(tx, payload)
+      const nuevoModulo = await modulosRepository.createModuloTx(tx, normalizedPayload)
 
       if (nuevoModulo.tipo === 'MENU') {
         const acciones = ['ver', 'crear', 'editar', 'eliminar']
         const permisosBase = acciones.map((accion) => {
-          const verb = accion === 'eliminar' ? 'Inactivar' : accion.charAt(0).toUpperCase() + accion.slice(1)
+          const verb = accion === 'eliminar' ? 'INACTIVAR' : accion.toUpperCase()
           return {
             modulo_id: nuevoModulo.id,
-            codigo: `${nuevoModulo.codigo.toLowerCase()}.${accion}`,
-            nombre: `${verb} ${nuevoModulo.nombre.toLowerCase()}`,
+            codigo: `${nuevoModulo.codigo.toLowerCase().replace(/-/g, '_')}.${accion}`,
+            nombre: `${verb} ${nuevoModulo.nombre.toUpperCase()}`,
             descripcion: `Permiso para ${verb.toLowerCase()} en ${nuevoModulo.nombre}`
           }
         })
@@ -66,7 +72,13 @@ const modulosService = {
 
   // Actualizar módulo
   async actualizarModulo(id, payload) {
-    const updated = await modulosRepository.updateModulo(id, payload)
+    const normalizedPayload = {
+      ...payload,
+      ...(typeof payload.codigo === 'string' && { codigo: payload.codigo.trim().toUpperCase() }),
+      ...(typeof payload.nombre === 'string' && { nombre: payload.nombre.trim().toUpperCase() })
+    }
+
+    const updated = await modulosRepository.updateModulo(id, normalizedPayload)
     if (!updated) {
       const error = new Error('Módulo no encontrado para actualizar')
       error.statusCode = 404
@@ -96,11 +108,11 @@ const modulosService = {
       for (const menu of menus) {
         const acciones = ['ver', 'crear', 'editar', 'eliminar']
         for (const accion of acciones) {
-          const codigoBuscado = `${menu.codigo.toLowerCase()}.${accion}`
+          const codigoBuscado = `${menu.codigo.toLowerCase().replace(/-/g, '_')}.${accion}`
           const existe = permisosActuales.find((p) => p.codigo === codigoBuscado)
 
-          const verb = accion === 'eliminar' ? 'Inactivar' : accion.charAt(0).toUpperCase() + accion.slice(1)
-          const nombreGenerado = `${verb} ${menu.nombre.toLowerCase()}`
+          const verb = accion === 'eliminar' ? 'INACTIVAR' : accion.toUpperCase()
+          const nombreGenerado = `${verb} ${menu.nombre.toUpperCase()}`
 
           if (!existe) {
             await modulosRepository.insertPermisosTx(tx, [

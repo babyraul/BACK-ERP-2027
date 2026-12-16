@@ -19,7 +19,7 @@ function createHttpError(message, statusCode = 400) {
  * Caso de Uso Especializado: Anulación y Reversión Integral de Ventas (R165, R166, R175)
  */
 const anularVentaService = {
-  async anularVenta(id, { motivo, usuarioId, branchId = null, esSuperAdmin = false, ipOrigen = null }) {
+  async anularVenta(id, { motivo, usuarioId, branchId = null, esSuperAdmin = false, ipOrigen = null, permitirAnularAceptadoSunat = false }) {
     const motivoNorm = String(motivo || '').trim()
     if (motivoNorm.length < 5) {
       throw createHttpError('El motivo de anulación es obligatorio (mínimo 5 caracteres, R165).', 400)
@@ -40,7 +40,7 @@ const anularVentaService = {
     }
 
     const esVale = String(venta.tipo_comprobante_id || '').toUpperCase() === 'VL'
-    if (venta.facturado === true && !esVale) {
+    if (venta.facturado === true && !esVale && !permitirAnularAceptadoSunat) {
       throw createHttpError(
         'El comprobante ya fue aceptado por SUNAT. Debe emitir una Nota de Crédito (07) o Comunicación de Baja (R165).',
         409

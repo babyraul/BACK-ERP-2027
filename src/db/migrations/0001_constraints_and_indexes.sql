@@ -452,3 +452,19 @@ ALTER TABLE "auditoria_guias_remision"
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_aud_guias_branch_guia"
   ON "auditoria_guias_remision" ("branch_id", "guia_remision_id", "created_at");
+--> statement-breakpoint
+
+-- 13. Tarifas Escalonadas (R206-R209) y Estado SUNAT / OSE
+ALTER TABLE "presentaciones"
+  ADD CONSTRAINT "chk_presentaciones_cantidad_minima_mayor_nonneg"
+  CHECK ("cantidad_minima_mayor" >= 0);
+--> statement-breakpoint
+ALTER TABLE "presentaciones"
+  ADD CONSTRAINT "chk_presentaciones_cantidad_minima_especial_nonneg"
+  CHECK ("cantidad_minima_especial" >= 0);
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_ventas_estado_sunat"
+  ON "ventas" ("branch_id", "estado_sunat");
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_notas_credito_estado_sunat"
+  ON "notas_credito" ("branch_id", "estado_sunat");

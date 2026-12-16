@@ -6,6 +6,7 @@ const buildApp = require('./src/app')
 const PreventasExpirationWorker = require('./src/workers/preventasExpirationWorker')
 const InventarioAlertasWorker = require('./src/workers/inventarioAlertasWorker')
 const KardexTributarioWorker = require('./src/workers/kardexTributarioWorker')
+const SunatWorker = require('./src/workers/sunatWorker')
 
 const PORT = Number(process.env.PORT) || 5000
 const HOST = '0.0.0.0'
@@ -29,16 +30,22 @@ async function main() {
     const kardexTributarioWorker = new KardexTributarioWorker(app.log)
     kardexTributarioWorker.start()
 
+    // Iniciar worker periódico de Facturación Electrónica SUNAT/OSE
+    const sunatWorker = new SunatWorker(app.log)
+    sunatWorker.start()
+
     process.on('SIGINT', () => {
       expirationWorker.stop()
       inventarioAlertasWorker.stop()
       kardexTributarioWorker.stop()
+      sunatWorker.stop()
       process.exit(0)
     })
     process.on('SIGTERM', () => {
       expirationWorker.stop()
       inventarioAlertasWorker.stop()
       kardexTributarioWorker.stop()
+      sunatWorker.stop()
       process.exit(0)
     })
   } catch (err) {
