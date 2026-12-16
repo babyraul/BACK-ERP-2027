@@ -2,7 +2,7 @@
 
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
-const { eq, and, or, ilike, desc, sql, inArray } = require('drizzle-orm')
+const { eq, ne, and, or, ilike, desc, sql, inArray } = require('drizzle-orm')
 const { toVolumenVisual } = require('../../../utils/factores')
 
 /**
@@ -10,7 +10,7 @@ const { toVolumenVisual } = require('../../../utils/factores')
  */
 const ventasRepository = {
   // Listar ventas con filtros y RLS por sucursal
-  async getVentas({ fechaInicio, fechaFin, estado, tipoDocumento, q, branchId, esSuperAdmin = false, factorPrecio, limit, offset }) {
+  async getVentas({ fechaInicio, fechaFin, estado, tipoDocumento, excluirVales = false, q, branchId, esSuperAdmin = false, factorPrecio, limit, offset }) {
     const conditions = []
 
     if (!esSuperAdmin && branchId) {
@@ -24,6 +24,8 @@ const ventasRepository = {
     if (tipoDocumento) {
       const tipoId = tipoDocumento === 'factura' ? '01' : tipoDocumento === 'boleta' ? '03' : 'VL'
       conditions.push(eq(schema.ventas.tipo_comprobante_id, tipoId))
+    } else if (excluirVales) {
+      conditions.push(ne(schema.ventas.tipo_comprobante_id, 'VL'))
     }
 
     // Normalizar fecha real de emisión
@@ -366,6 +368,38 @@ const ventasRepository = {
       .where(eq(schema.ventas.id, id))
       .limit(1)
     return venta || null
+  },
+
+  // Obtener empresa_id desde branch_id
+  async getEmpresaIdByBranch(branchId) {
+    if (!branchId) return null
+    const [row] = await db
+      .select({ empresa_id: schema.branches.empresa_id })
+      .from(schema.branches)
+      .where(eq(schema.branches.id, branchId))
+      .limit(1)
+    return row?.empresa_id || null
+  },
+
+  // Verificar si una configuración de empresa está activa (R222)
+  async verificarConfiguracionEmpresa(empresaId, codigoConfig) {
+    if (!empresaId || !codigoConfig) return false
+    const [row] = await db
+      .select({ id: schema.empresa_configuraciones.id })
+      .from(schema.empresa_configuraciones)
+      .innerJoin(
+        schema.configuraciones,
+        eq(schema.configuraciones.id, schema.empresa_configuraciones.configuracion_id)
+      )
+      .where(
+        and(
+          eq(schema.empresa_configuraciones.empresa_id, empresaId),
+          eq(schema.configuraciones.codigo, codigoConfig),
+          eq(schema.configuraciones.activo, true)
+        )
+      )
+      .limit(1)
+    return Boolean(row)
   }
 }
 

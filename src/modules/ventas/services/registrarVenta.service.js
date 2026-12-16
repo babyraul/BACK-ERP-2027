@@ -152,6 +152,11 @@ const registrarVentaService = {
     const tipoComprobanteId =
       tipoDocNormalized === 'factura' ? '01' : tipoDocNormalized === 'boleta' ? '03' : 'VL'
 
+    const empresaIdResuelta = empresaId || (await ventasRepository.getEmpresaIdByBranch(branchId))
+    const permitirStockNegativo = empresaIdResuelta
+      ? await ventasRepository.verificarConfiguracionEmpresa(empresaIdResuelta, 'VENDER_CON_STOCK_NEGATIVO')
+      : false
+
     // Iniciar Transacción Atómica
     return db.transaction(async (tx) => {
       // A. Asignar Serie y Correlativo atómico con bloqueo pesimista FOR UPDATE
@@ -581,7 +586,11 @@ const registrarVentaService = {
                 cantidadBaseInt: cantCompBaseInt,
                 presentacionId: comp.presentacion_componente_id,
                 factorVolumen,
-                nombreProducto: comp.prod_nombre || 'componente de combo'
+                nombreProducto: comp.prod_nombre || 'componente de combo',
+                permitirStockNegativo,
+                branchId,
+                almacenId: almacen.id,
+                productoId: comp.comp_producto_uuid
               })
               nuevoSaldoBaseCompInt = resComp.nuevoSaldoTotalInt
 
@@ -652,13 +661,17 @@ const registrarVentaService = {
             )
 
             let nuevoSaldoComboTotalInt = Math.max(0, saldoComboAnteriorInt - cantidadBaseInt)
-            if (saldoComboAnteriorInt >= cantidadBaseInt) {
+            if (saldoComboAnteriorInt >= cantidadBaseInt || permitirStockNegativo) {
               const resCombo = await stockRepository.descontarStockActualTx(tx, {
                 stockRows: stockComboRows,
                 cantidadBaseInt,
                 presentacionId: presId,
                 factorVolumen,
-                nombreProducto: prodsMap[item.producto_id]?.nombre || item.nombre || item.nombre_completo || 'combo'
+                nombreProducto: prodsMap[item.producto_id]?.nombre || item.nombre || item.nombre_completo || 'combo',
+                permitirStockNegativo,
+                branchId,
+                almacenId: almacen.id,
+                productoId: item.producto_id
               })
               nuevoSaldoComboTotalInt = resCombo.nuevoSaldoTotalInt
             }
@@ -704,7 +717,11 @@ const registrarVentaService = {
               cantidadBaseInt,
               presentacionId: presId,
               factorVolumen,
-              nombreProducto: prodsMap[item.producto_id]?.nombre || item.nombre || item.nombre_completo || 'producto'
+              nombreProducto: prodsMap[item.producto_id]?.nombre || item.nombre || item.nombre_completo || 'producto',
+              permitirStockNegativo,
+              branchId,
+              almacenId: almacen.id,
+              productoId: item.producto_id
             })
 
             const [stockVentaOp] = await tx

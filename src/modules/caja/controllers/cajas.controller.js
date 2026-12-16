@@ -176,6 +176,21 @@ const cajasController = {
     }
   },
 
+  // GET /api/cajas/turnos/abiertos
+  async listarTurnosAbiertos(request, reply) {
+    try {
+      const branchId = request.user?.branch_id
+      const userId = request.user?.id
+
+      const data = await cajasService.listarTurnosAbiertosOtrosUsuarios({ branchId, userId })
+      return reply.code(200).send({ success: true, data })
+    } catch (error) {
+      request.log.error(error)
+      const statusCode = error.statusCode || 500
+      return reply.code(statusCode).send({ success: false, message: error.message })
+    }
+  },
+
   // GET /api/cajas/turnos/activo
   async obtenerTurnoActivo(request, reply) {
     try {

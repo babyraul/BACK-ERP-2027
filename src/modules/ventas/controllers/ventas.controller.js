@@ -9,7 +9,7 @@ const ventasController = {
   // GET /api/ventas
   async listar(request, reply) {
     try {
-      const { fecha_inicio, fecha_fin, estado, tipo_documento, q, limit, offset } = request.query
+      const { fecha_inicio, fecha_fin, estado, tipo_documento, excluir_vales, q, limit, offset } = request.query
       const branchId = request.user?.branch_id
       const esSuperAdmin = Boolean(request.user?.es_super_admin)
 
@@ -22,6 +22,7 @@ const ventasController = {
         fechaFin: fecha_fin,
         estado,
         tipoDocumento: tipo_documento,
+        excluirVales: excluir_vales === 'true' || excluir_vales === true,
         q,
         branchId,
         esSuperAdmin,

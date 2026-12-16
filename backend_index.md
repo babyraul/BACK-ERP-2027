@@ -37,6 +37,7 @@
    - [2.25 Compras Enterprise y Conciliación SIRE (`/api/compras`)](#225-compras-enterprise-y-conciliación-sire-apicompras-alias-apilistcompras)
    - [2.26 Cuentas por Cobrar Centralizadas (`/api/cuecobrar`)](#226-cuentas-por-cobrar-centralizadas-apicuecobrar-alias-apicuentas-por-cobrar)
    - [2.27 Guías de Remisión Electrónica (`/api/guias`)](#227-guías-de-remisión-electrónica-apiguias-alias-apiguias-remision)
+   - [2.28 Facturación Electrónica SUNAT / OSE (`/api/facturacion`)](#228-facturación-electrónica-sunat--ose-apifacturacion-alias-apilistfacturacion)
 3. [Ubicación de Módulos, Controladores, Servicios y Repositorios](#3-ubicación-de-módulos-controladores-servicios-y-repositorios)
    - [3.1 Capa de Módulos de Dominio (`src/modules/`)](#31-capa-de-módulos-de-dominio-srcmodules)
    - [3.2 Regla de Negocio Crítica: Inactivación Visual (No Physical Delete)](#32-regla-de-negocio-crítica-inactivación-visual-no-physical-delete)
@@ -77,20 +78,26 @@ BACK/
 │   └── unit/
 │       ├── auth.routes.test.js              # Pruebas de rutas /api/auth (login, refresh, logout, me, switch-branch y menú)
 │       ├── auth_service.test.js             # Pruebas del servicio de autenticación y árbol de menú
+│       ├── bancos.service.test.js           # Pruebas del servicio de bancos y cuentas bancarias
+│       ├── cajaChica.service.test.js        # Pruebas del servicio de Caja Chica Enterprise
 │       ├── cajas.routes.test.js             # Pruebas de rutas /api/cajas (series, apertura, movimientos, cierre y RBAC)
 │       ├── cargaMasivaProductos.test.js     # Pruebas de carga masiva de productos (/api/productos/carga-masiva)
 │       ├── combos.routes.test.js            # Pruebas de rutas /api/combos (CRUD, componentes, stock virtual y RBAC)
 │       ├── compras.routes.test.js           # Pruebas de rutas /api/compras (Compras Enterprise, SIRE y RBAC)
 │       ├── cuentasPorCobrar.routes.test.js  # Pruebas de pagos al crédito POS y Cuentas por Cobrar (/api/cuecobrar)
+│       ├── facturacion.routes.test.js       # Pruebas de rutas /api/facturacion (SUNAT/OSE, dry-run, transmisión y baja)
 │       ├── movimientosAlmacen.routes.test.js # Pruebas de rutas /api/movalmacen y RBAC
 │       ├── notificaciones.routes.test.js    # Pruebas de rutas /api/notificaciones (bandeja y WhatsApp)
 │       ├── permisos.routes.test.js          # Pruebas de gestión de permisos especiales (/api/permisos y stock.ver_kardex)
 │       ├── preventas.routes.test.js         # Pruebas de rutas /api/preventas (CRUD, ítems, combos, anulación y RBAC)
+│       ├── productos.domain.test.js         # Pruebas de reglas de dominio de productos y presentaciones
 │       ├── productos.listado.test.js        # Pruebas de listado, paginación server-side y orden DESC de productos
 │       ├── productos.routes.test.js         # Pruebas de rutas /api/productos (CRUD, presentaciones, kárdex y RBAC)
 │       ├── rbac.permissions.test.js         # Pruebas de autorización RBAC dinámica por módulo
 │       ├── rls.isolation.test.js            # Pruebas de aislamiento multi-tenant (RLS)
 │       ├── stock.routes.test.js             # Pruebas de rutas /api/stock (ajuste, carga masiva y reinicio masivo)
+│       ├── sunatConfig.test.js              # Pruebas de configuración, flags y endpoints SUNAT/OSE
+│       ├── sunatService.test.js             # Pruebas del servicio de transmisión y consulta SUNAT/OSE
 │       ├── usuarios.security.test.js        # Pruebas de jerarquía de niveles y seguridad en usuarios
 │       └── ventas.routes.test.js            # Pruebas de rutas /api/ventas (transacciones, facturación, SUNAT, anulación y RBAC)
 │
@@ -122,8 +129,10 @@ BACK/
     │   └── tablasFijas.routes.js     # Catálogos SUNAT y maestros fijos (/api/tipos-*)
     │
     ├── utils/                        # Utilidades globales del servidor
+    │   ├── cryptoSunat.js            # Cifrado/descifrado compatible con Fernet para credenciales SUNAT/OSE
     │   ├── factores.js               # Conversión de factores de precio (x100) y volumen (x1,000,000)
-    │   └── Operaciones.js            # Utilidades de operaciones aritméticas/comerciales
+    │   ├── Operaciones.js            # Utilidades de operaciones aritméticas/comerciales
+    │   └── sunatConfig.js            # Configuración de entorno, flags y endpoints de Facturación Electrónica SUNAT/OSE
     │
     ├── services/                     # Servicios transversales de infraestructura
     │   ├── api_peru_service.js       # Consumo de API externa de RUC/DNI con fallback resiliente
@@ -132,7 +141,8 @@ BACK/
     ├── workers/                      # Procesos en segundo plano iniciados por server.js
     │   ├── inventarioAlertasWorker.js   # Alertas de vencimientos de lotes, stock mínimo y purga (>90d)
     │   ├── kardexTributarioWorker.js    # Procesamiento asíncrono Outbox (SKIP LOCKED) PEPS / Promedio 13.1
-    │   └── preventasExpirationWorker.js # Expiración automática de preventas vencidas (1h / 3h)
+    │   ├── preventasExpirationWorker.js # Expiración automática de preventas vencidas (1h / 3h)
+    │   └── sunatWorker.js               # Transmisión automática de comprobantes pendientes y consulta de tickets de baja SUNAT/OSE
     │
     └── modules/                      # 🏛️ Vertical Slices / Dominios de Negocio (DDD)
         ├── auth/                     # Módulo de Autenticación y Sesiones
@@ -203,6 +213,16 @@ BACK/
         │   │   └── cuentasPorPagar.service.js
         │   └── repositories/
         │       └── cuentasPorPagar.repository.js
+        │
+        ├── facturacion/              # Dominio de Facturación Electrónica SUNAT / OSE (MiFacturaPerú)
+        │   ├── facturacion.routes.js
+        │   ├── controllers/
+        │   │   └── facturacion.controller.js
+        │   ├── services/
+        │   │   ├── sunat.service.js           # Transmisión, reintentos, bajas y consulta de tickets SUNAT/OSE
+        │   │   └── sunatPayload.builder.js    # Construcción de payloads JSON UBL/OSE y notas electrónicas
+        │   └── repositories/
+        │       └── facturacion.repository.js
         │
         ├── guias/                    # Dominio de Guías de Remisión Electrónica (GRE 09/31)
         │   ├── guias.routes.js
@@ -567,7 +587,7 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 | `GET` | `/api/ventas` | Bearer JWT | `fastify.authorize` | Listado histórico de ventas con filtros de fecha, tipo de comprobante, cliente y búsqueda. |
 | `GET` | `/api/ventas/:id` | Bearer JWT | `fastify.authorize` | Consulta detallada de venta con desglose tributario, métodos de pago y combo detalle. |
 | `POST` | `/api/ventas` | Bearer JWT | `fastify.authorize` | **Emisión y Cobro Atómico:** Bloqueo `FOR UPDATE` de serie/correlativo, validaciones fiscales SUNAT ($\ge 700$), turno de caja activo, descuento de stock, encolado en `kardex_tributario_outbox`, pagos y cierre de preventa. Soporta `Idempotency-Key`. |
-| `POST` | `/api/ventas/:id/anular` | Bearer JWT | `listventas.anular` / `ventas.anular` / `facturacion.eliminar` / `listventas.eliminar` / `vender.eliminar` | **Anulación y Reversión:** Marca `estado = 'ANULADO'`, restituye atómicamente el stock en `stock_actual` y `stock` (Kárdex `tipo_mov: 1 = Entrada`) y encola reversión tributaria. Soporta `Idempotency-Key`. |
+| `POST` | `/api/ventas/:id/anular` | Bearer JWT | `ventas.anular` / `facturacion.eliminar` / `listventas.eliminar` / `vender.eliminar` | **Anulación y Reversión:** Marca `estado = 'ANULADO'`, restituye atómicamente el stock en `stock_actual` y `stock` (Kárdex `tipo_mov: 1 = Entrada`) y encola reversión tributaria. Soporta `Idempotency-Key`. |
 
 ---
 
@@ -747,6 +767,21 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 
 ---
 
+### 2.28 Facturación Electrónica SUNAT / OSE (`/api/facturacion`, alias `/api/listfacturacion`)
+*Módulo: `src/modules/facturacion/facturacion.routes.js`*
+
+| Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/facturacion/estado-configuracion-sunat` | Bearer JWT | `facturacion.ver` / `listfacturacion.ver` / `ventas.ver` / `listventas.ver` | Verifica el estado de configuración, credenciales y flags de envío SUNAT / OSE. |
+| `GET` | `/api/facturacion/resumen-sunat` | Bearer JWT | `facturacion.ver` / `listfacturacion.ver` / `ventas.ver` / `listventas.ver` | Retorna resumen de comprobantes electrónicos por estado SUNAT (pendientes, aceptados, rechazados, bajas). |
+| `GET` | `/api/facturacion/:id/dry-run-sunat` | Bearer JWT | `facturacion.ver` / `listfacturacion.ver` / `ventas.ver` / `listventas.ver` | Simula y previsualiza el payload JSON que se enviará a SUNAT / OSE para una venta sin transmitirlo. |
+| `POST` | `/api/facturacion/enviar-pendientes-sunat` | Bearer JWT | `facturacion.editar` / `facturacion.crear` / `listfacturacion.editar` / `ventas.editar` / `vender.crear` | Transmite en secuencia el lote de comprobantes pendientes hacia el servicio SUNAT / OSE. |
+| `POST` | `/api/facturacion/:id/transmitir-sunat` | Bearer JWT | `facturacion.editar` / `facturacion.crear` / `listfacturacion.editar` / `ventas.editar` / `vender.crear` | Transmite individualmente un comprobante específico a SUNAT / OSE y actualiza su estado/CDR. |
+| `POST` | `/api/facturacion/:id/comunicar-baja` | Bearer JWT | `facturacion.eliminar` / `listfacturacion.eliminar` / `ventas.anular` | Envía la comunicación de baja electrónica de un comprobante ante SUNAT / OSE. |
+| `POST` | `/api/facturacion/:id/consultar-baja` | Bearer JWT | `facturacion.ver` / `listfacturacion.ver` / `ventas.ver` / `listventas.ver` | Consulta el ticket de comunicación de baja en SUNAT / OSE y actualiza `baja_cdr_url`. |
+
+---
+
 ## 3. Ubicación de Módulos, Controladores, Servicios y Repositorios
 
 El backend implementa el patrón **Vertical Slice Architecture** por dominios delimitados:
@@ -790,6 +825,7 @@ Iniciados automáticamente en `server.js` con apagado limpio ante señales `SIGI
 - **`preventasExpirationWorker.js`**: Expira automáticamente pre-ventas pendientes vencidas (1 hora flujo general; 3 horas mesas/delivery).
 - **`inventarioAlertasWorker.js`**: Evalúa periódicamente vencimientos escalonados de lotes, productos en stock mínimo o quiebre (auto-resolviendo alertas recuperadas) y purga notificaciones con antigüedad mayor a 90 días, sincronizado mediante `pg_try_advisory_lock` para clústeres PM2.
 - **`kardexTributarioWorker.js`**: Consume micro-lotes de `kardex_tributario_outbox` cada 3 segundos usando `FOR UPDATE SKIP LOCKED`, calculando capas FIFO/PEPS y Promedio Ponderado para el Formato 13.1 SUNAT fuera del camino crítico del POS.
+- **`sunatWorker.js`**: Ejecuta cada 5 minutos la transmisión automática secuencial de comprobantes pendientes (cuando `SUNAT_ENVIO_AUTOMATICO=true`) y consulta periódicamente tickets de comunicación de baja pendientes de `baja_cdr_url` (cuando `SUNAT_ENVIO_ACTIVO=true`).
 
 ---
 
@@ -813,9 +849,29 @@ Iniciados automáticamente en `server.js` con apagado limpio ante señales `SIGI
 | `EVOLUTION_API_KEY` | String | No | *API Key Evolution* | Clave fallback de Evolution API y verificación segura de webhooks entrantes. |
 | `EVOLUTION_INSTANCE` | String | No | *Nombre de instancia* | Nombre de instancia fallback en Evolution API para despacho WhatsApp. |
 | `WA_QUEUE_INTERVAL_SECONDS` | Numérico | No | `3` | Intervalo mínimo en segundos para el espaciado/procesamiento de la cola de envíos WhatsApp. |
+| `SUNAT_ENVIO_ACTIVO` | Booleano | No | `false` | Habilita o deshabilita el envío de comprobantes y consulta de bajas hacia SUNAT / OSE. |
+| `SUNAT_ENVIO_AUTOMATICO` | Booleano | No | `false` | Habilita la transmisión automática en segundo plano desde `SunatWorker`. |
+| `SUNAT_API_URL` | String | No | `https://sunatmfp.mifacturaperu.com` | URL base de la API de Facturación Electrónica SUNAT / OSE (MiFacturaPerú). |
+| `SUNAT_API_EMAIL` | String | No | *Email de cuenta OSE* | Correo de autenticación para la API SUNAT / OSE. |
+| `SUNAT_API_PASSWORD` | String | No | *Password de cuenta OSE* | Contraseña de autenticación para la API SUNAT / OSE. |
+| `SUNAT_TIMEOUT_AUTH_SECONDS` | Numérico | No | `8` | Tiempo máximo de espera (segundos) para autenticación contra la API SUNAT / OSE. |
+| `SUNAT_TIMEOUT_TX_SECONDS` | Numérico | No | `10` | Tiempo máximo de espera (segundos) para transmisión de comprobantes y consultas SUNAT / OSE. |
+| `FERNET_KEY` | String | No | *Clave Fernet Base64* | Llave simétrica Fernet para cifrado/descifrado de credenciales SUNAT/OSE en `cryptoSunat.js`. |
+| `ENDPOINT_GET_TOKEN` | String | No | *Ruta endpoint token* | Ruta personalizada para obtención de token en la API SUNAT / OSE. |
+| `ENDPOINT_COMPROBANTES` | String | No | *Ruta endpoint comprobantes* | Ruta personalizada para envío de facturas y boletas en la API SUNAT / OSE. |
+| `ENDPOINT_NOTAS` | String | No | *Ruta endpoint notas* | Ruta personalizada para envío de notas de crédito/débito en la API SUNAT / OSE. |
+| `ENDPOINT_RESUMEN` | String | No | *Ruta endpoint resumen* | Ruta personalizada para envío de resúmenes diarios en la API SUNAT / OSE. |
+| `ENDPOINT_BAJA` | String | No | *Ruta endpoint baja* | Ruta personalizada para comunicación y consulta de bajas en la API SUNAT / OSE. |
+| `PERFIL_API_DEVOPS` | Booleano | No | `false` | Activa el modo de perfil emisor DevOps usando variables de entorno en lugar de datos en BD. |
+| `PERFIL_API_RUC` | String | No | *RUC emisor* | RUC del emisor utilizado cuando `PERFIL_API_DEVOPS=true`. |
+| `PERFIL_API_RAZON_SOCIAL` | String | No | *Razón social* | Razón social del emisor utilizada cuando `PERFIL_API_DEVOPS=true`. |
+| `PERFIL_API_UBIGEO` | String | No | *Código ubigeo* | Código de ubigeo del emisor para perfil DevOps. |
+| `PERFIL_API_DIRECCION` | String | No | *Dirección fiscal* | Dirección fiscal del emisor para perfil DevOps. |
+| `PERFIL_API_ANEXO` | String | No | `0000` | Código de anexo/establecimiento SUNAT del emisor para perfil DevOps. |
+| `PERFIL_API_DISTRITO` | String | No | *Distrito* | Distrito del domicilio fiscal del emisor para perfil DevOps. |
 | `TZ` | String | No | `America/Lima` | Variable de entorno de sistema para zona horaria. |
 
-*Nota: `.env.example` documenta las 9 variables núcleo (`PORT`, `NODE_ENV`, `LOG_LEVEL`, `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `REFRESH_TOKEN_EXPIRES_IN`, `CORS_ORIGINS`, `SYNC_API_KEY`); las demás variables de integraciones opcionales cuentan con valores por defecto o fallback en el código.*
+*Nota: `.env.example` documenta las variables núcleo (`PORT`, `NODE_ENV`, `LOG_LEVEL`, `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `REFRESH_TOKEN_EXPIRES_IN`, `CORS_ORIGINS`, `SYNC_API_KEY`) junto con las variables de Facturación Electrónica SUNAT / OSE (`PERFIL_API_*`, `SUNAT_*`, `FERNET_KEY`, `ENDPOINT_*`); las demás variables de integraciones opcionales cuentan con valores por defecto o fallback en el código.*
 
 ---
 

@@ -2303,7 +2303,7 @@ FROM (
 
     ('GESVENTAS', 'VENDER', 'VENDER', 'Punto de venta (POS) y emisión de comprobantes', '/vender', 0, 'fa-solid fa-cart-shopping'),
     ('GESVENTAS', 'GESPREVENTAS', 'GESTION PREVENTAS', 'Gestión de preventas y pedidos previos a facturación', '/gespreventas', 1, 'fa-solid fa-boxes-packing'),
-    ('GESVENTAS', 'LISTVENTAS', 'LISTA VENTAS', 'Historial, detalle y anulación de comprobantes de venta', '/listventas', 2, 'fa-solid fa-table-list'),
+    ('GESVENTAS', 'LISTVENTAS', 'LISTA GENERAL', 'Consulta general de comprobantes de venta y vales emitidos', '/listventas', 2, 'fa-solid fa-table-list'),
     ('GESVENTAS', 'LISTVALES', 'LISTA DE VALES', 'Historial y control de vales de venta', '/vales', 3, 'fa-solid fa-table-list'),
     ('GESVENTAS', 'FACTURACION', 'FACTURACION ELECTRONICA', 'Envío, consulta y gestión de comprobantes electrónicos SUNAT/OSE', '/facturacion', 4, 'fa-solid fa-file-export'),
     ('GESVENTAS', 'GUIAS', 'GUIAS REMISION', 'Emisión y gestión de guías de remisión', '/guias', 5, 'fa-solid fa-truck-fast'),
@@ -2383,6 +2383,8 @@ FROM (
     ('CAJA-CHICA', 'caja_chica.autoaprobar_revision', 'AUTO-APROBAR REVISIÓN DE MOVIMIENTOS PROPIOS', 'Permite marcar como REVISADO los movimientos registrados por el mismo usuario sin restricción de segregación de funciones (R201)'),
 
     ('CAJAS', 'caja.ver_totales_cierre', 'VER TOTALES TEÓRICOS AL CERRAR CAJA', 'Sin este permiso el cajero realiza Cierre a Ciegas (R36)'),
+    ('CAJAS', 'caja.aperturar_caja', 'APERTURAR CAJA', 'Permite aperturar turnos de caja en el módulo de Gestión de Caja (R217)'),
+    ('CAJAS', 'caja.listar_cajas_abiertas', 'LISTAR CAJAS ABIERTAS', 'Permite visualizar las sesiones de caja abiertas de otros usuarios en la misma sucursal (R218)'),
     ('MOVALMACEN', 'movalmacen.procesar', 'PROCESAR Y DESPACHAR MOVIMIENTOS', 'Permite procesar movimientos de almacén e impactar stock y CxP'),
     ('MOVALMACEN', 'movalmacen.aprobar', 'RECEPCIONAR Y REVERTIR TRANSFERENCIAS', 'Permite confirmar recepción o revertir transferencias en tránsito entre almacenes'),
     ('MOVALMACEN', 'movalmacen.filtrar_sucursal', 'FILTRAR MOVIMIENTOS POR SUCURSAL', 'Permite consultar movimientos de almacenes de otras sucursales'),
@@ -2392,10 +2394,16 @@ FROM (
     ('EMPRESAS', 'configuracion.editar', 'EDITAR CONFIGURACIONES DEL SISTEMA', 'Permite editar parámetros y configuraciones operativas de comunicación/sistema'),
     ('PRODUCTOS', 'productos.vender_bajo_costo', 'AUTORIZAR PRECIO DE VENTA BAJO COSTO', 'Permite guardar precios de venta menores al precio de costo cuando aplica restricción'),
     ('PRODUCTOS', 'productos.carga_masiva', 'CARGA MASIVA DE PRODUCTOS', 'Permite validar e importar productos, presentaciones, precios y stock inicial masivamente desde Excel'),
-    ('LISTVENTAS', 'listventas.anular', 'ANULAR COMPROBANTES DE VENTA', 'Permite anular ventas emitidas y restituir atómicamente el stock'),
-    ('LISTVENTAS', 'listventas.ver_totales', 'VER TOTALES Y EXPORTAR VENTAS', 'Permite ver tarjetas resumen de totales y exportar el reporte de ventas a Excel'),
-    ('LISTVENTAS', 'listventas.ver_columna_total', 'VER COLUMNA TOTAL Y DETALLE EN VENTAS', 'Permite visualizar columna Total, abrir detalle del comprobante y reimprimir historial completo'),
-    ('LISTVENTAS', 'listventas.ver_info_pagos', 'VER MEDIOS Y MONTOS DE PAGO EN VENTAS', 'Permite visualizar los medios y montos de pago en el listado y exportación de ventas'),
+    ('LISTVENTAS', 'listventas.incluir_vales', 'INCLUIR VALES', 'Permite incluir y filtrar vales emitidos en la Lista General (R220)'),
+    ('LISTVENTAS', 'listventas.ver_totales', 'VER TOTALES Y EXPORTAR LISTA GENERAL', 'Permite ver tarjetas resumen de totales y exportar el reporte de Lista General a Excel'),
+    ('LISTVENTAS', 'listventas.ver_columna_total', 'VER COLUMNA TOTAL Y DETALLE EN LISTA GENERAL', 'Permite visualizar columna Total, abrir detalle del comprobante y reimprimir historial completo'),
+    ('LISTVENTAS', 'listventas.ver_info_pagos', 'VER MEDIOS Y MONTOS DE PAGO EN LISTA GENERAL', 'Permite visualizar los medios y montos de pago en Lista General y su exportación'),
+
+    ('FACTURACION', 'facturacion.cambiar_fechas', 'CAMBIAR FECHAS', 'Permite filtrar comprobantes electrónicos por rangos de fechas distintos al día actual (R221)'),
+    ('FACTURACION', 'facturacion.ver_columna_totales', 'VER COLUMNA TOTALES', 'Permite visualizar la columna Total y detalle de montos en Facturación Electrónica (R221)'),
+    ('FACTURACION', 'facturacion.ver_info_pagos', 'VER INFO PAGOS', 'Permite visualizar los medios y montos de pago en Facturación Electrónica (R221)'),
+    ('FACTURACION', 'facturacion.ver_totales', 'VER TOTALES', 'Permite ver tarjetas resumen de totales en Facturación Electrónica (R221)'),
+    ('FACTURACION', 'facturacion.exportar_reporte', 'EXPORTAR REPORTE', 'Permite ver y usar los botones de exportación de reportes (Excel/PDF) en Facturación Electrónica (R221)'),
 
     ('LISTVALES', 'vales.ver_totales', 'VER TOTALES Y EXPORTAR VALES', 'Permite ver tarjetas resumen de totales y exportar el reporte de vales a Excel'),
     ('LISTVALES', 'vales.ver_columna_total', 'VER COLUMNA TOTAL Y DETALLE EN VALES', 'Permite visualizar columna Total y abrir detalle de vales de venta'),
@@ -2408,7 +2416,9 @@ FROM (
     ('CUECOBRAR', 'cuecobrar.cobrar_en_caja_turno', 'COBRAR CXC EN CAJA POS', 'Permite usar destino_fondo = CAJA_TURNO para ingresar cobros de crédito en Caja POS'),
 
     ('COMUNICACIONES', 'comunicaciones.enviar', 'ENVIAR MENSAJES WHATSAPP', 'Permite enviar y reintentar mensajes vía Evolution API'),
-    ('COMUNICACIONES', 'comunicaciones.configurar', 'CONFIGURAR INSTANCIAS EVOLUTION API', 'Permite administrar instancias y plantillas de mensajería WhatsApp')
+    ('COMUNICACIONES', 'comunicaciones.configurar', 'CONFIGURAR INSTANCIAS EVOLUTION API', 'Permite administrar instancias y plantillas de mensajería WhatsApp'),
+
+    ('GESPREVENTAS', 'gespreventas.exigir_eliminacion_con_codigo', 'EXIGIR ELIMINACIÓN CON CÓDIGO', 'Exige ingresar un código de seguridad para confirmar la anulación/eliminación lógica de pre-ventas (R219)')
 ) AS p(mod_codigo, codigo, nombre, descripcion)
 INNER JOIN modulos m ON m.codigo = p.mod_codigo
 ON CONFLICT (codigo) DO NOTHING;

@@ -10,13 +10,14 @@ const { getFactores, toVolumenVisual, calcularStockPresentacion } = require('../
  */
 const ventasService = {
   // Listar ventas con filtros y RLS por sucursal
-  async listarVentas({ fechaInicio, fechaFin, estado, tipoDocumento, q, branchId, esSuperAdmin, limit, offset }) {
+  async listarVentas({ fechaInicio, fechaFin, estado, tipoDocumento, excluirVales = false, q, branchId, esSuperAdmin, limit, offset }) {
     const { factorPrecio } = await getFactores()
     return ventasRepository.getVentas({
       fechaInicio,
       fechaFin,
       estado,
       tipoDocumento,
+      excluirVales,
       q,
       branchId,
       esSuperAdmin,

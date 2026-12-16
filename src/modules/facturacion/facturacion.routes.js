@@ -11,7 +11,7 @@ async function facturacionRoutes(fastify) {
 
   const readPerms = ['facturacion.ver', 'listfacturacion.ver', 'ventas.ver', 'listventas.ver']
   const txPerms = ['facturacion.editar', 'facturacion.crear', 'listfacturacion.editar', 'ventas.editar', 'vender.crear']
-  const bajaPerms = ['facturacion.eliminar', 'listfacturacion.eliminar', 'listventas.anular', 'ventas.anular']
+  const bajaPerms = ['facturacion.eliminar', 'listfacturacion.eliminar', 'ventas.anular']
 
   fastify.get('/estado-configuracion-sunat', {
     config: { permission: readPerms }

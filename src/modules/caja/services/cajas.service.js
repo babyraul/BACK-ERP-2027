@@ -849,6 +849,24 @@ const cajasService = {
   // ── CIERRE DE TURNO Y CONCILIACIÓN FINAL (Delegado a Caso de Uso Especializado) ──
   async cerrarTurno(cajaTurnoId, body, meta = {}) {
     return cierreTurnoService.cerrarTurno(cajaTurnoId, body, meta)
+  },
+
+  async listarTurnosAbiertosOtrosUsuarios({ branchId, userId }) {
+    if (!branchId) return []
+    const turnos = await cajasRepository.getTurnosAbiertosSucursal({
+      branchId,
+      esSuperAdmin: false
+    })
+    return (turnos || [])
+      .filter((t) => String(t.usuario_id) !== String(userId))
+      .map((t) => ({
+        id: t.id,
+        identificador_caja: t.identificador_caja,
+        usuario_id: t.usuario_id,
+        usuario_nombre: t.usuario_nombre,
+        usuario: t.usuario,
+        fecha_apertura: t.fecha_apertura
+      }))
   }
 }
 

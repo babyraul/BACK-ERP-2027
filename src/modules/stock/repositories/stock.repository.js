@@ -277,7 +277,8 @@ const stockRepository = {
 
   /**
    * Descuenta stock unificado en unidad base entre las filas bloqueadas de stock_actual
-   * del producto en (branch_id, almacen_id), garantizando que ninguna fila quede con saldo < 0.
+   * del producto en (branch_id, almacen_id). Cuando permitirStockNegativo es false,
+   * garantiza que ninguna fila quede con saldo < 0; cuando es true, permite saldo negativo.
    */
   async descontarStockActualTx(tx, {
     stockRows = [],
@@ -286,7 +287,11 @@ const stockRepository = {
     loteId = null,
     factorVolumen = 1000000,
     nombreProducto = 'producto',
-    mensajeInsuficiente = null
+    mensajeInsuficiente = null,
+    permitirStockNegativo = false,
+    branchId = null,
+    almacenId = null,
+    productoId = null
   }) {
     const tieneLoteExplicito = loteId !== null && loteId !== undefined
     const filasCandidatas = tieneLoteExplicito
@@ -302,7 +307,7 @@ const stockRepository = {
       0
     )
 
-    if (cantidadBaseInt > saldoCandidatoInt) {
+    if (!permitirStockNegativo && cantidadBaseInt > saldoCandidatoInt) {
       const error = new Error(
         mensajeInsuficiente ||
           `Stock insuficiente para "${nombreProducto}". Requerido: ${toVolumenVisual(cantidadBaseInt, factorVolumen)} un. base, Disponible: ${toVolumenVisual(saldoCandidatoInt, factorVolumen)} un. base.`
@@ -336,6 +341,7 @@ const stockRepository = {
         return String(a.row.id || '').localeCompare(String(b.row.id || ''))
       })
 
+    const drainedIds = new Set()
     let restanteInt = cantidadBaseInt
     for (const entry of filasOrdenadas) {
       if (restanteInt <= 0) break
@@ -345,7 +351,38 @@ const stockRepository = {
         id: entry.row.id,
         saldoActual: nuevoSaldoFilaInt
       })
+      if (nuevoSaldoFilaInt === 0) {
+        drainedIds.add(entry.row.id)
+      }
       restanteInt -= aDescontar
+    }
+
+    if (restanteInt > 0 && permitirStockNegativo) {
+      if (filasCandidatas.length > 0) {
+        const targetRow =
+          filasCandidatas.find((r) => r.presentacion_id === presentacionId && (!tieneLoteExplicito ? r.lotes_id == null : true)) ||
+          filasCandidatas.find((r) => r.presentacion_id === presentacionId) ||
+          (!tieneLoteExplicito ? filasCandidatas.find((r) => r.lotes_id == null) : null) ||
+          filasCandidatas[0]
+
+        const saldoTargetActual = drainedIds.has(targetRow.id)
+          ? 0
+          : normalizeVolumenInt(targetRow.saldo_actual, factorVolumen)
+
+        await stockRepository.updateStockActualTx(tx, {
+          id: targetRow.id,
+          saldoActual: saldoTargetActual - restanteInt
+        })
+      } else if (branchId && almacenId && productoId && presentacionId) {
+        await stockRepository.insertStockActualTx(tx, {
+          branchId,
+          almacenId,
+          productoId,
+          presentacionId,
+          saldoActual: -restanteInt,
+          lotesId: loteId ?? null
+        })
+      }
     }
 
     return {

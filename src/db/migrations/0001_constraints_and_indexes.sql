@@ -79,9 +79,6 @@ CREATE UNIQUE INDEX IF NOT EXISTS "uq_stock_actual_unico"
   ON "stock_actual" ("branch_id", "almacen_id", "producto_id", "presentacion_id", "lotes_id")
   NULLS NOT DISTINCT;
 --> statement-breakpoint
-ALTER TABLE "stock_actual"
-  ADD CONSTRAINT "chk_stock_actual_no_negativo" CHECK ("saldo_actual" >= 0);
---> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_aud_mov_stock_prod_fecha"
   ON "auditoria_movimiento_stock" ("almacen_id", "producto_id", "created_at");
 --> statement-breakpoint

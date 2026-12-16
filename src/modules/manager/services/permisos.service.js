@@ -39,6 +39,8 @@ const CATALOGO_OFICIAL_ESPECIALES = [
   { modulos: ['CAJA_CHICA', 'CAJA-CHICA'], codigo: 'caja_chica.ver_totales_cierre', nombre: 'Ver totales teóricos al cerrar caja chica', descripcion: 'Sin este permiso el responsable realiza Cierre a Ciegas en Caja Chica (R194)' },
 
   { modulos: ['CAJAS', 'CAJA'], codigo: 'caja.ver_totales_cierre', nombre: 'Ver totales teóricos al cerrar caja', descripcion: 'Sin este permiso el cajero realiza Cierre a Ciegas (R36)' },
+  { modulos: ['CAJAS', 'CAJA'], codigo: 'caja.aperturar_caja', nombre: 'Aperturar caja', descripcion: 'Permite aperturar turnos de caja en el módulo de Gestión de Caja (R217)' },
+  { modulos: ['CAJAS', 'CAJA'], codigo: 'caja.listar_cajas_abiertas', nombre: 'Listar cajas abiertas', descripcion: 'Permite visualizar las sesiones de caja abiertas de otros usuarios en la misma sucursal (R218)' },
   { modulos: ['MOVALMACEN'], codigo: 'movalmacen.procesar', nombre: 'Procesar y despachar movimientos', descripcion: 'Permite procesar movimientos de almacén e impactar stock y CxP' },
   { modulos: ['MOVALMACEN'], codigo: 'movalmacen.aprobar', nombre: 'Recepcionar y revertir transferencias', descripcion: 'Permite confirmar recepción o revertir transferencias en tránsito entre almacenes' },
   { modulos: ['MOVALMACEN'], codigo: 'movalmacen.filtrar_sucursal', nombre: 'Filtrar movimientos por sucursal', descripcion: 'Permite consultar movimientos de almacenes de otras sucursales' },
@@ -47,10 +49,16 @@ const CATALOGO_OFICIAL_ESPECIALES = [
   { modulos: ['EMPRESAS'], codigo: 'empresas.modulos', nombre: 'Asignar módulos y configuraciones a empresas', descripcion: 'Permite habilitar módulos contratados y banderas operativas por empresa' },
   { modulos: ['PRODUCTOS'], codigo: 'productos.vender_bajo_costo', nombre: 'Autorizar precio de venta bajo costo', descripcion: 'Permite guardar precios de venta menores al precio de costo cuando aplica restricción' },
   { modulos: ['PRODUCTOS'], codigo: 'productos.carga_masiva', nombre: 'Carga masiva de productos', descripcion: 'Permite validar e importar productos, presentaciones, precios y stock inicial masivamente desde Excel' },
-  { modulos: ['LISTVENTAS'], codigo: 'listventas.anular', nombre: 'Anular comprobantes de venta', descripcion: 'Permite anular ventas emitidas y restituir atómicamente el stock' },
-  { modulos: ['LISTVENTAS'], codigo: 'listventas.ver_totales', nombre: 'Ver totales y exportar ventas', descripcion: 'Permite ver tarjetas resumen de totales y exportar el reporte de ventas a Excel' },
-  { modulos: ['LISTVENTAS'], codigo: 'listventas.ver_columna_total', nombre: 'Ver columna Total y detalle en ventas', descripcion: 'Permite visualizar columna Total, abrir detalle del comprobante y reimprimir historial completo' },
-  { modulos: ['LISTVENTAS'], codigo: 'listventas.ver_info_pagos', nombre: 'Ver medios y montos de pago en ventas', descripcion: 'Permite visualizar los medios y montos de pago en el listado y exportación de ventas' },
+  { modulos: ['LISTVENTAS'], codigo: 'listventas.incluir_vales', nombre: 'Incluir vales en Lista General', descripcion: 'Permite incluir y filtrar vales emitidos en la Lista General (R220)' },
+  { modulos: ['LISTVENTAS'], codigo: 'listventas.ver_totales', nombre: 'Ver totales y exportar Lista General', descripcion: 'Permite ver tarjetas resumen de totales y exportar el reporte de Lista General a Excel' },
+  { modulos: ['LISTVENTAS'], codigo: 'listventas.ver_columna_total', nombre: 'Ver columna Total y detalle en Lista General', descripcion: 'Permite visualizar columna Total, abrir detalle del comprobante y reimprimir historial completo' },
+  { modulos: ['LISTVENTAS'], codigo: 'listventas.ver_info_pagos', nombre: 'Ver medios y montos de pago en Lista General', descripcion: 'Permite visualizar los medios y montos de pago en Lista General y su exportación' },
+
+  { modulos: ['FACTURACION'], codigo: 'facturacion.cambiar_fechas', nombre: 'Cambiar fechas en Facturación Electrónica', descripcion: 'Permite filtrar comprobantes electrónicos por rangos de fechas distintos al día actual (R221)' },
+  { modulos: ['FACTURACION'], codigo: 'facturacion.ver_columna_totales', nombre: 'Ver columna totales en Facturación Electrónica', descripcion: 'Permite visualizar la columna Total y detalle de montos en Facturación Electrónica (R221)' },
+  { modulos: ['FACTURACION'], codigo: 'facturacion.ver_info_pagos', nombre: 'Ver info de pagos en Facturación Electrónica', descripcion: 'Permite visualizar los medios y montos de pago en Facturación Electrónica (R221)' },
+  { modulos: ['FACTURACION'], codigo: 'facturacion.ver_totales', nombre: 'Ver totales en Facturación Electrónica', descripcion: 'Permite ver tarjetas resumen de totales en Facturación Electrónica (R221)' },
+  { modulos: ['FACTURACION'], codigo: 'facturacion.exportar_reporte', nombre: 'Exportar reporte en Facturación Electrónica', descripcion: 'Permite ver y usar los botones de exportación de reportes (Excel/PDF) en Facturación Electrónica (R221)' },
 
   { modulos: ['LISTVALES', 'VALES'], codigo: 'vales.ver_totales', nombre: 'Ver totales y exportar vales', descripcion: 'Permite ver tarjetas resumen de totales y exportar el reporte de vales a Excel' },
   { modulos: ['LISTVALES', 'VALES'], codigo: 'vales.ver_columna_total', nombre: 'Ver columna Total y detalle en vales', descripcion: 'Permite visualizar columna Total y abrir detalle de vales de venta' },
@@ -61,7 +69,8 @@ const CATALOGO_OFICIAL_ESPECIALES = [
   { modulos: ['CUECOBRAR'], codigo: 'cuecobrar.reprogramar', nombre: 'Reprogramar cuotas CxC', descripcion: 'Permite ajustar fechas y montos de cuotas pendientes de cobro' },
   { modulos: ['CUECOBRAR'], codigo: 'cuecobrar.extornar', nombre: 'Extornar cobros CxC', descripcion: 'Permite anular/extornar cobros registrados con trazabilidad contable' },
   { modulos: ['CUECOBRAR'], codigo: 'cuecobrar.cobrar_en_caja_turno', nombre: 'Cobrar CxC en Caja POS', descripcion: 'Permite usar destino_fondo = CAJA_TURNO para ingresar cobros de crédito en Caja POS' },
-  { modulos: ['VENTAS', 'VENDER'], codigo: 'ventas.aplicar_tarifa_sin_minimo', nombre: 'Aplicar tarifa mayor/especial sin cantidad mínima', descripcion: 'Permite aplicar manualmente precio_mayor o precio_especial por debajo de la cantidad mínima configurada (R208)' }
+  { modulos: ['VENTAS', 'VENDER'], codigo: 'ventas.aplicar_tarifa_sin_minimo', nombre: 'Aplicar tarifa mayor/especial sin cantidad mínima', descripcion: 'Permite aplicar manualmente precio_mayor o precio_especial por debajo de la cantidad mínima configurada (R208)' },
+  { modulos: ['GESPREVENTAS'], codigo: 'gespreventas.exigir_eliminacion_con_codigo', nombre: 'Exigir eliminación con código', descripcion: 'Exige ingresar un código de seguridad para confirmar la anulación/eliminación lógica de pre-ventas (R219)' }
 ]
 
 function httpError(statusCode, message) {

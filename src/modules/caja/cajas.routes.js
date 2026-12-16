@@ -28,10 +28,11 @@ async function cajasRoutes(fastify) {
 
   // 2. Gestión de Turnos de Caja (Administración -> módulo CAJAS)
   fastify.get('/turnos', cajasController.listarTurnos)
+  fastify.get('/turnos/abiertos', { config: { permission: 'caja.listar_cajas_abiertas' } }, cajasController.listarTurnosAbiertos)
   fastify.get('/turnos/activo', { config: { permission: ['cajas.ver', 'vender.ver', 'vender.crear', 'movalmacen.ver', 'movalmacen.procesar'] } }, cajasController.obtenerTurnoActivo)
   fastify.get('/turnos/:id', cajasController.obtenerTurnoDetalle)
   fastify.get('/turnos/:id/auditoria', cajasController.listarAuditoriaTurno)
-  fastify.post('/turnos/apertura', { preHandler: [idempotency], config: { permission: 'cajas.crear' } }, cajasController.aperturarTurno)
+  fastify.post('/turnos/apertura', { preHandler: [idempotency], config: { permission: 'caja.aperturar_caja' } }, cajasController.aperturarTurno)
 
   // 3. Movimientos Manuales (Ingresos / Egresos), Anulación Lógica y Arqueos
   fastify.get('/turnos/:id/movimientos', cajasController.listarMovimientos)
