@@ -15,7 +15,7 @@ const {
 } = require('../../../utils/factores')
 const { getFechaLima } = require('../../../utils/fechaLima')
 
-const TIPOS_ORIGEN_VALIDOS = new Set(['MANUAL', 'XML', 'OCR', 'SIRE'])
+const TIPOS_ORIGEN_VALIDOS = new Set(['MANUAL', 'XML', 'OCR', 'PDF', 'SIRE'])
 
 const isUUID = (str) =>
   Boolean(str && typeof str === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str))
@@ -436,7 +436,7 @@ class ComprasService {
 
     const origenNorm = String(tipoOrigen || 'MANUAL').toUpperCase()
     if (!TIPOS_ORIGEN_VALIDOS.has(origenNorm)) {
-      throw createError(400, 'tipo_origen inválido. Use MANUAL, XML, OCR o SIRE (R66)', 'COMPRA_ORIGEN_INVALIDO')
+      throw createError(400, 'tipo_origen inválido. Use MANUAL, XML, OCR, PDF o SIRE (R66)', 'COMPRA_ORIGEN_INVALIDO')
     }
 
     const { idMoneda: monedaNorm, tipoCambioNum } = validarMonedaYTipoCambio({ idMoneda, tipoCambio })

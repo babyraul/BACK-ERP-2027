@@ -36,6 +36,11 @@ async function comprasRoutes(fastify) {
   fastify.post('/sire/:sireId/conciliar', { config: { permission: PERM_SIRE } }, controller.conciliarSire)
 
   // Ciclo de vida de compra (R66-R75, R86-R88)
+  fastify.post(
+    '/parsear-pdf',
+    { config: { permission: PERM_CREAR }, bodyLimit: 15 * 1024 * 1024 },
+    controller.parsearPdf
+  )
   fastify.post('/', { config: { permission: PERM_CREAR }, preHandler: [idempotency] }, controller.crear)
   fastify.post(
     '/:id/procesar',

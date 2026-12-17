@@ -1,6 +1,7 @@
 'use strict'
 
 const service = require('../services/compras.service')
+const pdfGeminiParser = require('../services/pdfGeminiParser.service')
 
 function getBranchId(request) {
   if (request.user?.es_super_admin) {
@@ -356,6 +357,20 @@ class ComprasController {
     try {
       const branchId = getBranchId(request)
       const data = await service.obtenerCatalogos({ branchId })
+      return reply.send({ ok: true, data })
+    } catch (err) {
+      return handleError(reply, err)
+    }
+  }
+
+  async parsearPdf(request, reply) {
+    try {
+      const b = request.body || {}
+      const data = await pdfGeminiParser.parsearComprobantePdf({
+        pdfBase64: b.pdfBase64 || b.pdf_base64,
+        filename: b.filename,
+        branchId: getBranchId(request),
+      })
       return reply.send({ ok: true, data })
     } catch (err) {
       return handleError(reply, err)
