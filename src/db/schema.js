@@ -96,6 +96,7 @@ __export(schema_exports, {
   recetas_detalles: () => recetas_detalles,
   rol_permisos: () => rol_permisos,
   roles: () => roles,
+  sire_sync_jobs: () => sire_sync_jobs,
   stock: () => stock,
   stock_actual: () => stock_actual,
   subcategoria: () => subcategoria,
@@ -2352,4 +2353,17 @@ const auditoria_guias_remision = (0, import_pg_core.pgTable)("auditoria_guias_re
   metadata: (0, import_pg_core.jsonb)("metadata"),
   ip_origen: (0, import_pg_core.varchar)("ip_origen", { length: 45 }),
   created_at: (0, import_pg_core.timestamp)("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull()
+});
+const sire_sync_jobs = (0, import_pg_core.pgTable)("sire_sync_jobs", {
+  id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
+  branch_id: (0, import_pg_core.uuid)("branch_id").notNull(),
+  periodo: (0, import_pg_core.varchar)("periodo", { length: 6 }).notNull(),
+  estado: (0, import_pg_core.varchar)("estado", { length: 30 }).default("EN_COLA").notNull(),
+  num_ticket: (0, import_pg_core.varchar)("num_ticket", { length: 100 }),
+  total_descargados: (0, import_pg_core.integer)("total_descargados").default(0).notNull(),
+  ingresados: (0, import_pg_core.integer)("ingresados").default(0).notNull(),
+  actualizados: (0, import_pg_core.integer)("actualizados").default(0).notNull(),
+  error_mensaje: (0, import_pg_core.text)("error_mensaje"),
+  created_at: (0, import_pg_core.timestamp)("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  updated_at: (0, import_pg_core.timestamp)("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull()
 });
