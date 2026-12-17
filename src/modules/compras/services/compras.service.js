@@ -598,6 +598,9 @@ class ComprasService {
         await repo.registrarHomologacionProveedorTx(tx, {
           productoId: l.producto_id,
           proveedorId,
+          presentacionId: l.presentacion_id,
+          codigoSkuProveedor: l.codigo_sku_proveedor,
+          descripcionProveedor: l.descripcion_proveedor,
         })
       }
 
@@ -1736,6 +1739,10 @@ class ComprasService {
 
   async listarCodigosDetraccion() {
     return repo.listarCodigosDetraccion()
+  }
+
+  async listarHomologacionProveedor(proveedorId) {
+    return repo.listarHomologacionPorProveedor(proveedorId)
   }
 
   async obtenerCatalogos({ branchId }) {

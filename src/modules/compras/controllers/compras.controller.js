@@ -343,6 +343,15 @@ class ComprasController {
     }
   }
 
+  async listarHomologacionProveedor(request, reply) {
+    try {
+      const data = await service.listarHomologacionProveedor(request.params.proveedorId)
+      return reply.send({ ok: true, data })
+    } catch (err) {
+      return handleError(reply, err)
+    }
+  }
+
   async obtenerCatalogos(request, reply) {
     try {
       const branchId = getBranchId(request)

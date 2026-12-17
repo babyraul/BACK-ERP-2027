@@ -397,8 +397,14 @@ class ComprasRepository {
     return created
   }
 
-  async registrarHomologacionProveedorTx(tx, { productoId, proveedorId }) {
+  async registrarHomologacionProveedorTx(
+    tx,
+    { productoId, proveedorId, presentacionId = null, codigoSkuProveedor = null, descripcionProveedor = null }
+  ) {
     if (!productoId || !proveedorId) return
+    const skuNorm = codigoSkuProveedor ? String(codigoSkuProveedor).trim().slice(0, 100) : null
+    const descNorm = descripcionProveedor ? String(descripcionProveedor).trim().slice(0, 255) : null
+
     const [exists] = await tx
       .select({ id: schema.productos_proveedores.id })
       .from(schema.productos_proveedores)
@@ -409,12 +415,40 @@ class ComprasRepository {
         )
       )
       .limit(1)
+
     if (!exists) {
       await tx.insert(schema.productos_proveedores).values({
         IdProducto: productoId,
         IdProveedor: proveedorId,
+        presentacion_id: presentacionId || null,
+        codigo_sku_proveedor: skuNorm,
+        descripcion_proveedor: descNorm,
       })
+    } else if (presentacionId || skuNorm || descNorm) {
+      await tx
+        .update(schema.productos_proveedores)
+        .set({
+          ...(presentacionId ? { presentacion_id: presentacionId } : {}),
+          ...(skuNorm ? { codigo_sku_proveedor: skuNorm } : {}),
+          ...(descNorm ? { descripcion_proveedor: descNorm } : {}),
+          updated_at: sql`now()`,
+        })
+        .where(eq(schema.productos_proveedores.id, exists.id))
     }
+  }
+
+  async listarHomologacionPorProveedor(proveedorId) {
+    if (!proveedorId) return []
+    return db
+      .select({
+        id: schema.productos_proveedores.id,
+        producto_id: schema.productos_proveedores.IdProducto,
+        presentacion_id: schema.productos_proveedores.presentacion_id,
+        codigo_sku_proveedor: schema.productos_proveedores.codigo_sku_proveedor,
+        descripcion_proveedor: schema.productos_proveedores.descripcion_proveedor,
+      })
+      .from(schema.productos_proveedores)
+      .where(eq(schema.productos_proveedores.IdProveedor, proveedorId))
   }
 
   // SIRE (R41, R69)

@@ -27,6 +27,7 @@ async function comprasRoutes(fastify) {
   fastify.get('/', { config: { permission: PERM_VER } }, controller.listar)
   fastify.get('/catalogos', { config: { permission: PERM_VER } }, controller.obtenerCatalogos)
   fastify.get('/detracciones', { config: { permission: PERM_VER } }, controller.listarCodigosDetraccion)
+  fastify.get('/homologacion/:proveedorId', { config: { permission: PERM_VER } }, controller.listarHomologacionProveedor)
   fastify.get('/auditoria', { config: { permission: PERM_VER } }, controller.listarAuditoria)
 
   // SIRE SUNAT (R41, R69)

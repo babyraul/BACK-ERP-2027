@@ -804,6 +804,9 @@ const productos_proveedores = (0, import_pg_core.pgTable)("productos_proveedores
   id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
   IdProducto: (0, import_pg_core.uuid)("IdProducto").notNull(),
   IdProveedor: (0, import_pg_core.uuid)("IdProveedor").notNull(),
+  presentacion_id: (0, import_pg_core.uuid)("presentacion_id"),
+  codigo_sku_proveedor: (0, import_pg_core.varchar)("codigo_sku_proveedor", { length: 100 }),
+  descripcion_proveedor: (0, import_pg_core.varchar)("descripcion_proveedor", { length: 255 }),
   sincronizado: (0, import_pg_core.boolean)("sincronizado").default(true),
   created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow(),
   updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow()

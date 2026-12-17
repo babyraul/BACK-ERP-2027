@@ -96,6 +96,7 @@ const movimientosAlmacenRepository = {
         branch_id: schema.movimiento_almacen.branch_id,
         id_almacen_destino: schema.movimiento_almacen.id_almacen_destino,
         id_almacen_origen: schema.movimiento_almacen.id_almacen_origen,
+        id_compra: schema.movimiento_almacen.id_compra,
         id_usuario: schema.movimiento_almacen.id_usuario,
         almacen_destino_nombre: schema.almacenes.nombre,
         almacen_destino_branch_id: schema.almacenes.branch_id,
