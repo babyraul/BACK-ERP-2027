@@ -2,7 +2,7 @@
 
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
-const { eq, asc } = require('drizzle-orm')
+const { eq, asc, sql } = require('drizzle-orm')
 
 /**
  * Repositorio de Módulos del Sistema y Permisos Asociados
@@ -54,7 +54,7 @@ const modulosRepository = {
       .update(schema.modulos)
       .set({
         activo: false,
-        updated_at: new Date().toISOString()
+        updated_at: sql`now()`
       })
       .where(eq(schema.modulos.id, id))
       .returning()

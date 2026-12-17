@@ -145,7 +145,7 @@ const cuentasPorCobrarService = {
       )
     }
 
-    const nowIso = new Date().toISOString()
+    const nowIso = sql`now()`
     const motivoText = (motivo && String(motivo).trim()) || 'Anulación de venta origen'
 
     await tx
@@ -357,7 +357,7 @@ const cuentasPorCobrarService = {
 
       const saldoAnterior = Number(cajaChica.monto_actual || 0)
       const saldoNuevo = saldoAnterior + montoInt
-      const nowIsoCC = new Date().toISOString()
+      const nowIsoCC = sql`now()`
 
       await tx
         .update(schema.caja_chica)
@@ -481,7 +481,7 @@ const cuentasPorCobrarService = {
       ipOrigen
     })
 
-    const nowIso = new Date().toISOString()
+    const nowIso = sql`now()`
 
     await tx
       .update(schema.cuentas_por_cobrar_detalle)
@@ -674,7 +674,7 @@ const cuentasPorCobrarService = {
         )
       }
 
-      const nowIso = new Date().toISOString()
+      const nowIso = sql`now()`
       await tx
         .update(schema.cuentas_por_cobrar_detalle)
         .set({ estado: 'ANULADO', motivo_anulacion: motivo || 'Reprogramación de cuotas', updated_at: nowIso })
@@ -739,7 +739,7 @@ const cuentasPorCobrarService = {
         throw createHttpError(`Solo se pueden extornar cobros en estado PAGADO (actual: ${detalle.estado}) (R171).`, 409)
       }
 
-      const nowIso = new Date().toISOString()
+      const nowIso = sql`now()`
       const montoExtornado = Number(detalle.monto_cobrado || 0)
 
       await tx

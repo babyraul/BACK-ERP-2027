@@ -843,7 +843,6 @@ const cargaMasivaProductosService = {
         }
 
         const batchDocumentoId = crypto.randomUUID()
-        const fechaProcesoIso = new Date().toISOString()
         const creados = []
 
         for (let start = 0; start < validacion.validos.length; start += INSERT_CHUNK_SIZE) {
@@ -1029,7 +1028,7 @@ const cargaMasivaProductosService = {
                   stockOperativoId: stockOpIdByProdId.get(prodId) || null,
                   documentoId: batchDocumentoId,
                   tipoOrigen: 'CARGA_MASIVA',
-                  fechaDocumento: fechaProcesoIso,
+                  fechaDocumento: null,
                   tipoComprobanteId: '00',
                   serieDocumento: 'INV',
                   numeroDocumento: meta.codigoGenerado,

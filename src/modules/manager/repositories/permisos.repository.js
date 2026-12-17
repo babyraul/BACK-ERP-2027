@@ -72,7 +72,7 @@ const permisosRepository = {
   async actualizar(id, payload) {
     const [updated] = await db
       .update(schema.permisos)
-      .set({ ...payload, updated_at: new Date().toISOString() })
+      .set({ ...payload, updated_at: sql`now()` })
       .where(eq(schema.permisos.id, id))
       .returning()
     return updated || null

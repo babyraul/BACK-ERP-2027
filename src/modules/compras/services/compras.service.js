@@ -13,6 +13,7 @@ const {
   toVolumenInt,
   toVolumenVisual,
 } = require('../../../utils/factores')
+const { getFechaLima } = require('../../../utils/fechaLima')
 
 const TIPOS_ORIGEN_VALIDOS = new Set(['MANUAL', 'XML', 'OCR', 'SIRE'])
 
@@ -414,13 +415,6 @@ class ComprasService {
       totalDeclarado = null,
       toleranciaRedondeo = 0.05,
       tipoPago = '12',
-      metodoPagoId = '1',
-      origenFondo = 'BANCO',
-      bancoId = null,
-      nuevoBanco = null,
-      numeroOperacion = null,
-      cantCuotas = 1,
-      cantDias = 0,
       aplicaDetraccion = false,
       codigoDetraccion = null,
       montoDetraccion = null,
@@ -450,7 +444,7 @@ class ComprasService {
 
     const serieNorm = String(serie).trim().toUpperCase()
     const correlativoNorm = String(correlativo).trim()
-    const fechaEmisionNorm = fechaEmision || new Date().toISOString().slice(0, 10)
+    const fechaEmisionNorm = fechaEmision || getFechaLima()
     const periodo = fechaEmisionNorm.replace(/-/g, '').slice(0, 6)
 
     await validarNoCombos(items)
@@ -561,7 +555,6 @@ class ComprasService {
         correlativo: correlativoNorm,
         id_moneda: monedaNorm,
         fecha_emision: fechaEmisionNorm,
-        fecha_registro: new Date().toISOString().replace('T', ' ').slice(0, 23),
         fecha_vencimiento: fechaVencimiento || fechaEmisionNorm,
         tipo_cambio: tcInt,
         subtotal: calculo.subtotal,
@@ -705,7 +698,7 @@ class ComprasService {
 
     const serieNorm = String(serie).trim().toUpperCase()
     const correlativoNorm = String(correlativo).trim()
-    const fechaEmisionNorm = fechaEmision || new Date().toISOString().slice(0, 10)
+    const fechaEmisionNorm = fechaEmision || getFechaLima()
     const periodo = fechaEmisionNorm.replace(/-/g, '').slice(0, 6)
 
     await validarNoCombos(items)
@@ -865,7 +858,6 @@ class ComprasService {
 
           await tx.delete(schema.cuentas_por_pagar_detalle).where(eq(schema.cuentas_por_pagar_detalle.cuenta_por_pagar_id, cxp.id))
 
-          const nowIso = new Date().toISOString()
           await tx.insert(schema.cuentas_por_pagar_detalle).values(
             cronograma.map((c) => ({
               branch_id: branchId,
@@ -881,7 +873,7 @@ class ComprasService {
               monto: c.monto,
               monto_pagado: esCredito ? 0 : c.monto,
               fecha_programada: c.fecha_programada,
-              fecha_pago: esCredito ? null : nowIso,
+              fecha_pago: esCredito ? null : sql`now()`,
               estado: c.estado,
             }))
           )
@@ -1193,7 +1185,7 @@ class ComprasService {
         throw createError(409, `La Nota de Crédito 07 ${serieNorm}-${correlativoNorm} ya existe (R68)`, 'COMPRA_COMPROBANTE_DUPLICADO')
       }
 
-      const fechaNorm = fechaEmision || new Date().toISOString().slice(0, 10)
+      const fechaNorm = fechaEmision || getFechaLima()
       const nc = await repo.crearCompraTx(tx, {
         branch_id: branchId,
         id_proveedor: compraOrigen.id_proveedor,
@@ -1443,8 +1435,7 @@ class ComprasService {
           correlativo: compra.correlativo,
           nro_documento_sunat: `${compra.serie}-${compra.correlativo}`,
           id_tipo_pago: compra.tipo_pago,
-          fecha_movimiento: new Date().toISOString().replace('T', ' ').slice(0, 23),
-          fecha_registro: new Date().toISOString().replace('T', ' ').slice(0, 23),
+          fecha_movimiento: sql`now()`,
           tipo_movimiento: 1,
           total_gravadas: totalGravadasPen,
           total_igv: totalIgvPen,

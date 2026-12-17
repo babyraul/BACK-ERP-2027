@@ -91,7 +91,7 @@ const bancosRepository = {
       .update(schema.bancos)
       .set({
         ...data,
-        updated_at: new Date().toISOString()
+        updated_at: sql`now()`
       })
       .where(eq(schema.bancos.id, id))
       .returning()
@@ -104,7 +104,7 @@ const bancosRepository = {
       .update(schema.bancos)
       .set({
         activo: false,
-        updated_at: new Date().toISOString()
+        updated_at: sql`now()`
       })
       .where(eq(schema.bancos.id, id))
       .returning()

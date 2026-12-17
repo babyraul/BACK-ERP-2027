@@ -2,7 +2,7 @@
 
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
-const { eq, or, isNull, gt, and } = require('drizzle-orm')
+const { eq, or, isNull, gt, and, sql } = require('drizzle-orm')
 
 /**
  * Repositorio de Roles y Permisos de Roles (Persistencia Drizzle ORM)
@@ -63,7 +63,7 @@ const rolesRepository = {
       .update(schema.roles)
       .set({
         activo: false,
-        updated_at: new Date().toISOString()
+        updated_at: sql`now()`
       })
       .where(eq(schema.roles.id, id))
       .returning()

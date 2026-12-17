@@ -1,6 +1,7 @@
 'use strict'
 
 const crypto = require('crypto')
+const { sql } = require('drizzle-orm')
 const whatsappRepository = require('../repositories/whatsapp.repository')
 const evolutionClient = require('./evolutionClient.service')
 const notificacionesService = require('./notificaciones.service')
@@ -273,7 +274,7 @@ const whatsappService = {
       }
 
       // R151: Escalonamiento 3s por teléfono adicional
-      const programadoPara = idx > 0 ? new Date(Date.now() + idx * 3000).toISOString() : new Date().toISOString()
+      const programadoPara = idx > 0 ? sql`now() + (${idx * 3} * interval '1 second')` : sql`now()`
 
       const envio = await whatsappRepository.insertarEnvio({
         id: crypto.randomUUID(),
@@ -402,14 +403,13 @@ const whatsappService = {
         }
       }
 
-      const nowIso = new Date().toISOString()
       const cleanMeta = { ...meta, pdf_base64: undefined, adjuntos_secundarios: undefined }
       if (warningsSecundarios.length > 0) cleanMeta.warnings_secundarios = warningsSecundarios
 
       const actualizado = await whatsappRepository.actualizarResultadoEnvio(envio.id, {
         estado_envio: 'ENVIADO',
         proveedor_referencia: result?.messageId || null,
-        fecha_envio: nowIso,
+        fecha_envio: sql`now()`,
         error_codigo: null,
         error_resumen: null,
         metadata: cleanMeta

@@ -2,7 +2,7 @@
 
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
-const { eq, and, ne, or, gte, lte, desc, asc, sql, inArray } = require('drizzle-orm')
+const { eq, and, ne, or, desc, asc, sql, inArray } = require('drizzle-orm')
 
 const movimientosAlmacenRepository = {
   async getAlmacenesByBranch(branchId, esSuperAdmin = false) {

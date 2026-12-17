@@ -525,7 +525,7 @@ async function actualizarEstadoSunat(guiaId, { estado_sunat, observacion, xml_ur
         cdr_url: cdr_url !== undefined ? cdr_url : guia.cdr_url,
         pdf_url: pdf_url !== undefined ? pdf_url : guia.pdf_url,
         sincronizado: false,
-        updated_at: new Date().toISOString(),
+        updated_at: sql`now()`,
       })
       .where(eq(schema.guias_remision.id, guiaId))
 
@@ -562,7 +562,7 @@ async function anularGuia(guiaId, { motivo, branchId }, user, ip) {
         estado: 'ANULADO',
         motivo_anulacion: cleanMotivo,
         sincronizado: false,
-        updated_at: new Date().toISOString(),
+        updated_at: sql`now()`,
       })
       .where(eq(schema.guias_remision.id, guiaId))
 

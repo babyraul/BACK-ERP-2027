@@ -2,7 +2,7 @@
 
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
-const { eq, and, ne, inArray } = require('drizzle-orm')
+const { eq, and, ne, inArray, sql } = require('drizzle-orm')
 
 /**
  * Repositorio de Usuarios y Accesos Multi-Tenant (Persistencia Drizzle ORM)
@@ -87,7 +87,7 @@ const usuariosRepository = {
   async updateUsuario(id, payload) {
     const [updated] = await db
       .update(schema.usuarios)
-      .set({ ...payload, updated_at: new Date().toISOString() })
+      .set({ ...payload, updated_at: sql`now()` })
       .where(eq(schema.usuarios.id, id))
       .returning()
     return updated || null
@@ -97,7 +97,7 @@ const usuariosRepository = {
   async deleteUsuario(id) {
     const [inactivado] = await db
       .update(schema.usuarios)
-      .set({ activo: false, updated_at: new Date().toISOString() })
+      .set({ activo: false, updated_at: sql`now()` })
       .where(eq(schema.usuarios.id, id))
       .returning()
     return inactivado || null
@@ -172,7 +172,7 @@ const usuariosRepository = {
   async updateAcceso(accesoId, payload) {
     const [updated] = await db
       .update(schema.usuario_accesos)
-      .set({ ...payload, updated_at: new Date().toISOString() })
+      .set({ ...payload, updated_at: sql`now()` })
       .where(eq(schema.usuario_accesos.id, accesoId))
       .returning()
     return updated || null
@@ -182,7 +182,7 @@ const usuariosRepository = {
   async deleteAcceso(accesoId) {
     const [inactivado] = await db
       .update(schema.usuario_accesos)
-      .set({ activo: false, updated_at: new Date().toISOString() })
+      .set({ activo: false, updated_at: sql`now()` })
       .where(eq(schema.usuario_accesos.id, accesoId))
       .returning()
     return inactivado || null

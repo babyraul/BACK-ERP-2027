@@ -1,7 +1,7 @@
 'use strict'
 
 const { db } = require('../db')
-const { eq, and } = require('drizzle-orm')
+const { eq, and, sql } = require('drizzle-orm')
 
 class GenericService {
   constructor(table) {
@@ -44,7 +44,7 @@ class GenericService {
 
   async update(id, data) {
     const [record] = await db.update(this.table)
-      .set({ ...data, updated_at: new Date().toISOString() })
+      .set({ ...data, updated_at: sql`now()` })
       .where(eq(this.table.id, id))
       .returning()
     return record
@@ -55,7 +55,7 @@ class GenericService {
     // De lo contrario hacemos hard delete.
     if (this.table.activo) {
        const [record] = await db.update(this.table)
-         .set({ activo: false, updated_at: new Date().toISOString() })
+         .set({ activo: false, updated_at: sql`now()` })
          .where(eq(this.table.id, id))
          .returning()
        return record

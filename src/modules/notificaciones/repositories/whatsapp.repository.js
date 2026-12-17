@@ -104,7 +104,7 @@ const whatsappRepository = {
   async actualizarConfiguracion(id, data) {
     const [row] = await db
       .update(schema.conf_envio_whatsapp)
-      .set({ ...data, updated_at: new Date().toISOString() })
+      .set({ ...data, updated_at: sql`now()` })
       .where(eq(schema.conf_envio_whatsapp.id, id))
       .returning()
     return row || null
@@ -113,7 +113,7 @@ const whatsappRepository = {
   async inactivarConfiguracion(id) {
     const [row] = await db
       .update(schema.conf_envio_whatsapp)
-      .set({ activo: false, updated_at: new Date().toISOString() })
+      .set({ activo: false, updated_at: sql`now()` })
       .where(eq(schema.conf_envio_whatsapp.id, id))
       .returning()
     return row || null
@@ -216,7 +216,7 @@ const whatsappRepository = {
           numero_intento: nextIntento,
           error_codigo: null,
           error_resumen: null,
-          updated_at: new Date().toISOString()
+          updated_at: sql`now()`
         })
         .where(eq(schema.notificaciones.id, envioId))
         .returning()
@@ -228,7 +228,7 @@ const whatsappRepository = {
   async actualizarResultadoEnvio(envioId, patch) {
     const [updated] = await db
       .update(schema.notificaciones)
-      .set({ ...patch, updated_at: new Date().toISOString() })
+      .set({ ...patch, updated_at: sql`now()` })
       .where(eq(schema.notificaciones.id, envioId))
       .returning()
     return updated || null
@@ -241,7 +241,7 @@ const whatsappRepository = {
 
     const [updated] = await db
       .update(schema.notificaciones)
-      .set({ estado_envio: 'CANCELADO', updated_at: new Date().toISOString() })
+      .set({ estado_envio: 'CANCELADO', updated_at: sql`now()` })
       .where(and(...conds))
       .returning()
     return updated || null
@@ -302,14 +302,14 @@ const whatsappRepository = {
     if (!envio || !puedeAvanzarEstado(envio.estado_envio, estadoNuevo)) {
       return { updated: false, envio }
     }
-    const nowIso = new Date().toISOString()
-    const patch = { estado_envio: estadoNuevo, updated_at: nowIso }
+    const nowTs = sql`now()`
+    const patch = { estado_envio: estadoNuevo, updated_at: nowTs }
     if (estadoNuevo === 'ENTREGADO' && !envio.fecha_entrega) {
-      patch.fecha_entrega = nowIso
+      patch.fecha_entrega = nowTs
     }
     if (estadoNuevo === 'LEIDO') {
-      if (!envio.fecha_entrega) patch.fecha_entrega = nowIso
-      if (!envio.fecha_lectura) patch.fecha_lectura = nowIso
+      if (!envio.fecha_entrega) patch.fecha_entrega = nowTs
+      if (!envio.fecha_lectura) patch.fecha_lectura = nowTs
     }
 
     const [updated] = await db

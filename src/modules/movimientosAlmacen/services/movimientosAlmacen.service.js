@@ -12,6 +12,7 @@ const {
   toVolumenVisual,
   calcularStockPresentacion
 } = require('../../../utils/factores')
+const { getFechaLima } = require('../../../utils/fechaLima')
 
 function createHttpError(message, statusCode = 400) {
   const err = new Error(message)
@@ -20,7 +21,7 @@ function createHttpError(message, statusCode = 400) {
 }
 
 function getTodayIsoDate() {
-  return new Date().toISOString().slice(0, 10)
+  return getFechaLima()
 }
 
 function mapDetalleVisual(det, factorPrecio, factorVolumen) {
@@ -457,7 +458,7 @@ const movimientosAlmacenService = {
         id_nota_egreso: payload.id_nota_egreso !== undefined ? payload.id_nota_egreso : mov.id_nota_egreso,
         id_compra_externa: payload.id_compra_externa !== undefined ? payload.id_compra_externa : mov.id_compra_externa,
         observacion: payload.observacion !== undefined ? payload.observacion : mov.observacion,
-        updated_at: new Date().toISOString()
+        updated_at: sql`now()`
       })
       .where(eq(schema.movimiento_almacen.id, id))
       .returning()
@@ -662,7 +663,7 @@ const movimientosAlmacenService = {
           lote_id: item.lote_id !== undefined ? item.lote_id : det.lote_id,
           observacion: item.observacion !== undefined ? item.observacion : det.observacion,
           total: totalLineaInt,
-          updated_at: new Date().toISOString()
+          updated_at: sql`now()`
         })
         .where(eq(schema.movimiento_almacen_detalle.id, item.id))
     }

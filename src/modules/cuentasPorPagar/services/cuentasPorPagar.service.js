@@ -2,6 +2,7 @@
 
 const crypto = require('crypto')
 const { eq, and, sql } = require('drizzle-orm')
+const { getFechaLima } = require('../../../utils/fechaLima')
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const repo = require('../repositories/cuentasPorPagar.repository')
@@ -61,7 +62,7 @@ const cuentasPorPagarService = {
     }
 
     const esCredito = String(tipoPagoId) === '6'
-    const hoy = fechaEmision || new Date().toISOString().slice(0, 10)
+    const hoy = fechaEmision || getFechaLima()
     const cronograma = construirCronogramaCuotas({
       montoTotalInt,
       tipoPagoId,
@@ -97,7 +98,7 @@ const cuentasPorPagarService = {
       })
       .returning()
 
-    const nowIso = new Date().toISOString()
+    const nowIso = sql`now()`
     const detallesValues = cronograma.map((c) => ({
       branch_id: branchId,
       cuenta_por_pagar_id: cabecera.id,
@@ -337,7 +338,7 @@ const cuentasPorPagarService = {
 
       const saldoAnterior = Number(cajaChica.monto_actual || 0)
       const saldoNuevo = saldoAnterior - montoInt
-      const nowIsoCC = new Date().toISOString()
+      const nowIsoCC = sql`now()`
 
       await tx
         .update(schema.caja_chica)
@@ -497,7 +498,7 @@ const cuentasPorPagarService = {
       ipOrigen
     })
 
-    const nowIso = new Date().toISOString()
+    const nowIso = sql`now()`
 
     // 1. Cerrar la fila abonada como PAGADO por el monto exacto abonado (R83)
     await tx
@@ -692,7 +693,7 @@ const cuentasPorPagarService = {
       }
 
       // Anular únicamente cuotas PENDIENTE previas y crear nuevo cronograma
-      const nowIso = new Date().toISOString()
+      const nowIso = sql`now()`
       await tx
         .update(schema.cuentas_por_pagar_detalle)
         .set({ estado: 'ANULADO', motivo_anulacion: motivo || 'Reprogramación de cuotas', updated_at: nowIso })
@@ -760,7 +761,7 @@ const cuentasPorPagarService = {
         throw createHttpError(`Solo se pueden extornar pagos en estado PAGADO (actual: ${detalle.estado}) (R79).`, 409)
       }
 
-      const nowIso = new Date().toISOString()
+      const nowIso = sql`now()`
       const montoExtornado = Number(detalle.monto_pagado || 0)
 
       // 1. Marcar el pago como ANULADO (jamás DELETE físico)

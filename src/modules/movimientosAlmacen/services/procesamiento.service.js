@@ -3,6 +3,7 @@
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const { eq, and, ne, sql } = require('drizzle-orm')
+const { getFechaLima } = require('../../../utils/fechaLima')
 const repo = require('../repositories/movimientosAlmacen.repository')
 const { getFactores, toPrecioVisual } = require('../../../utils/factores')
 const notificacionesService = require('../../notificaciones/services/notificaciones.service')
@@ -127,7 +128,7 @@ const procesamientoService = {
         .where(eq(schema.sucursales.id, mov.branch_id))
         .limit(1)
       const abastecimiento = Boolean(sucRows[0]?.abastecimiento)
-      const hoy = new Date().toISOString().slice(0, 10)
+      const hoy = getFechaLima()
 
       // 7. Asignar correlativo automático si es Nota 52 o 53
       let serieFinal = mov.serie
@@ -153,7 +154,7 @@ const procesamientoService = {
           const nuevoCorr = Number(cajaRows[0].correlativo || 0) + 1
           await tx
             .update(schema.caja_serie_correlativo)
-            .set({ correlativo: nuevoCorr, updated_at: new Date().toISOString() })
+            .set({ correlativo: nuevoCorr, updated_at: sql`now()` })
             .where(eq(schema.caja_serie_correlativo.id, cajaRows[0].id))
 
           serieFinal = cajaRows[0].serie
@@ -220,7 +221,7 @@ const procesamientoService = {
                   .set({
                     cantidad_inicial: Number(loteExistente.cantidad_inicial || 0) + cantAbsBase,
                     cantidad_disponible: Number(loteExistente.cantidad_disponible || 0) + cantAbsBase,
-                    updated_at: new Date().toISOString()
+                    updated_at: sql`now()`
                   })
                   .where(eq(schema.lotes.id, loteExistente.id))
                 loteIdFinal = loteExistente.id
@@ -284,7 +285,7 @@ const procesamientoService = {
               .set({
                 cantidad_disponible: Number(loteInfo.cantidad_disponible) - cantAbsBase,
                 documento_salida_id: loteInfo.es_serie ? mov.id : loteInfo.documento_salida_id,
-                updated_at: new Date().toISOString()
+                updated_at: sql`now()`
               })
               .where(eq(schema.lotes.id, loteIdFinal))
           }
@@ -320,7 +321,7 @@ const procesamientoService = {
             .update(schema.stock_actual)
             .set({
               saldo_actual: Number(saTarget.saldo_actual || 0) + deltaBase,
-              updated_at: new Date().toISOString()
+              updated_at: sql`now()`
             })
             .where(eq(schema.stock_actual.id, saTarget.id))
         } else {
@@ -368,7 +369,7 @@ const procesamientoService = {
             stockOperativoId: stockOp?.id || null,
             documentoId: mov.id,
             tipoOrigen: 'MOV_ALMACEN',
-            fechaDocumento: mov.fecha_movimiento || new Date().toISOString(),
+            fechaDocumento: mov.fecha_movimiento || null,
             tipoComprobanteId: mov.tipo_comprobante_id,
             serieDocumento: serieFinal,
             numeroDocumento: correlativoFinal,
@@ -418,7 +419,7 @@ const procesamientoService = {
               .set({
                 precio_costo: nuevoCosto,
                 precio_venta: nuevaVenta,
-                updated_at: new Date().toISOString()
+                updated_at: sql`now()`
               })
               .where(eq(schema.presentaciones.id, det.presentacion_id))
           }
@@ -453,7 +454,7 @@ const procesamientoService = {
       if (mov.id_orden_compra) {
         await tx
           .update(schema.compra_orden)
-          .set({ estado: 'Atendida', updated_at: new Date().toISOString() })
+          .set({ estado: 'Atendida', updated_at: sql`now()` })
           .where(eq(schema.compra_orden.id, mov.id_orden_compra))
       }
 
@@ -470,7 +471,7 @@ const procesamientoService = {
           numero: numeroFinal,
           id_usuario_aprobador: userId,
           idempotency_key: idempotencyKey || mov.idempotency_key || null,
-          updated_at: new Date().toISOString()
+          updated_at: sql`now()`
         })
         .where(and(eq(schema.movimiento_almacen.id, id), eq(schema.movimiento_almacen.estado, 'Sin procesar')))
         .returning()
@@ -485,7 +486,7 @@ const procesamientoService = {
 
   // R139: Paso A — Despachar transferencia interna (Intra-sucursal 1 paso / Inter-sucursal -> 'En transito')
   async despacharTransferencia({ id, userId, branchId, empresaId, esSuperAdmin, idempotencyKey = null, ipOrigen: _ipOrigen = null }) {
-    const hoy = new Date().toISOString().slice(0, 10)
+    const hoy = getFechaLima()
     return db.transaction(async (tx) => {
       const [mov] = await tx
         .select()
@@ -540,7 +541,7 @@ const procesamientoService = {
           }
           await tx
             .update(schema.lotes)
-            .set({ cantidad_disponible: Number(lote.cantidad_disponible) - cantAbsBase, updated_at: new Date().toISOString() })
+            .set({ cantidad_disponible: Number(lote.cantidad_disponible) - cantAbsBase, updated_at: sql`now()` })
             .where(eq(schema.lotes.id, lote.id))
         }
 
@@ -560,7 +561,7 @@ const procesamientoService = {
         if (saTarget) {
           await tx
             .update(schema.stock_actual)
-            .set({ saldo_actual: Number(saTarget.saldo_actual || 0) - cantAbsBase, updated_at: new Date().toISOString() })
+            .set({ saldo_actual: Number(saTarget.saldo_actual || 0) - cantAbsBase, updated_at: sql`now()` })
             .where(eq(schema.stock_actual.id, saTarget.id))
         }
         await tx.insert(schema.stock).values({
@@ -594,7 +595,7 @@ const procesamientoService = {
           if (saDestTarget) {
             await tx
               .update(schema.stock_actual)
-              .set({ saldo_actual: Number(saDestTarget.saldo_actual || 0) + cantAbsBase, updated_at: new Date().toISOString() })
+              .set({ saldo_actual: Number(saDestTarget.saldo_actual || 0) + cantAbsBase, updated_at: sql`now()` })
               .where(eq(schema.stock_actual.id, saDestTarget.id))
           } else {
             await tx.insert(schema.stock_actual).values({
@@ -631,7 +632,7 @@ const procesamientoService = {
         .set({
           estado: nuevoEstado,
           idempotency_key: idempotencyKey || mov.idempotency_key || null,
-          updated_at: new Date().toISOString()
+          updated_at: sql`now()`
         })
         .where(and(eq(schema.movimiento_almacen.id, id), eq(schema.movimiento_almacen.estado, 'Sin procesar')))
         .returning()
@@ -725,7 +726,7 @@ const procesamientoService = {
           if (saTarget) {
             await tx
               .update(schema.stock_actual)
-              .set({ saldo_actual: Number(saTarget.saldo_actual || 0) + cantRecBase, updated_at: new Date().toISOString() })
+              .set({ saldo_actual: Number(saTarget.saldo_actual || 0) + cantRecBase, updated_at: sql`now()` })
               .where(eq(schema.stock_actual.id, saTarget.id))
           } else {
             await tx.insert(schema.stock_actual).values({
@@ -780,7 +781,7 @@ const procesamientoService = {
         .set({
           estado: 'Procesado',
           id_usuario_aprobador: userId,
-          updated_at: new Date().toISOString()
+          updated_at: sql`now()`
         })
         .where(and(eq(schema.movimiento_almacen.id, id), eq(schema.movimiento_almacen.estado, 'En transito')))
         .returning()
@@ -838,7 +839,7 @@ const procesamientoService = {
           if (lote) {
             await tx
               .update(schema.lotes)
-              .set({ cantidad_disponible: Number(lote.cantidad_disponible || 0) + cantAbsBase, updated_at: new Date().toISOString() })
+              .set({ cantidad_disponible: Number(lote.cantidad_disponible || 0) + cantAbsBase, updated_at: sql`now()` })
               .where(eq(schema.lotes.id, lote.id))
           }
         }
@@ -855,7 +856,7 @@ const procesamientoService = {
         if (saTarget) {
           await tx
             .update(schema.stock_actual)
-            .set({ saldo_actual: Number(saTarget.saldo_actual || 0) + cantAbsBase, updated_at: new Date().toISOString() })
+            .set({ saldo_actual: Number(saTarget.saldo_actual || 0) + cantAbsBase, updated_at: sql`now()` })
             .where(eq(schema.stock_actual.id, saTarget.id))
         }
         await tx.insert(schema.stock).values({
@@ -881,7 +882,7 @@ const procesamientoService = {
         .set({
           estado: 'Anulado',
           observacion: `${mov.observacion ? `${mov.observacion} | ` : ''}REVERTIDO: ${motivo}`,
-          updated_at: new Date().toISOString()
+          updated_at: sql`now()`
         })
         .where(and(eq(schema.movimiento_almacen.id, id), eq(schema.movimiento_almacen.estado, 'En transito')))
         .returning()

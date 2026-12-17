@@ -180,7 +180,7 @@ const cajasRepository = {
   async updateSerieCaja(id, payload) {
     const [updated] = await db
       .update(schema.caja_serie_correlativo)
-      .set({ ...payload, updated_at: new Date().toISOString() })
+      .set({ ...payload, updated_at: sql`now()` })
       .where(eq(schema.caja_serie_correlativo.id, id))
       .returning()
     return updated || null
@@ -189,7 +189,7 @@ const cajasRepository = {
   async deleteSerieCaja(id) {
     const [inactivado] = await db
       .update(schema.caja_serie_correlativo)
-      .set({ activo: false, updated_at: new Date().toISOString() })
+      .set({ activo: false, updated_at: sql`now()` })
       .where(eq(schema.caja_serie_correlativo.id, id))
       .returning()
     return inactivado || null
@@ -231,7 +231,7 @@ const cajasRepository = {
 
     return db
       .update(schema.caja_serie_correlativo)
-      .set({ activo: Boolean(activo), updated_at: new Date().toISOString() })
+      .set({ activo: Boolean(activo), updated_at: sql`now()` })
       .where(and(...conditions))
       .returning()
   },

@@ -84,7 +84,7 @@ const notificacionesRepository = {
 
     const [updated] = await db
       .update(schema.notificaciones)
-      .set({ leido: true, leido_at: new Date().toISOString() })
+      .set({ leido: true, leido_at: sql`now()` })
       .where(whereClause)
       .returning()
 
@@ -95,7 +95,7 @@ const notificacionesRepository = {
     const whereClause = this._buildScopeCondition({ userId, branchId, soloNoLeidas: true, estado: 'ACTIVA' })
     const updated = await db
       .update(schema.notificaciones)
-      .set({ leido: true, leido_at: new Date().toISOString() })
+      .set({ leido: true, leido_at: sql`now()` })
       .where(whereClause)
       .returning({ id: schema.notificaciones.id })
 
@@ -211,7 +211,7 @@ const notificacionesRepository = {
     if (!loteId || !claveActual) return 0
     const rows = await db
       .update(schema.notificaciones)
-      .set({ estado: 'ATENDIDA', leido: true, atendida_at: new Date().toISOString() })
+      .set({ estado: 'ATENDIDA', leido: true, atendida_at: sql`now()` })
       .where(
         and(
           eq(schema.notificaciones.entidad_tipo, 'lote'),
@@ -238,7 +238,7 @@ const notificacionesRepository = {
     }
     const rows = await db
       .update(schema.notificaciones)
-      .set({ estado: 'ATENDIDA', leido: true, atendida_at: new Date().toISOString() })
+      .set({ estado: 'ATENDIDA', leido: true, atendida_at: sql`now()` })
       .where(and(...conds))
       .returning({ id: schema.notificaciones.id })
     return rows.length

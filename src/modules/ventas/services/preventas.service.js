@@ -283,7 +283,7 @@ const preventasService = {
               producto_componente_id: comp.comp_producto_uuid,
               presentacion_componente_id: comp.presentacion_componente_id,
               producto_nombre_snapshot: comp.prod_nombre || 'COMPONENTE',
-              presentacion_nombre_snapshot: comp.comp_nombre || 'UNIDAD',
+              presentacion_nombre_snapshot: comp.comp_nombre || 'PRINCIPAL',
               cantidad_base_prevista: cantBasePrevistaComp,
               multiplica_por_snapshot: multiplicaComp
             })
@@ -564,7 +564,7 @@ const preventasService = {
                 producto_componente_id: comp.comp_producto_uuid,
                 presentacion_componente_id: comp.presentacion_componente_id,
                 producto_nombre_snapshot: comp.prod_nombre || 'COMPONENTE',
-                presentacion_nombre_snapshot: comp.comp_nombre || 'UNIDAD',
+                presentacion_nombre_snapshot: comp.comp_nombre || 'PRINCIPAL',
                 cantidad_base_prevista: cantBasePrevistaComp,
                 multiplica_por_snapshot: multiplicaComp
               })

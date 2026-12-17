@@ -168,7 +168,7 @@ const proveedoresRepository = {
   async deleteProveedor(id) {
     const [inactivado] = await db
       .update(schema.proveedores)
-      .set({ activo: false, updated_at: new Date().toISOString() })
+      .set({ activo: false, updated_at: sql`now()` })
       .where(eq(schema.proveedores.id, id))
       .returning()
     return inactivado || null

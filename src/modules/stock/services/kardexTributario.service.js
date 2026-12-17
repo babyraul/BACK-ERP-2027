@@ -126,7 +126,7 @@ const kardexTributarioService = {
       stock_operativo_id: stockOperativoId,
       documento_id: documentoId,
       tipo_origen: tipoOrigen,
-      fecha_documento: fechaDocumento || new Date().toISOString(),
+      fecha_documento: fechaDocumento || sql`now()`,
       payload_jsonb: {
         presentacion_id: presentacionId,
         multiplica_por: Math.max(1, Number(multiplicaPor || 1)),
@@ -162,7 +162,7 @@ const kardexTributarioService = {
         stock_operativo_id: ev.stockOperativoId || null,
         documento_id: ev.documentoId,
         tipo_origen: ev.tipoOrigen,
-        fecha_documento: ev.fechaDocumento || new Date().toISOString(),
+        fecha_documento: ev.fechaDocumento || sql`now()`,
         payload_jsonb: {
           presentacion_id: ev.presentacionId ?? null,
           multiplica_por: Math.max(1, Number(ev.multiplicaPor || 1)),
@@ -423,7 +423,7 @@ const kardexTributarioService = {
                 cantidad_disponible_base: c.nueva_cantidad_disponible,
                 costo_total_disponible: c.nuevo_costo_total_disponible,
                 estado: c.nuevo_estado,
-                updated_at: new Date().toISOString()
+                updated_at: sql`now()`
               })
               .where(eq(schema.kardex_capas_fifo.id, c.capa_id))
 
@@ -448,14 +448,14 @@ const kardexTributarioService = {
           ultima_fecha_documento: esRezagado ? saldoRow.ultima_fecha_documento : ev.fecha_documento,
           ultima_secuencia_kardex: asiento.secuencia_kardex,
           requiere_recalculo: Boolean(saldoRow.requiere_recalculo || esRezagado),
-          updated_at: new Date().toISOString()
+          updated_at: sql`now()`
         })
         .where(eq(schema.kardex_tributario_saldo.id, saldoRow.id))
 
       // 6. Marcar outbox como PROCESADO y auto-resolver alertas previas si existían (R144)
       await tx
         .update(schema.kardex_tributario_outbox)
-        .set({ estado: 'PROCESADO', processed_at: new Date().toISOString(), ultimo_error: null })
+        .set({ estado: 'PROCESADO', processed_at: sql`now()`, ultimo_error: null })
         .where(eq(schema.kardex_tributario_outbox.id, ev.id))
 
       return asiento
@@ -511,7 +511,7 @@ const kardexTributarioService = {
       if (existing) {
         const [upd] = await tx
           .update(schema.kardex_periodos)
-          .set({ metodo_valuacion: metodo, updated_at: new Date().toISOString() })
+          .set({ metodo_valuacion: metodo, updated_at: sql`now()` })
           .where(eq(schema.kardex_periodos.id, existing.id))
           .returning()
         return upd
@@ -607,9 +607,9 @@ const kardexTributarioService = {
         .set({
           estado: 'CERRADO',
           usuario_cierre_id: usuarioId,
-          fecha_cierre: new Date().toISOString(),
+          fecha_cierre: sql`now()`,
           hash_integridad: hashIntegridad,
-          updated_at: new Date().toISOString()
+          updated_at: sql`now()`
         })
         .where(and(eq(schema.kardex_periodos.id, periodo.id), eq(schema.kardex_periodos.estado, 'ABIERTO')))
         .returning()

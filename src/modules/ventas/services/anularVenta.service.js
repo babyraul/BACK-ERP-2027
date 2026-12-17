@@ -213,7 +213,7 @@ const anularVentaService = {
               stockOperativoId: stockOp?.id || null,
               documentoId: venta.id,
               tipoOrigen: 'ANULACION_VENTA',
-              fechaDocumento: new Date().toISOString(),
+              fechaDocumento: null,
               tipoComprobanteId: venta.tipo_comprobante_id,
               serieDocumento: venta.serie,
               numeroDocumento: String(venta.correlativo || ''),

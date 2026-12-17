@@ -1,6 +1,6 @@
 'use strict'
 
-const { eq, and, ne, gte, lte, desc, asc, sql, inArray, or, isNull } = require('drizzle-orm')
+const { eq, and, ne, desc, asc, sql, inArray, or, isNull } = require('drizzle-orm')
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 

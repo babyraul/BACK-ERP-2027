@@ -2,7 +2,7 @@
 
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
-const { eq } = require('drizzle-orm')
+const { eq, sql } = require('drizzle-orm')
 
 /**
  * Repositorio de Sucursales (Persistencia Drizzle ORM)
@@ -65,7 +65,7 @@ const sucursalesRepository = {
       .update(schema.sucursales)
       .set({
         activo: false,
-        updated_at: new Date().toISOString()
+        updated_at: sql`now()`
       })
       .where(eq(schema.sucursales.id, id))
       .returning()
