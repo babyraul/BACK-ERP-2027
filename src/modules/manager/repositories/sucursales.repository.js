@@ -43,10 +43,21 @@ const sucursalesRepository = {
     return sucursal || null
   },
 
-  // Crear sucursal
+  // Crear sucursal y su Almacén Principal en transacción atómica (R230)
   async createSucursal(payload) {
-    const [nueva] = await db.insert(schema.sucursales).values(payload).returning()
-    return nueva
+    return db.transaction(async (tx) => {
+      const [nueva] = await tx.insert(schema.sucursales).values(payload).returning()
+
+      await tx.insert(schema.almacenes).values({
+        branch_id: nueva.id,
+        nombre: `ALMACÉN ${String(nueva.sucursal_nombre || 'PRINCIPAL').trim().toUpperCase()}`,
+        codigo: 'ALM01',
+        direccion: nueva.direccion,
+        es_principal: true
+      })
+
+      return nueva
+    })
   },
 
   // Actualizar sucursal

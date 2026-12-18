@@ -21,6 +21,7 @@ async function cajasRoutes(fastify) {
   fastify.get('/', { config: { permission: ['caja.ver', 'cajas.ver'] } }, cajasController.listar)
   fastify.get('/configuradas', { config: { permission: ['cajas.ver', 'caja.ver'] } }, cajasController.listarConfiguradas)
   fastify.get('/validar-serie', { config: { permission: ['caja.ver', 'caja.crear', 'caja.editar'] } }, cajasController.validarSerie)
+  fastify.get('/validar-identificador', { config: { permission: ['caja.ver', 'caja.crear', 'caja.editar'] } }, cajasController.validarIdentificador)
   fastify.post('/', { config: { permission: 'caja.crear' } }, cajasController.crear)
   fastify.put('/:id', { config: { permission: 'caja.editar' } }, cajasController.actualizar)
   fastify.patch('/grupo/estado', { config: { permission: ['caja.eliminar', 'caja.editar'] } }, cajasController.cambiarEstadoGrupo)

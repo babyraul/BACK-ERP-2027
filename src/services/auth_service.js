@@ -38,7 +38,7 @@ async function login(fastify, usuario, password) {
       rol_id: usuario_accesos.rol_id,
       es_predeterminado: usuario_accesos.es_predeterminado,
       empresa_nombre: empresas.razon_social,
-      sucursal_nombre: sucursales.nombre_comercial,
+      sucursal_nombre: sucursales.sucursal_nombre,
       rol_nombre: roles.nombre,
       rol_nivel: roles.nivel
     })
@@ -281,7 +281,7 @@ async function switchBranch(fastify, userId, branchId) {
       rol_id: usuario_accesos.rol_id,
       es_predeterminado: usuario_accesos.es_predeterminado,
       empresa_nombre: empresas.razon_social,
-      sucursal_nombre: sucursales.nombre_comercial,
+      sucursal_nombre: sucursales.sucursal_nombre,
       rol_nombre: roles.nombre,
       rol_nivel: roles.nivel
     })

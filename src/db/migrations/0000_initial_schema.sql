@@ -361,6 +361,7 @@ CREATE TABLE IF NOT EXISTS "caja_serie_correlativo" (
 	"activo" boolean DEFAULT true,
 	"tipo_caja" varchar(20) DEFAULT 'ADMINISTRATIVA',
 	"usuario_id" uuid,
+	"usuarios_asignados" jsonb DEFAULT '[]'::jsonb NOT NULL,
 	"created_at" timestamp DEFAULT now(),
 	"updated_at" timestamp DEFAULT now(),
 	CONSTRAINT "uq_cajas_comprobante_serie" UNIQUE("branch_id","serie","tipo_comprobante_id")

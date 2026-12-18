@@ -79,7 +79,8 @@ const empresasRepository = {
       .insert(schema.almacenes)
       .values({
         branch_id: nuevaSucursal.id,
-        nombre: 'ALMACÉN PRINCIPAL',
+        nombre: `ALMACÉN ${String(nuevaSucursal.sucursal_nombre || 'PRINCIPAL').trim().toUpperCase()}`,
+        codigo: 'ALM01',
         direccion: nuevaSucursal.direccion,
         es_principal: true
       })

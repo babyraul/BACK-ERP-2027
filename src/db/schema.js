@@ -355,6 +355,7 @@ const caja_serie_correlativo = (0, import_pg_core.pgTable)(
     activo: (0, import_pg_core.boolean)("activo").default(true),
     tipo_caja: (0, import_pg_core.varchar)("tipo_caja", { length: 20 }).default("ADMINISTRATIVA"),
     usuario_id: (0, import_pg_core.uuid)("usuario_id"),
+    usuarios_asignados: (0, import_pg_core.jsonb)("usuarios_asignados").default([]).notNull(),
     created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow(),
     updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow()
   },

@@ -27,6 +27,7 @@ const cajasRepository = {
         tipo_comprobante_descripcion: schema.tipo_comprobante.descripcion,
         tipo_caja: schema.caja_serie_correlativo.tipo_caja,
         usuario_id: schema.caja_serie_correlativo.usuario_id,
+        usuarios_asignados: schema.caja_serie_correlativo.usuarios_asignados,
         activo: schema.caja_serie_correlativo.activo,
         created_at: schema.caja_serie_correlativo.created_at,
         updated_at: schema.caja_serie_correlativo.updated_at
@@ -44,11 +45,7 @@ const cajasRepository = {
       conditions.push(or(eq(schema.caja_serie_correlativo.branch_id, branchId), sql`${schema.caja_serie_correlativo.branch_id} IS NULL`))
     }
 
-    if (!esSuperAdmin && userId) {
-      conditions.push(or(eq(schema.caja_serie_correlativo.usuario_id, userId), sql`${schema.caja_serie_correlativo.usuario_id} IS NULL`))
-    }
-
-    return db
+    const rows = await db
       .select({
         id: schema.caja_serie_correlativo.id,
         identificador_caja: schema.caja_serie_correlativo.identificador_caja,
@@ -60,12 +57,33 @@ const cajasRepository = {
         tipo_comprobante_descripcion: schema.tipo_comprobante.descripcion,
         tipo_caja: schema.caja_serie_correlativo.tipo_caja,
         usuario_id: schema.caja_serie_correlativo.usuario_id,
+        usuarios_asignados: schema.caja_serie_correlativo.usuarios_asignados,
         activo: schema.caja_serie_correlativo.activo
       })
       .from(schema.caja_serie_correlativo)
       .leftJoin(schema.tipo_comprobante, eq(schema.caja_serie_correlativo.tipo_comprobante_id, schema.tipo_comprobante.id))
       .where(and(...conditions))
       .orderBy(schema.caja_serie_correlativo.identificador_caja)
+
+    if (!esSuperAdmin && userId) {
+      const uid = String(userId)
+      const getAssignedSet = (row) => {
+        const set = new Set()
+        if (Array.isArray(row.usuarios_asignados)) {
+          row.usuarios_asignados.filter(Boolean).forEach((id) => set.add(String(id)))
+        }
+        if (row.usuario_id) set.add(String(row.usuario_id))
+        return set
+      }
+
+      const asignadasAlUsuario = rows.filter((row) => getAssignedSet(row).has(uid))
+      if (asignadasAlUsuario.length > 0) {
+        return asignadasAlUsuario
+      }
+      return rows.filter((row) => getAssignedSet(row).size === 0)
+    }
+
+    return rows
   },
 
   // Obtener turnos actualmente ABIERTOS en la sucursal para determinar disponibilidad de cada caja física
@@ -113,6 +131,55 @@ const cajasRepository = {
       .where(eq(schema.caja_serie_correlativo.id, id))
       .limit(1)
     return row || null
+  },
+
+  async findIdentificadorDuplicadoEmpresa({ empresaId, branchId, identificadorCaja, allowSameBranch = false }) {
+    const idenNorm = String(identificadorCaja || '').trim().toUpperCase()
+    if (!idenNorm) return null
+
+    const conditions = [
+      sql`UPPER(TRIM(${schema.caja_serie_correlativo.identificador_caja})) = ${idenNorm}`
+    ]
+
+    if (allowSameBranch && branchId) {
+      conditions.push(ne(schema.caja_serie_correlativo.branch_id, branchId))
+    }
+
+    if (empresaId) {
+      conditions.push(eq(schema.sucursales.empresa_id, empresaId))
+      const [row] = await db
+        .select({
+          id: schema.caja_serie_correlativo.id,
+          identificador_caja: schema.caja_serie_correlativo.identificador_caja,
+          nombre: schema.caja_serie_correlativo.nombre,
+          branch_id: schema.caja_serie_correlativo.branch_id,
+          sucursal_nombre: schema.sucursales.sucursal_nombre
+        })
+        .from(schema.caja_serie_correlativo)
+        .innerJoin(schema.sucursales, eq(schema.caja_serie_correlativo.branch_id, schema.sucursales.id))
+        .where(and(...conditions))
+        .limit(1)
+      return row || null
+    }
+
+    if (branchId && !allowSameBranch) {
+      conditions.push(eq(schema.caja_serie_correlativo.branch_id, branchId))
+      const [row] = await db
+        .select({
+          id: schema.caja_serie_correlativo.id,
+          identificador_caja: schema.caja_serie_correlativo.identificador_caja,
+          nombre: schema.caja_serie_correlativo.nombre,
+          branch_id: schema.caja_serie_correlativo.branch_id,
+          sucursal_nombre: schema.sucursales.sucursal_nombre
+        })
+        .from(schema.caja_serie_correlativo)
+        .leftJoin(schema.sucursales, eq(schema.caja_serie_correlativo.branch_id, schema.sucursales.id))
+        .where(and(...conditions))
+        .limit(1)
+      return row || null
+    }
+
+    return null
   },
 
   async findSerieDuplicadaEmpresa({ empresaId, branchId, serie, tipoComprobanteId, excludeId = null }) {

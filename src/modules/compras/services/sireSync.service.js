@@ -100,10 +100,14 @@ async function ejecutarSyncBackground({ jobId, branchId, periodo, lockKey, logge
     if (logger && typeof logger.error === 'function') {
       logger.error({ err, jobId, branchId, periodo }, 'Error en sincronización SIRE background')
     }
-    await sireRepo.actualizarSyncJob(jobId, {
-      estado: 'ERROR',
-      error_mensaje: err?.message || 'Error inesperado durante sincronización SIRE',
-    })
+    try {
+      await sireRepo.actualizarSyncJob(jobId, {
+        estado: 'ERROR',
+        error_mensaje: err?.message || 'Error inesperado durante sincronización SIRE',
+      })
+    } catch {
+      // Evitar unhandled rejection si falla la actualización de estado
+    }
   } finally {
     activeLocks.delete(lockKey)
   }
@@ -122,23 +126,29 @@ async function iniciarSincronizacionSunat({ branchId, periodo, logger }) {
     )
   }
 
-  // Pre-validación de credenciales antes de crear el job
-  await sireConfig.resolveSireCredentials(branchId)
+  activeLocks.set(lockKey, 'PENDING')
+  try {
+    // Pre-validación de credenciales antes de crear el job
+    await sireConfig.resolveSireCredentials(branchId)
 
-  const job = await sireRepo.crearSyncJob({ branchId, periodo: periodoVal })
-  activeLocks.set(lockKey, job.id)
+    const job = await sireRepo.crearSyncJob({ branchId, periodo: periodoVal })
+    activeLocks.set(lockKey, job.id)
 
-  setImmediate(() => {
-    ejecutarSyncBackground({
-      jobId: job.id,
-      branchId,
-      periodo: periodoVal,
-      lockKey,
-      logger,
+    setImmediate(() => {
+      ejecutarSyncBackground({
+        jobId: job.id,
+        branchId,
+        periodo: periodoVal,
+        lockKey,
+        logger,
+      })
     })
-  })
 
-  return { jobId: job.id, estado: job.estado, periodo: periodoVal }
+    return { jobId: job.id, estado: job.estado, periodo: periodoVal }
+  } catch (err) {
+    activeLocks.delete(lockKey)
+    throw err
+  }
 }
 
 async function obtenerEstadoJob({ branchId, jobId }) {

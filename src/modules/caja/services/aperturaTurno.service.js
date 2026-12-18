@@ -4,6 +4,7 @@ const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const { eq, and, or, sql } = require('drizzle-orm')
 const { getFactores } = require('../../../utils/factores')
+const cajasRepository = require('../repositories/cajas.repository')
 
 /**
  * Caso de Uso Especializado: Apertura de Turno de Caja
@@ -39,6 +40,7 @@ const aperturaTurnoService = {
         nombre: schema.caja_serie_correlativo.nombre,
         tipo_caja: schema.caja_serie_correlativo.tipo_caja,
         usuario_id: schema.caja_serie_correlativo.usuario_id,
+        usuarios_asignados: schema.caja_serie_correlativo.usuarios_asignados,
         activo: schema.caja_serie_correlativo.activo,
         branch_id: schema.caja_serie_correlativo.branch_id
       })
@@ -57,12 +59,37 @@ const aperturaTurnoService = {
       throw error
     }
 
-    // 2. Validar asignación exclusiva a usuario si aplica
-    const asignadaA = seriesCaja.find((s) => s.usuario_id)
-    if (asignadaA && asignadaA.usuario_id !== userId && !esSuperAdmin) {
-      const error = new Error(`La caja "${idenLimpio}" está asignada exclusivamente a otro usuario.`)
-      error.statusCode = 403
-      throw error
+    // 2. Validar asignación a usuarios si aplica (R232)
+    const usuariosAutorizados = new Set()
+    seriesCaja.forEach((s) => {
+      if (Array.isArray(s.usuarios_asignados)) {
+        s.usuarios_asignados.filter(Boolean).forEach((uid) => usuariosAutorizados.add(String(uid)))
+      }
+      if (s.usuario_id) {
+        usuariosAutorizados.add(String(s.usuario_id))
+      }
+    })
+    if (!esSuperAdmin) {
+      if (usuariosAutorizados.size > 0 && !usuariosAutorizados.has(String(userId))) {
+        const error = new Error(`La caja "${idenLimpio}" está asignada a otros usuarios.`)
+        error.statusCode = 403
+        throw error
+      }
+      if (usuariosAutorizados.size === 0) {
+        const permitidas = await cajasRepository.getCajasConfiguradas({
+          branchId,
+          userId,
+          esSuperAdmin: false
+        })
+        const estaPermitida = permitidas.some(
+          (c) => String(c.identificador_caja || '').trim().toUpperCase() === idenLimpio.toUpperCase()
+        )
+        if (!estaPermitida) {
+          const error = new Error(`Tienes cajas específicas asignadas y no puedes aperturar la caja libre "${idenLimpio}".`)
+          error.statusCode = 403
+          throw error
+        }
+      }
     }
 
     // 3. Validar que el usuario no tenga ya un turno abierto

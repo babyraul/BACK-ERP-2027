@@ -437,9 +437,9 @@ class ComprasRepository {
     }
   }
 
-  async listarHomologacionPorProveedor(proveedorId) {
+  async listarHomologacionPorProveedor(proveedorId, empresaId = null) {
     if (!proveedorId) return []
-    return db
+    const query = db
       .select({
         id: schema.productos_proveedores.id,
         producto_id: schema.productos_proveedores.IdProducto,
@@ -448,7 +448,19 @@ class ComprasRepository {
         descripcion_proveedor: schema.productos_proveedores.descripcion_proveedor,
       })
       .from(schema.productos_proveedores)
-      .where(eq(schema.productos_proveedores.IdProveedor, proveedorId))
+
+    if (empresaId) {
+      return query
+        .innerJoin(schema.proveedores, eq(schema.proveedores.id, schema.productos_proveedores.IdProveedor))
+        .where(
+          and(
+            eq(schema.productos_proveedores.IdProveedor, proveedorId),
+            eq(schema.proveedores.empresa_id, empresaId)
+          )
+        )
+    }
+
+    return query.where(eq(schema.productos_proveedores.IdProveedor, proveedorId))
   }
 
   // SIRE (R41, R69)

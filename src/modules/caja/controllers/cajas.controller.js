@@ -63,6 +63,31 @@ const cajasController = {
     }
   },
 
+  // GET /api/cajas/validar-identificador
+  async validarIdentificador(request, reply) {
+    try {
+      const { identificador_caja, branch_id, allow_same_branch } = request.query
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
+      const targetBranchId = !esSuperAdmin && request.user?.branch_id
+        ? request.user.branch_id
+        : (branch_id || request.user?.branch_id || null)
+      const empresaId = request.user?.empresa_id || null
+
+      const data = await cajasService.validarIdentificadorCaja({
+        identificadorCaja: identificador_caja,
+        branchId: targetBranchId,
+        empresaId,
+        allowSameBranch: String(allow_same_branch) === 'true'
+      })
+
+      return reply.code(200).send({ success: true, data })
+    } catch (error) {
+      request.log.error(error)
+      const statusCode = error.statusCode || 500
+      return reply.code(statusCode).send({ success: false, message: error.message })
+    }
+  },
+
   // POST /api/cajas
   async crear(request, reply) {
     try {

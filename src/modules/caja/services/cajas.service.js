@@ -71,6 +71,49 @@ const cajasService = {
     return empresaId || null
   },
 
+  async validarIdentificadorCaja({ identificadorCaja, branchId, empresaId, allowSameBranch = false }) {
+    const idenNorm = String(identificadorCaja || '').trim().toUpperCase()
+    if (!idenNorm) {
+      return {
+        disponible: false,
+        duplicado: false,
+        mensaje: 'El identificador de caja es obligatorio.',
+        conflicto: null
+      }
+    }
+
+    const targetEmpresaId = await this.resolverEmpresaParaSucursal({
+      targetBranchId: branchId,
+      empresaId
+    })
+
+    const duplicado = await cajasRepository.findIdentificadorDuplicadoEmpresa({
+      empresaId: targetEmpresaId,
+      branchId,
+      identificadorCaja: idenNorm,
+      allowSameBranch
+    })
+
+    if (duplicado) {
+      const ubicacion = duplicado.sucursal_nombre
+        ? `la sucursal "${duplicado.sucursal_nombre}"`
+        : 'otra sucursal de la empresa'
+      return {
+        disponible: false,
+        duplicado: true,
+        mensaje: `El identificador "${idenNorm}" ya está en uso en ${ubicacion}${duplicado.nombre ? ` (${duplicado.nombre})` : ''}.`,
+        conflicto: duplicado
+      }
+    }
+
+    return {
+      disponible: true,
+      duplicado: false,
+      mensaje: 'Identificador disponible',
+      conflicto: null
+    }
+  },
+
   async validarSerieCaja({ serie, tipoComprobanteId, branchId, empresaId, excludeId = null }) {
     const pref = validarPrefijoSerie(tipoComprobanteId, serie)
     if (!pref.valido) {
@@ -156,6 +199,9 @@ const cajasService = {
           branch_id: s.branch_id,
           tipo_caja: s.tipo_caja,
           usuario_id: s.usuario_id,
+          usuarios_asignados: Array.isArray(s.usuarios_asignados)
+            ? s.usuarios_asignados
+            : (s.usuario_id ? [s.usuario_id] : []),
           activo: s.activo,
           disponible: !turnoAbierto,
           ocupada_por: turnoAbierto
@@ -183,6 +229,20 @@ const cajasService = {
 
   async crearSerieCaja(payload, { branchId, empresaId, esSuperAdmin }) {
     const targetBranchId = !esSuperAdmin && branchId ? branchId : payload.branch_id
+    const idenNorm = String(payload.identificador_caja || '').trim().toUpperCase()
+
+    const valIden = await this.validarIdentificadorCaja({
+      identificadorCaja: idenNorm,
+      branchId: targetBranchId,
+      empresaId,
+      allowSameBranch: true
+    })
+    if (valIden.duplicado) {
+      const error = new Error(valIden.mensaje)
+      error.statusCode = 409
+      throw error
+    }
+
     const validacion = await this.validarSerieCaja({
       serie: payload.serie,
       tipoComprobanteId: payload.tipo_comprobante_id,
@@ -202,8 +262,14 @@ const cajasService = {
       throw error
     }
 
+    const usuariosAsignados = Array.isArray(payload.usuarios_asignados)
+      ? [...new Set(payload.usuarios_asignados.filter(Boolean).map(String))]
+      : (payload.usuario_id ? [String(payload.usuario_id)] : [])
+
     return cajasRepository.createSerieCaja({
       ...payload,
+      usuarios_asignados: usuariosAsignados,
+      usuario_id: usuariosAsignados[0] || null,
       serie: String(payload.serie || '').trim().toUpperCase(),
       branch_id: targetBranchId,
       activo: payload.activo !== undefined ? payload.activo : true
@@ -221,6 +287,21 @@ const cajasService = {
     const serieFinal = payload.serie !== undefined ? payload.serie : actual.serie
     const tipoFinal = payload.tipo_comprobante_id !== undefined ? payload.tipo_comprobante_id : actual.tipo_comprobante_id
     const targetBranchId = !esSuperAdmin && branchId ? branchId : (payload.branch_id || actual.branch_id)
+    const idenFinal = payload.identificador_caja !== undefined ? payload.identificador_caja : actual.identificador_caja
+
+    if (idenFinal) {
+      const valIden = await this.validarIdentificadorCaja({
+        identificadorCaja: idenFinal,
+        branchId: targetBranchId,
+        empresaId,
+        allowSameBranch: true
+      })
+      if (valIden.duplicado) {
+        const error = new Error(valIden.mensaje)
+        error.statusCode = 409
+        throw error
+      }
+    }
 
     const validacion = await this.validarSerieCaja({
       serie: serieFinal,
@@ -242,8 +323,17 @@ const cajasService = {
       throw error
     }
 
+    const hasUsuariosAsignados = payload.usuarios_asignados !== undefined || payload.usuario_id !== undefined
+    const usuariosAsignados = Array.isArray(payload.usuarios_asignados)
+      ? [...new Set(payload.usuarios_asignados.filter(Boolean).map(String))]
+      : (payload.usuario_id ? [String(payload.usuario_id)] : [])
+
     const updated = await cajasRepository.updateSerieCaja(id, {
       ...payload,
+      ...(hasUsuariosAsignados ? {
+        usuarios_asignados: usuariosAsignados,
+        usuario_id: usuariosAsignados[0] || null
+      } : {}),
       serie: String(serieFinal || '').trim().toUpperCase(),
       branch_id: targetBranchId
     })

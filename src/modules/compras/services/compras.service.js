@@ -17,6 +17,8 @@ const { getFechaLima } = require('../../../utils/fechaLima')
 
 const TIPOS_ORIGEN_VALIDOS = new Set(['MANUAL', 'XML', 'OCR', 'PDF', 'SIRE'])
 
+const normalizarCorrelativo = (val) => String(val || '').trim().replace(/^0+/, '') || '0'
+
 const isUUID = (str) =>
   Boolean(str && typeof str === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(str))
 
@@ -443,7 +445,7 @@ class ComprasService {
     const { factorPrecio, factorVolumen } = await getFactores()
 
     const serieNorm = String(serie).trim().toUpperCase()
-    const correlativoNorm = String(correlativo).trim()
+    const correlativoNorm = normalizarCorrelativo(correlativo)
     const fechaEmisionNorm = fechaEmision || getFechaLima()
     const periodo = fechaEmisionNorm.replace(/-/g, '').slice(0, 6)
 
@@ -697,7 +699,7 @@ class ComprasService {
     const { factorPrecio, factorVolumen } = await getFactores()
 
     const serieNorm = String(serie).trim().toUpperCase()
-    const correlativoNorm = String(correlativo).trim()
+    const correlativoNorm = normalizarCorrelativo(correlativo)
     const fechaEmisionNorm = fechaEmision || getFechaLima()
     const periodo = fechaEmisionNorm.replace(/-/g, '').slice(0, 6)
 
@@ -1171,9 +1173,12 @@ class ComprasService {
       if (compraOrigen.estado === 'ANULADO') {
         throw createError(409, 'No se puede aplicar una Nota de Crédito a una compra ya ANULADA (R74)', 'COMPRA_YA_ANULADA')
       }
+      if (compraOrigen.estado !== 'ACEPTADO') {
+        throw createError(409, 'Solo se puede aplicar una Nota de Crédito a una compra en estado ACEPTADO (R74)', 'COMPRA_NO_ACEPTADA')
+      }
 
       const serieNorm = String(serie).trim().toUpperCase()
-      const correlativoNorm = String(correlativo).trim()
+      const correlativoNorm = normalizarCorrelativo(correlativo)
       const dup = await repo.verificarComprobanteFormalDuplicadoTx(tx, {
         branchId,
         proveedorId: compraOrigen.id_proveedor,
@@ -1339,6 +1344,9 @@ class ComprasService {
       if (compra.estado === 'ANULADO') {
         throw createError(409, 'No se puede recepcionar una compra ANULADA (R67)', 'COMPRA_YA_ANULADA')
       }
+      if (compra.estado !== 'ACEPTADO') {
+        throw createError(409, 'Solo se puede recepcionar una compra en estado ACEPTADO (R67)', 'COMPRA_NO_ACEPTADA')
+      }
 
       const detallesCompra = await repo.obtenerDetallesPorCompra(tx, compra.id)
       const mapaDetalles = new Map(detallesCompra.map((d) => [d.id, d]))
@@ -1357,10 +1365,15 @@ class ComprasService {
       }
 
       const tcFactor = compra.id_moneda !== 'PEN' && compra.tipo_cambio ? Number(compra.tipo_cambio) / factorPrecio : 1
-      const fletePenInt = Math.round((Number(compra.monto_flete) || 0) * tcFactor)
+      const fleteTotalCompraPenInt = Math.round((Number(compra.monto_flete) || 0) * tcFactor)
 
+      const vistos = new Set()
       const lineasParaIngreso = []
       for (const sol of solicitudes) {
+        if (vistos.has(sol.compra_detalle_id)) {
+          throw createError(400, 'No se permiten ítems duplicados en la misma recepción', 'COMPRA_DETALLE_DUPLICADO')
+        }
+        vistos.add(sol.compra_detalle_id)
         const det = mapaDetalles.get(sol.compra_detalle_id)
         if (!det) {
           throw createError(400, `Detalle de compra ${sol.compra_detalle_id} no pertenece a esta compra`, 'COMPRA_DETALLE_INVALIDO')
@@ -1394,6 +1407,36 @@ class ComprasService {
           igv_pen: igvPenInt,
           total: totalPenInt,
         })
+      }
+
+      let fletePenInt = 0
+      if (fleteTotalCompraPenInt > 0) {
+        const [{ flete_asignado_previo }] = await tx
+          .select({
+            flete_asignado_previo: sql`COALESCE(SUM(${schema.movimiento_almacen_detalle.monto_flete}), 0)::bigint`,
+          })
+          .from(schema.movimiento_almacen_detalle)
+          .innerJoin(
+            schema.movimiento_almacen,
+            eq(schema.movimiento_almacen.id, schema.movimiento_almacen_detalle.movimiento_almacen_id)
+          )
+          .where(eq(schema.movimiento_almacen.id_compra, compra.id))
+        const fleteRestante = Math.max(0, fleteTotalCompraPenInt - Number(flete_asignado_previo || 0))
+        const totalUnidadesCompra = detallesCompra
+          .filter((d) => !d.es_bonificacion)
+          .reduce((acc, d) => acc + Number(d.cantidad || 0), 0)
+        const unidadesEstaRecepcion = lineasParaIngreso
+          .filter((l) => !l.es_bonificacion)
+          .reduce((acc, l) => acc + Number(l.cantidad || 0), 0)
+        const todoQuedaRecibido = detallesCompra.every((d) => {
+          const recibiendo = lineasParaIngreso.find((l) => l.det.id === d.id)?.cantidad || 0
+          return Number(d.cantidad_recibida) + recibiendo >= Number(d.cantidad)
+        })
+        fletePenInt = todoQuedaRecibido
+          ? fleteRestante
+          : totalUnidadesCompra > 0
+            ? Math.min(fleteRestante, Math.round((fleteTotalCompraPenInt * unidadesEstaRecepcion) / totalUnidadesCompra))
+            : 0
       }
 
       // R73: Prorratear flete sobre los ítems no bonificados
@@ -1514,6 +1557,9 @@ class ComprasService {
       if (compra.estado === 'ANULADO') {
         throw createError(409, 'No se puede vincular un movimiento a una compra ANULADA (R75)', 'COMPRA_YA_ANULADA')
       }
+      if (compra.estado !== 'ACEPTADO') {
+        throw createError(409, 'Solo se puede vincular un movimiento a una compra en estado ACEPTADO (R75)', 'COMPRA_NO_ACEPTADA')
+      }
 
       const mov = await repo.obtenerMovimientoAlmacenForUpdateTx(tx, movimientoAlmacenId, branchId)
       if (!mov) throw createError(404, 'Movimiento de almacén no encontrado', 'MOV_ALMACEN_NOT_FOUND')
@@ -1601,7 +1647,7 @@ class ComprasService {
         const ruc = String(reg.proveedor_ruc || '').trim()
         const tipoComp = String(reg.tipo_comprobante || '01').trim()
         const serie = String(reg.serie || '').trim().toUpperCase()
-        const correlativo = String(reg.correlativo || '').trim()
+        const correlativo = normalizarCorrelativo(reg.correlativo)
         if (!ruc || !serie || !correlativo) continue
 
         const existente = await repo.buscarSirePorComprobanteTx(tx, {
@@ -1682,7 +1728,7 @@ class ComprasService {
     const { factorPrecio } = await getFactores()
     const toleranciaInt = toPrecioInt(0.05, factorPrecio)
 
-    return db.transaction(async (tx) => {
+    const res = await db.transaction(async (tx) => {
       const sire = await repo.obtenerSireForUpdateTx(tx, sireId, branchId)
       if (!sire) throw createError(404, 'Registro SIRE no encontrado', 'SIRE_NOT_FOUND')
       if (sire.estado_reconciliacion === 'CONCILIADO') {
@@ -1691,6 +1737,12 @@ class ComprasService {
 
       const compra = await repo.obtenerCompraForUpdate(tx, compraId, branchId)
       if (!compra) throw createError(404, 'Compra no encontrada', 'COMPRA_NOT_FOUND')
+      if (compra.estado === 'ANULADO') {
+        throw createError(409, 'No se puede conciliar SIRE con una compra ANULADA (R69)', 'COMPRA_YA_ANULADA')
+      }
+      if (compra.sire_id && compra.sire_id !== sire.id) {
+        throw createError(409, 'La compra ya está conciliada con otro registro SIRE (R69)', 'COMPRA_YA_CONCILIADA_SIRE')
+      }
 
       const ev = evaluarConciliacionSire({
         compraTotalInt: compra.total,
@@ -1702,7 +1754,7 @@ class ComprasService {
 
       if (!ev.coincide && !forzar) {
         await repo.actualizarSireTx(tx, sire.id, { estado_reconciliacion: 'DISCREPANCIA' })
-        throw createError(409, ev.motivo, 'SIRE_DISCREPANCIA')
+        return { discrepancia: true, motivo: ev.motivo }
       }
 
       await repo.actualizarSireTx(tx, sire.id, { estado_reconciliacion: 'CONCILIADO' })
@@ -1722,6 +1774,11 @@ class ComprasService {
 
       return { sire_id: sire.id, compra_id: compra.id, estado_reconciliacion: 'CONCILIADO' }
     })
+
+    if (res?.discrepancia) {
+      throw createError(409, res.motivo, 'SIRE_DISCREPANCIA')
+    }
+    return res
   }
 
   async listarAuditoria(filtros) {
@@ -1732,8 +1789,10 @@ class ComprasService {
     return repo.listarCodigosDetraccion()
   }
 
-  async listarHomologacionProveedor(proveedorId) {
-    return repo.listarHomologacionPorProveedor(proveedorId)
+  async listarHomologacionProveedor(arg) {
+    const proveedorId = typeof arg === 'object' && arg !== null ? arg.proveedorId : arg
+    const empresaId = typeof arg === 'object' && arg !== null ? arg.empresaId : null
+    return repo.listarHomologacionPorProveedor(proveedorId, empresaId)
   }
 
   async obtenerCatalogos({ branchId }) {
