@@ -2,7 +2,7 @@
 
 > **Documento:** Mapa conceptual, catálogo de endpoints, arquitectura modular DDD y variables de entorno.  
 > **Proyecto:** pERP-2027 · Backend (`BACK`)  
-> **Stack Principal:** Node.js (CommonJS) · Fastify v4 · Drizzle ORM · PostgreSQL 18 (`postgres.js`) · Zod · Vitest · PM2  
+> **Stack Principal:** Node.js (CommonJS) · Fastify v4 · Drizzle ORM · PostgreSQL 18 (`postgres.js`) · Zod · Vitest · PM2 · node-cron · Puppeteer · adm-zip  
 > **Arquitectura:** Vertical Slice Architecture / Domain-Driven Design (DDD)
 
 ---
@@ -29,7 +29,7 @@
    - [2.17 Pre-Ventas (`/api/preventas`)](#217-pre-ventas-apipreventas-alias-apigespreventas)
    - [2.18 Ventas y Facturación (`/api/ventas`)](#218-ventas-y-facturación-apiventas-alias-apilistventas-apivender)
    - [2.19 Sincronización Servidor-a-Servidor (`/api/sync`)](#219-sincronización-servidor-a-servidor-apisync)
-   - [2.20 Utilidades y Consulta RUC/DNI (`/api/utils`)](#220-utilidades-y-consulta-rucdni-apiutils)
+   - [2.20 Utilidades, Ubigeo y Consulta RUC/DNI (`/api/utils`)](#220-utilidades-ubigeo-y-consulta-rucdni-apiutils)
    - [2.21 Movimientos de Almacén y Transferencias (`/api/movalmacen`)](#221-movimientos-de-almacén-y-transferencias-apimovalmacen)
    - [2.22 Notificaciones In-App y WhatsApp Evolution API (`/api/notificaciones`)](#222-notificaciones-in-app-y-whatsapp-evolution-api-apinotificaciones)
    - [2.23 Cuentas por Pagar Centralizadas (`/api/cuepagar`)](#223-cuentas-por-pagar-centralizadas-apicuepagar-alias-apicuentas-por-pagar)
@@ -38,6 +38,8 @@
    - [2.26 Cuentas por Cobrar Centralizadas (`/api/cuecobrar`)](#226-cuentas-por-cobrar-centralizadas-apicuecobrar-alias-apicuentas-por-cobrar)
    - [2.27 Guías de Remisión Electrónica (`/api/guias`)](#227-guías-de-remisión-electrónica-apiguias-alias-apiguias-remision)
    - [2.28 Facturación Electrónica SUNAT / OSE (`/api/facturacion`)](#228-facturación-electrónica-sunat--ose-apifacturacion-alias-apilistfacturacion)
+   - [2.29 Bancos y Cuentas Bancarias (`/api/bancos`)](#229-bancos-y-cuentas-bancarias-apibancos)
+   - [2.30 Compras SIRE RCE SUNAT (`/api/compras-sire`)](#230-compras-sire-rce-sunat-apicompras-sire)
 3. [Ubicación de Módulos, Controladores, Servicios y Repositorios](#3-ubicación-de-módulos-controladores-servicios-y-repositorios)
    - [3.1 Capa de Módulos de Dominio (`src/modules/`)](#31-capa-de-módulos-de-dominio-srcmodules)
    - [3.2 Regla de Negocio Crítica: Inactivación Visual (No Physical Delete)](#32-regla-de-negocio-crítica-inactivación-visual-no-physical-delete)
@@ -76,30 +78,18 @@ BACK/
 │
 ├── tests/                            # Pruebas automatizadas con Vitest
 │   └── unit/
-│       ├── auth.routes.test.js              # Pruebas de rutas /api/auth (login, refresh, logout, me, switch-branch y menú)
-│       ├── auth_service.test.js             # Pruebas del servicio de autenticación y árbol de menú
-│       ├── bancos.service.test.js           # Pruebas del servicio de bancos y cuentas bancarias
-│       ├── cajaChica.service.test.js        # Pruebas del servicio de Caja Chica Enterprise
-│       ├── cajas.routes.test.js             # Pruebas de rutas /api/cajas (series, apertura, movimientos, cierre y RBAC)
-│       ├── cargaMasivaProductos.test.js     # Pruebas de carga masiva de productos (/api/productos/carga-masiva)
-│       ├── combos.routes.test.js            # Pruebas de rutas /api/combos (CRUD, componentes, stock virtual y RBAC)
-│       ├── compras.routes.test.js           # Pruebas de rutas /api/compras (Compras Enterprise, SIRE y RBAC)
-│       ├── cuentasPorCobrar.routes.test.js  # Pruebas de pagos al crédito POS y Cuentas por Cobrar (/api/cuecobrar)
-│       ├── facturacion.routes.test.js       # Pruebas de rutas /api/facturacion (SUNAT/OSE, dry-run, transmisión y baja)
-│       ├── movimientosAlmacen.routes.test.js # Pruebas de rutas /api/movalmacen y RBAC
-│       ├── notificaciones.routes.test.js    # Pruebas de rutas /api/notificaciones (bandeja y WhatsApp)
-│       ├── permisos.routes.test.js          # Pruebas de gestión de permisos especiales (/api/permisos y stock.ver_kardex)
-│       ├── preventas.routes.test.js         # Pruebas de rutas /api/preventas (CRUD, ítems, combos, anulación y RBAC)
-│       ├── productos.domain.test.js         # Pruebas de reglas de dominio de productos y presentaciones
-│       ├── productos.listado.test.js        # Pruebas de listado, paginación server-side y orden DESC de productos
-│       ├── productos.routes.test.js         # Pruebas de rutas /api/productos (CRUD, presentaciones, kárdex y RBAC)
-│       ├── rbac.permissions.test.js         # Pruebas de autorización RBAC dinámica por módulo
-│       ├── rls.isolation.test.js            # Pruebas de aislamiento multi-tenant (RLS)
-│       ├── stock.routes.test.js             # Pruebas de rutas /api/stock (ajuste, carga masiva y reinicio masivo)
-│       ├── sunatConfig.test.js              # Pruebas de configuración, flags y endpoints SUNAT/OSE
-│       ├── sunatService.test.js             # Pruebas del servicio de transmisión y consulta SUNAT/OSE
-│       ├── usuarios.security.test.js        # Pruebas de jerarquía de niveles y seguridad en usuarios
-│       └── ventas.routes.test.js            # Pruebas de rutas /api/ventas (transacciones, facturación, SUNAT, anulación y RBAC)
+│       ├── auth_service.test.js              # Pruebas del servicio de autenticación y árbol de menú (buildTree)
+│       ├── cajaChica.test.js                 # Pruebas de Caja Chica Enterprise (R89–R96)
+│       ├── compras.test.js                   # Pruebas de Compras Enterprise y SIRE (R40–R41, R65–R75, R86–R88)
+│       ├── conciliacion.almacen_productos.test.js # Pruebas de conciliación de productos/presentaciones (R117, R122, R127, R135) e Idempotencia HTTP (R30/R113)
+│       ├── cuentasPorPagar.test.js           # Pruebas de Cuentas por Pagar Centralizadas (R64, R76–R86)
+│       ├── guias.test.js                     # Pruebas de Guías de Remisión Electrónica (R181–R188)
+│       ├── kardex.tributario.test.js         # Pruebas de Kárdex Tributario Valorizado PEPS/FIFO, Promedio Ponderado y PLE 13.1 (R97–R112)
+│       ├── notificaciones.engine.test.js     # Pruebas del motor de notificaciones In-App (R142–R148)
+│       ├── rbac.permissions.test.js          # Pruebas de autorización RBAC dinámica por módulo
+│       ├── rls.isolation.test.js             # Pruebas de aislamiento multi-tenant (RLS)
+│       ├── usuarios.security.test.js         # Pruebas de jerarquía de niveles y seguridad en usuarios
+│       └── whatsapp.evolution.test.js        # Pruebas del cliente Evolution API y reglas WhatsApp (R149–R156)
 │
 └── src/                              # Código fuente del servidor
     ├── app.js                        # Factoría Fastify y registro central de plugins/rutas
@@ -114,7 +104,7 @@ BACK/
     │   ├── index.js                  # Inicialización de Drizzle con cliente Postgres y esquemas
     │   ├── schema.js                 # Definición completa de tablas Drizzle (PostgreSQL 18)
     │   ├── relations.js              # Relaciones entre tablas Drizzle
-    │   └── migrations/               # Migraciones SQL iniciales consolidadas (0000_initial_schema.sql y 0001_constraints_and_indexes.sql) y meta/
+    │   └── migrations/               # Migraciones SQL (0000_initial_schema.sql, 0001_constraints_and_indexes.sql, 0002_sire_rce_sync.sql) y meta/
     │
     ├── plugins/                      # Plugins modulares de Fastify
     │   ├── auth.js                   # Plugin JWT, decorators: authenticate, authenticateApiKey, authorize
@@ -131,6 +121,7 @@ BACK/
     ├── utils/                        # Utilidades globales del servidor
     │   ├── cryptoSunat.js            # Cifrado/descifrado compatible con Fernet para credenciales SUNAT/OSE
     │   ├── factores.js               # Conversión de factores de precio (x100) y volumen (x1,000,000)
+    │   ├── fechaLima.js              # Helper de fecha calendario YYYY-MM-DD en zona horaria America/Lima (R223)
     │   ├── Operaciones.js            # Utilidades de operaciones aritméticas/comerciales
     │   └── sunatConfig.js            # Configuración de entorno, flags y endpoints de Facturación Electrónica SUNAT/OSE
     │
@@ -146,8 +137,7 @@ BACK/
     │
     └── modules/                      # 🏛️ Vertical Slices / Dominios de Negocio (DDD)
         ├── auth/                     # Módulo de Autenticación y Sesiones
-        │   ├── auth.routes.js
-        │   └── controllers/, services/, repositories/ (vacíos; lógica en src/services/auth_service.js)
+        │   └── auth.routes.js        # Rutas de login, refresh, logout, me, switch-branch y menu (lógica en src/services/auth_service.js)
         │
         ├── caja/                     # Dominio de Caja, Arqueos y Turnos
         │   ├── cajas.routes.js
@@ -165,7 +155,12 @@ BACK/
         │   ├── controllers/
         │   │   └── cajaChica.controller.js
         │   ├── services/
-        │   │   └── cajaChica.service.js
+        │   │   ├── cajaChica.service.js            # Fachada unificada
+        │   │   ├── cajaChicaCajas.service.js       # Cajas chicas y categorías operativas
+        │   │   ├── cajaChicaSesiones.service.js    # Sesiones, arqueo, reportes y auditoría
+        │   │   ├── cajaChicaMovimientos.service.js # Egresos, ingresos, revisión y puente a Compras
+        │   │   ├── cajaChicaVales.service.js       # Vales provisionales / entregas a rendir
+        │   │   └── cajaChica.helpers.js            # Helpers de cierre, denominaciones y autorizaciones
         │   └── repositories/
         │       └── cajaChica.repository.js
         │
@@ -189,12 +184,23 @@ BACK/
         │
         ├── compras/                  # Dominio de Compras Enterprise y Conciliación SIRE SUNAT
         │   ├── compras.routes.js
+        │   ├── sire.routes.js
         │   ├── controllers/
-        │   │   └── compras.controller.js
+        │   │   ├── compras.controller.js
+        │   │   └── sire.controller.js
+        │   ├── jobs/
+        │   │   └── sireSync.scheduler.js        # Cron job opcional con node-cron en America/Lima
         │   ├── services/
-        │   │   └── compras.service.js
+        │   │   ├── compras.service.js
+        │   │   ├── pdfGeminiParser.service.js   # Extracción inteligente de comprobantes PDF vía Gemini AI
+        │   │   ├── sireConfig.service.js        # Resolución de credenciales SIRE (PERFIL_SIRE_DEVOPS / sucursales)
+        │   │   ├── sireParser.service.js        # Parseo de propuesta RCE (ZIP/TXT) y detección SPOT
+        │   │   ├── sireSunat.service.js         # Cliente OAuth2 y flujo oficial de 4 pasos API SIRE SUNAT
+        │   │   ├── sireSync.service.js          # Orquestación asíncrona, locks y UPSERT idempotente
+        │   │   └── sunatScraper.service.js      # Descarga de PDF/XML desde SUNAT SOL con Puppeteer
         │   └── repositories/
-        │       └── compras.repository.js
+        │       ├── compras.repository.js
+        │       └── sire.repository.js
         │
         ├── cuentasPorCobrar/         # Dominio de Cuentas por Cobrar Centralizadas (Cuotas, Cobros, Extornos)
         │   ├── cuentasPorCobrar.routes.js
@@ -234,15 +240,15 @@ BACK/
         │       └── guias.repository.js
         │
         ├── manager/                  # Dominio de Gestión y Administración Enterprise
-        │   ├── empresas.routes.js, sucursales.routes.js, roles.routes.js, permisos.routes.js, modulos.routes.js, usuarios.routes.js, utils.routes.js
+        │   ├── bancos.routes.js, empresas.routes.js, sucursales.routes.js, roles.routes.js, permisos.routes.js, modulos.routes.js, usuarios.routes.js, utils.routes.js
         │   ├── controllers/
-        │   │   ├── empresas.controller.js, sucursales.controller.js, roles.controller.js, permisos.controller.js
+        │   │   ├── bancos.controller.js, empresas.controller.js, sucursales.controller.js, roles.controller.js, permisos.controller.js
         │   │   ├── modulos.controller.js, usuarios.controller.js
         │   ├── services/
-        │   │   ├── empresas.service.js, sucursales.service.js, roles.service.js, permisos.service.js
+        │   │   ├── bancos.service.js, empresas.service.js, sucursales.service.js, roles.service.js, permisos.service.js
         │   │   ├── modulos.service.js, usuarios.service.js
         │   └── repositories/
-        │       ├── empresas.repository.js, sucursales.repository.js, roles.repository.js, permisos.repository.js
+        │       ├── bancos.repository.js, empresas.repository.js, sucursales.repository.js, roles.repository.js, permisos.repository.js
         │       ├── modulos.repository.js, usuarios.repository.js
         │
         ├── movimientosAlmacen/       # Dominio de Movimientos de Almacén y Transferencias en Tránsito
@@ -274,6 +280,7 @@ BACK/
         │   │   └── productos.controller.js
         │   ├── services/
         │   │   ├── productos.service.js
+        │   │   ├── productos.domain.js       # Validador centralizado de matriz de flags y tarifas escalonadas (R206–R209)
         │   │   └── cargaMasivaProductos.service.js
         │   └── repositories/
         │       └── productos.repository.js
@@ -388,7 +395,7 @@ BACK/
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/api/sucursales` | Bearer JWT | `sucursales.ver` | Lista sucursales por empresa con credenciales SIRE y ubigeo. |
 | `GET` | `/api/sucursales/:id` | Bearer JWT | `sucursales.ver` | Detalle de una sucursal específica. |
-| `POST` | `/api/sucursales` | Bearer JWT | `sucursales.crear` | Registra una nueva sucursal y su almacén asociado. |
+| `POST` | `/api/sucursales` | Bearer JWT | `sucursales.crear` | Registra atómicamente una nueva sucursal y su almacén principal por defecto (`ALMACÉN <SUCURSAL>`, `ALM01`, `R230`). |
 | `PUT` | `/api/sucursales/:id` | Bearer JWT | `sucursales.editar` | Actualiza datos de la sucursal y configuración SIRE SUNAT. |
 | `DELETE` | `/api/sucursales/:id` | Bearer JWT | `sucursales.eliminar` | **Inactivación visual:** Cambia `activo = false` en la sucursal. |
 
@@ -413,21 +420,25 @@ BACK/
 | Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/api/cajas` | Bearer JWT | `caja.ver` / `cajas.ver` | Lista series de facturación y correlativos por caja/sucursal. |
-| `GET` | `/api/cajas/configuradas` | Bearer JWT | `cajas.ver` / `caja.ver` | Agrupación estructurada de cajas físicas y series activas. |
+| `GET` | `/api/cajas/configuradas` | Bearer JWT | `cajas.ver` / `caja.ver` | Agrupación estructurada de cajas físicas, series activas y asignación multi-usuario (`usuarios_asignados`, `R232`). |
 | `GET` | `/api/cajas/validar-serie` | Bearer JWT | `caja.ver` / `caja.crear` / `caja.editar` | Valida disponibilidad y unicidad de serie por tipo de comprobante y sucursal. |
+| `GET` | `/api/cajas/validar-identificador` | Bearer JWT | `caja.ver` / `caja.crear` / `caja.editar` | Valida unicidad en tiempo real de `identificador_caja` a nivel de sucursal y empresa (`R233`). |
 | `POST` | `/api/cajas` | Bearer JWT | `caja.crear` | Registra una serie y correlativo asignado a caja. |
 | `PUT` | `/api/cajas/:id` | Bearer JWT | `caja.editar` | Actualiza parámetros de la serie de caja. |
 | `PATCH` | `/api/cajas/grupo/estado` | Bearer JWT | `caja.eliminar` / `caja.editar` | Inactiva o reactiva en bloque todas las series agrupadas de una caja física (`identificador_caja`). |
 | `DELETE` | `/api/cajas/:id` | Bearer JWT | `caja.eliminar` | **Inactivación visual:** Cambia `activo = false` en la serie. |
 | `GET` | `/api/cajas/turnos` | Bearer JWT | `cajas.ver` | Listado histórico de turnos con montos formateados. |
-| `GET` | `/api/cajas/turnos/activo` | Bearer JWT | `cajas.ver` / `vender.ver` / `vender.crear` / `movalmacen.ver` / `movalmacen.procesar` | Consulta el turno abierto del usuario actual y saldos esperados. |
-| `GET` | `/api/cajas/turnos/:id` | Bearer JWT | `cajas.ver` | Detalle analítico del turno (ventas, pagos, arqueos, resumen). |
-| `POST` | `/api/cajas/turnos/apertura` | Bearer JWT | `cajas.crear` | **Apertura de turno:** Inserción atómica en `caja_turnos`, inicialización de `caja_turnos_resumen` y `caja_turno_pagos`. |
+| `GET` | `/api/cajas/turnos/abiertos` | Bearer JWT | `caja.listar_cajas_abiertas` | Lista sesiones activas (`ABIERTA`) de la sucursal actual (`identificador_caja`, responsable y apertura, `R218`). |
+| `GET` | `/api/cajas/turnos/activo` | Bearer JWT | `cajas.ver` / `vender.ver` / `vender.crear` / `movalmacen.ver` / `movalmacen.procesar` | Consulta el turno abierto del usuario actual; enmascara `monto_sistema` y totales teóricos mientras esté `'ABIERTA'` sin `caja.ver_totales_cierre` (`R213`). |
+| `GET` | `/api/cajas/turnos/:id` | Bearer JWT | `cajas.ver` | Detalle analítico del turno (ventas, pagos, arqueos, resumen) aplicando Cierre a Ciegas en backend si permanece `'ABIERTA'` (`R213`). |
+| `GET` | `/api/cajas/turnos/:id/auditoria` | Bearer JWT | `cajas.ver` | Consulta la bitácora inmutable `auditoria_caja_turnos` con enmascaramiento de saldos si el turno está `'ABIERTA'` y falta `caja.ver_totales_cierre` (`R215`). |
+| `POST` | `/api/cajas/turnos/apertura` | Bearer JWT | `caja.aperturar_caja` | **Apertura de turno:** Inserción atómica en `caja_turnos`, `caja_turnos_resumen` y `caja_turno_pagos`; valida asignación multi-usuario (`R232`, `R217`). **Exige `Idempotency-Key` (`R211`).** |
 | `GET` | `/api/cajas/turnos/:id/movimientos` | Bearer JWT | `cajas.ver` | Lista ingresos y egresos manuales de efectivo. |
-| `POST` | `/api/cajas/turnos/:id/movimientos` | Bearer JWT | `cajas.crear` / `cajas.editar` | Registra movimiento manual con validación de saldo disponible y desglose de arqueo. |
+| `POST` | `/api/cajas/turnos/:id/movimientos` | Bearer JWT | `cajas.crear` / `cajas.editar` | Registra movimiento manual con bloqueo `FOR UPDATE`, validación de saldo disponible y desglose de arqueo. **Exige `Idempotency-Key` (`R211`).** |
+| `POST` | `/api/cajas/movimientos/:movimientoId/anular` | Bearer JWT | `cajas.editar` / `cajas.crear` | Anulación lógica de movimiento manual (`motivo_anulacion` obligatorio, `FOR UPDATE`, bloquea vínculos con Caja Chica/CxP/CxC, `R212`). **Exige `Idempotency-Key` (`R211`).** |
 | `GET` | `/api/cajas/movimientos/:movimientoId/arqueo` | Bearer JWT | `cajas.ver` | Obtiene el conteo de billetes/monedas del movimiento. |
 | `GET` | `/api/cajas/turnos/:id/arqueos` | Bearer JWT | `cajas.ver` | Lista arqueos físicos realizados en el turno. |
-| `POST` | `/api/cajas/turnos/:id/cierre` | Bearer JWT | `cajas.editar` / `cajas.crear` | **Cierre y Conciliación:** Valida `VAL-DUR-02`, concilia ventas vs dinero declarado, genera resumen fiscal y asienta denominaciones. |
+| `POST` | `/api/cajas/turnos/:id/cierre` | Bearer JWT | `cajas.editar` / `cajas.crear` | **Cierre y Conciliación:** Cierre condicional `WHERE estado = 'ABIERTA'`, valida `VAL-DUR-02`, exige `resolucion_diferencia` ante diferencias (`R214`), genera resumen fiscal y asienta denominaciones. **Exige `Idempotency-Key` (`R211`).** |
 
 ---
 
@@ -584,9 +595,9 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 
 | Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/api/ventas` | Bearer JWT | `fastify.authorize` | Listado histórico de ventas con filtros de fecha, tipo de comprobante, cliente y búsqueda. |
+| `GET` | `/api/ventas` | Bearer JWT | `fastify.authorize` | Listado histórico de ventas con filtros de fecha, tipo de comprobante, cliente, búsqueda y `excluir_vales` (`listventas.incluir_vales`, `R220`). |
 | `GET` | `/api/ventas/:id` | Bearer JWT | `fastify.authorize` | Consulta detallada de venta con desglose tributario, métodos de pago y combo detalle. |
-| `POST` | `/api/ventas` | Bearer JWT | `fastify.authorize` | **Emisión y Cobro Atómico:** Bloqueo `FOR UPDATE` de serie/correlativo, validaciones fiscales SUNAT ($\ge 700$), turno de caja activo, descuento de stock, encolado en `kardex_tributario_outbox`, pagos y cierre de preventa. Soporta `Idempotency-Key`. |
+| `POST` | `/api/ventas` | Bearer JWT | `fastify.authorize` | **Emisión y Cobro Atómico:** Bloqueo `FOR UPDATE` de serie/correlativo, matriz de flags (`R206`–`R209`), tarifas escalonadas (`ventas.aplicar_tarifa_sin_minimo`, `R208`), validaciones fiscales SUNAT ($\ge 700$), configuraciones de empresa (`VENDER_CON_STOCK_NEGATIVO`, `VENTAS_OCULTAR_BOTON_VALE`, `R222`, `R234`), turno de caja activo, descuento de stock, encolado en `kardex_tributario_outbox`, pagos y cierre de preventa. Soporta `Idempotency-Key`. |
 | `POST` | `/api/ventas/:id/anular` | Bearer JWT | `ventas.anular` / `facturacion.eliminar` / `listventas.eliminar` / `vender.eliminar` | **Anulación y Reversión:** Marca `estado = 'ANULADO'`, restituye atómicamente el stock en `stock_actual` y `stock` (Kárdex `tipo_mov: 1 = Entrada`) y encola reversión tributaria. Soporta `Idempotency-Key`. |
 
 ---
@@ -602,11 +613,12 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 
 ---
 
-### 2.20 Utilidades y Consulta RUC/DNI (`/api/utils`)
+### 2.20 Utilidades, Ubigeo y Consulta RUC/DNI (`/api/utils`)
 *Archivo: `src/modules/manager/utils.routes.js`* · *Servicio: `src/services/api_peru_service.js`*
 
 | Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
 | :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/utils/ubigeo` | Bearer JWT | Autenticado | Devuelve el catálogo completo de `ubigeo` ordenado por departamento, provincia y distrito. |
 | `GET` | `/api/utils/consulta-documento/:tipo/:numero` | Bearer JWT | Autenticado | Consulta en tiempo real los datos oficiales de un RUC (SUNAT) o DNI (RENIEC) con fallback automático. |
 
 ---
@@ -683,9 +695,9 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 
 | Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
 | :--- | :--- | :--- | :--- | :--- |
-| `GET` | `/api/caja-chica/categorias` | Bearer JWT | `caja_chica.ver` / `caja_chica.administrar` | Lista categorías operativas de gasto por empresa (`R197`). |
+| `GET` | `/api/caja-chica/categorias` | Bearer JWT | `caja_chica.ver` | Lista categorías operativas de gasto por empresa (`R197`). |
 | `POST/PUT/DELETE` | `/api/caja-chica/categorias` (`/:id`) | Bearer JWT | `caja_chica.administrar` | Crea, actualiza o inactiva categorías operativas de Caja Chica (`R197`, `R204`). |
-| `GET` | `/api/caja-chica` | Bearer JWT | `caja_chica.ver` / `caja_chica.administrar` | Lista cajas chicas de la sucursal (`solo_operativas=true` filtra las cajas activas operables por el usuario). |
+| `GET` | `/api/caja-chica` | Bearer JWT | `caja_chica.ver` | Lista cajas chicas de la sucursal (`solo_operativas=true` filtra las cajas activas operables por el usuario). |
 | `POST` | `/api/caja-chica` | Bearer JWT | `caja_chica.administrar` | Crea una caja chica desde Manager con identificador único (`identificador_caja`), responsable, fondo fijo y políticas (`R204`). |
 | `PUT` | `/api/caja-chica/:id` | Bearer JWT | `caja_chica.administrar` | Ajusta identificador, fondo fijo, políticas, responsable o estado activo con motivo auditado. |
 | `POST` | `/api/caja-chica/:id/sesiones/aperturar` | Bearer JWT | `caja_chica.aperturar` | Apertura una nueva sesión operativa de caja chica. Exige `Idempotency-Key` (`R189`). |
@@ -700,8 +712,8 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 | `GET` | `/api/caja-chica/movimientos` | Bearer JWT | `caja_chica.ver` | Lista movimientos (`EGRESO`, `REEMBOLSO`, `DEVOLUCION`, `EXTORNO`, `AJUSTE_*`) con filtros horarios `America/Lima` (`R196`). |
 | `POST` | `/api/caja-chica/sesiones/:sesionId/egresos` | Bearer JWT | `caja_chica.gastar` | Registra gasto/egreso validando políticas, anti-duplicidad global y saldo (`R199`, `R201`). Exige `Idempotency-Key`. |
 | `POST` | `/api/caja-chica/sesiones/:sesionId/ingresos` | Bearer JWT | `caja_chica.reembolsar` | Registra reposición o devolución (`CAJA_TURNO`, `BANCO`, `EXTERNO`, `R202`). Exige `Idempotency-Key`. |
-| `PATCH` | `/api/caja-chica/movimientos/:movimientoId/revision` | Bearer JWT | `caja_chica.administrar` | Marca revisión ligera (`PENDIENTE_REVISION`, `REVISADO`, `OBSERVADO`, `R201`). |
-| `POST` | `/api/caja-chica/movimientos/:movimientoId/enviar-a-compras` | Bearer JWT | `listcompras.crear` + `caja_chica.ver` | Puente opcional hacia `compra` + `cuentas_por_pagar` sin duplicar egreso (`R203`). Exige `Idempotency-Key`. |
+| `PATCH` | `/api/caja-chica/movimientos/:movimientoId/revision` | Bearer JWT | `caja_chica.editar` | Marca revisión ligera (`PENDIENTE_REVISION`, `REVISADO`, `OBSERVADO`, `R201`). **Exige `Idempotency-Key`.** |
+| `POST` | `/api/caja-chica/movimientos/:movimientoId/enviar-a-compras` | Bearer JWT | `listcompras.crear` | Puente opcional hacia `compra` + `cuentas_por_pagar` sin duplicar egreso (`R203`). **Exige `Idempotency-Key`.** |
 | `POST` | `/api/caja-chica/movimientos/:movimientoId/anular` | Bearer JWT | `caja_chica.anular` | **Anulación lógica:** Marca `estado = 'ANULADO'` recalculando saldos (bloquea origen CxP y ajustes de cierre). Exige `Idempotency-Key`. |
 | `GET` | `/api/caja-chica/reportes/resumen` | Bearer JWT | `caja_chica.ver` | Reporte ejecutivo resumido de ejecución de fondos de caja chica. |
 | `GET` | `/api/caja-chica/reportes/detallado` | Bearer JWT | `caja_chica.ver` | Reporte detallado de movimientos, sustentos y responsables. |
@@ -717,18 +729,21 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 | `GET` | `/api/compras` | Bearer JWT | `fastify.authorize` (`listcompras.ver` / `compras.ver`) | Lista compras registradas con filtros por proveedor, estado, pago, recepción, formalidad, origen y periodo. |
 | `GET` | `/api/compras/catalogos` | Bearer JWT | `fastify.authorize` (`listcompras.ver` / `compras.ver`) | Retorna almacenes activos de la sede, cuentas bancarias, códigos de detracción e ingresos procesados sin compra para flujo inverso. |
 | `GET` | `/api/compras/detracciones` | Bearer JWT | `fastify.authorize` (`listcompras.ver` / `compras.ver`) | Lista catálogo SUNAT de códigos y porcentajes de detracción aplicables. |
+| `GET` | `/api/compras/homologacion/:proveedorId` | Bearer JWT | `fastify.authorize` (`listcompras.ver` / `compras.ver`) | Lista equivalencias SKU de proveedor en `productos_proveedores` para auto-emparejamiento (`R67`). |
 | `GET` | `/api/compras/auditoria` | Bearer JWT | `fastify.authorize` (`listcompras.ver` / `compras.ver`) | Consulta general de bitácora inmutable de compras (`auditoria_compras`). |
 | `GET` | `/api/compras/sire` | Bearer JWT | `fastify.authorize` (`listcompras.ver` / `compras.ver`) | Lista propuestas de comprobantes importadas en `compras_sire` y su estado de conciliación. |
-| `POST` | `/api/compras/sire/importar` | Bearer JWT | `fastify.authorize` (`listcompras.sire_sync` / `compras.sire_sync` / `listcompras.crear` / `compras.crear`) | Importa lote de registros del RVIE/RCE SIRE SUNAT para cruce tributario. |
-| `POST` | `/api/compras/sire/:sireId/conciliar` | Bearer JWT | `fastify.authorize` (`listcompras.sire_sync` / `compras.sire_sync` / `listcompras.crear` / `compras.crear`) | Concilia manualmente o vincula un registro SIRE con una compra del ERP. |
-| `POST` | `/api/compras` | Bearer JWT | `fastify.authorize` (`listcompras.crear` / `compras.crear`) | **Registro Atómico de Compra:** Valida no-combos (R51), cálculos tributarios (`Operaciones.js`)/flete/detracción, tesorería al contado o `cuentas_por_pagar` y concilia con SIRE. Soporta `Idempotency-Key`. |
+| `POST` | `/api/compras/sire/importar` | Bearer JWT | `fastify.authorize` (`listcompras.sire_sync` / `compras.sire_sync`) | Importa lote de registros del RVIE/RCE SIRE SUNAT para cruce tributario. |
+| `POST` | `/api/compras/sire/:sireId/conciliar` | Bearer JWT | `fastify.authorize` (`listcompras.sire_sync` / `compras.sire_sync`) | Concilia manualmente o vincula un registro SIRE con una compra del ERP. |
+| `POST` | `/api/compras/parsear-pdf` | Bearer JWT | `fastify.authorize` (`listcompras.crear` / `compras.crear`) | Extrae cabecera e ítems de comprobantes PDF SUNAT mediante Gemini AI (`pdfGeminiParser.service.js`, `bodyLimit: 15 MB`, caché 15 min y rate limit 10 req/min por sede). |
+| `POST` | `/api/compras` | Bearer JWT | `fastify.authorize` (`listcompras.crear` / `compras.crear`) | **Registro de Compra (`PENDIENTE`):** Registra cabecera e ítems con `fecha_registro` de BD (`R64`, `R223`), valida no-combos (`R51`), cálculos (`Operaciones.js`), flete y detracción sin mover tesorería hasta procesar. Soporta `Idempotency-Key`. |
+| `POST` | `/api/compras/:id/procesar` | Bearer JWT | `fastify.authorize` (`listcompras.pagar` / `compras.pagar`) | **Procesamiento Financiero:** Pasa compra `'PENDIENTE'` a `'ACEPTADO'`, aplica tesorería al contado y genera una única obligación en `cuentas_por_pagar` (`R64`). Soporta `Idempotency-Key`. |
 | `GET` | `/api/compras/:id` | Bearer JWT | `fastify.authorize` (`listcompras.ver` / `compras.ver`) | Obtiene detalle integral de la compra, ítems, CxP vinculada y trazabilidad de almacén. |
-| `PUT` | `/api/compras/:id` | Bearer JWT | `fastify.authorize` (`listcompras.editar` / `compras.editar`) | Edita cabecera, ítems y CxP de una compra mientras siga `PENDIENTE` de recepción y con 0 pagos (R74). |
+| `PUT` | `/api/compras/:id` | Bearer JWT | `fastify.authorize` (`listcompras.editar` / `compras.editar`) | Edita cabecera, ítems y CxP de una compra mientras siga `PENDIENTE` de recepción y con 0 pagos (`R74`). |
 | `GET` | `/api/compras/:id/auditoria` | Bearer JWT | `fastify.authorize` (`listcompras.ver` / `compras.ver`) | Historial de auditoría específico de una compra. |
-| `POST` | `/api/compras/:id/anular` | Bearer JWT | `fastify.authorize` (`listcompras.anular` / `compras.anular` / `listcompras.eliminar` / `compras.eliminar`) | **Anulación lógica:** Marca `estado = 'ANULADO'` validando dependencias de recepción y pagos. Soporta `Idempotency-Key`. |
-| `POST` | `/api/compras/:id/nota-credito` | Bearer JWT | `fastify.authorize` (`listcompras.anular` / `compras.anular` / `listcompras.eliminar` / `compras.eliminar`) | Registra Nota de Crédito de proveedor ajustando saldo pendiente y cuotas en CxP sin exceder saldo (R80). Soporta `Idempotency-Key`. |
-| `POST` | `/api/compras/:id/recepcionar` | Bearer JWT | `fastify.authorize` (`listcompras.recepcionar` / `compras.recepcionar` / `listcompras.crear` / `compras.crear` / `movalmacen.crear`) | Genera recepción física en `movimiento_almacen` (`tipo_movimiento=1`, `estado='Sin procesar'`) a partir de la compra. Soporta `Idempotency-Key`. |
-| `POST` | `/api/compras/:id/vincular-movimiento` | Bearer JWT | `fastify.authorize` (`listcompras.recepcionar` / `compras.recepcionar` / `listcompras.crear` / `compras.crear` / `movalmacen.crear`) | **Flujo Inverso:** Vincula un ingreso de almacén previo con la factura de compra recibida posteriormente, consolidando CxP. |
+| `POST` | `/api/compras/:id/anular` | Bearer JWT | `fastify.authorize` (`listcompras.anular` / `compras.anular`) | **Anulación lógica:** Marca `estado = 'ANULADO'` validando dependencias de recepción y pagos. Soporta `Idempotency-Key`. |
+| `POST` | `/api/compras/:id/nota-credito` | Bearer JWT | `fastify.authorize` (`listcompras.anular` / `compras.anular`) | Registra Nota de Crédito de proveedor ajustando saldo pendiente y cuotas en CxP sin exceder saldo (`R80`). Soporta `Idempotency-Key`. |
+| `POST` | `/api/compras/:id/recepcionar` | Bearer JWT | `fastify.authorize` (`listcompras.recepcionar` / `compras.recepcionar`) | Genera recepción física en `movimiento_almacen` (`tipo_movimiento=1`, `estado='Sin procesar'`) a partir de la compra. Soporta `Idempotency-Key`. |
+| `POST` | `/api/compras/:id/vincular-movimiento` | Bearer JWT | `fastify.authorize` (`listcompras.recepcionar` / `compras.recepcionar`) | **Flujo Inverso:** Vincula un ingreso de almacén previo con la factura de compra recibida posteriormente, consolidando CxP. |
 
 ---
 
@@ -782,6 +797,33 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 
 ---
 
+### 2.29 Bancos y Cuentas Bancarias (`/api/bancos`)
+*Módulo: `src/modules/manager/bancos.routes.js` (`R203`–`R205`)*
+
+| Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/bancos` | Bearer JWT | `bancos.ver` | Lista cuentas bancarias aisladas por `branch_id` del JWT (`es_super_admin` puede filtrar globalmente). |
+| `GET` | `/api/bancos/:id` | Bearer JWT | `bancos.ver` | Detalle de una cuenta bancaria específica de la sucursal. |
+| `POST` | `/api/bancos` | Bearer JWT | `bancos.crear` | Registra cuenta bancaria validando `PEN`/`USD`, CCI de 20 dígitos, detracción solo en `PEN` y unicidad `(branch_id, banco, numero_cuenta)` (`HTTP 409`). |
+| `PUT` | `/api/bancos/:id` | Bearer JWT | `bancos.editar` | Actualiza datos, valida reglas de moneda/CCI/unicidad y permite reactivar (`activo = true`). |
+| `DELETE` | `/api/bancos/:id` | Bearer JWT | `bancos.eliminar` | **Inactivación visual:** Cambia `activo = false` preservando el historial referenciado por `banco_id`. |
+
+---
+
+### 2.30 Compras SIRE RCE SUNAT (`/api/compras-sire`)
+*Módulo: `src/modules/compras/sire.routes.js` (`R224`–`R229`)*
+
+| Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/compras-sire` | Bearer JWT | `listcompras.ver` / `compras.ver` | Lista comprobantes almacenados en `compras_sire` filtrados por `periodo` (`AAAAMM`) y `estado`. |
+| `POST` | `/api/compras-sire/sunat-descargar` | Bearer JWT | `listcompras.sire_sync` / `compras.sire_sync` | Inicia sincronización asíncrona con API SUNAT SIRE (lock de concurrencia por `branch_id + periodo` con `HTTP 409`); responde `202 Accepted` con `jobId` (`sire_sync_jobs`, `R225`). |
+| `GET` | `/api/compras-sire/sync-jobs/:jobId` | Bearer JWT | `listcompras.ver` / `compras.ver` | Consulta estado de progreso (`EN_COLA` a `COMPLETADO`/`ERROR`) y métricas de un job SIRE. |
+| `POST` | `/api/compras-sire/importar` | Bearer JWT | `listcompras.sire_sync` / `compras.sire_sync` | Importa lote JSON o archivo `.txt` delimitado por `\|` con UPSERT idempotente (`uq_compras_sire_comprobante`, `R226`). |
+| `POST` | `/api/compras-sire/descargar-archivos` | Bearer JWT | `listcompras.sire_sync` / `compras.sire_sync` | Descarga PDF y XML desde SUNAT SOL usando Puppeteer bajo semáforo de concurrencia (`sunatScraper.service.js`, `R228`). |
+| `GET` | `/api/compras-sire/:id/archivo` | Bearer JWT | `listcompras.ver` / `compras.ver` | Entrega el comprobante descargado (`?tipo=pdf` inline o `?tipo=xml` adjunto). |
+
+---
+
 ## 3. Ubicación de Módulos, Controladores, Servicios y Repositorios
 
 El backend implementa el patrón **Vertical Slice Architecture** por dominios delimitados:
@@ -801,18 +843,18 @@ Cada módulo encapsula sus responsabilidades sin acoplamientos horizontales ríg
 > [!IMPORTANT]
 > **En todo el ERP está terminantemente prohibido el borrado físico (`DELETE FROM`) en tablas maestras o transaccionales.**
 > Todas las operaciones de eliminación operan como **Soft Delete / Inactivación Visual**:
-> - En entidades con columna `activo`: `UPDATE ... SET activo = false, updated_at = NOW()`.
+> - En entidades con columna `activo`: `UPDATE ... SET activo = false, updated_at = NOW()` (incluye `bancos`, `productos`, `presentaciones`, `proveedores`, `sucursales`, `empresas`, `usuarios`, `roles`, etc.).
 > - En `clientes`: `UPDATE ... SET estado_credito = 'INACTIVO', updated_at = NOW()`.
-> - En `ventas`, `pre_ventas`, `compra`, `cuentas_por_pagar`, `cuentas_por_cobrar`, `guias_remision`, `caja_chica_movimientos` y `caja_chica_vales`: `UPDATE ... SET estado = 'ANULADO', updated_at = NOW()`.
+> - En `ventas`, `pre_ventas`, `compra`, `cuentas_por_pagar`, `cuentas_por_cobrar`, `guias_remision`, `caja_movimientos`, `caja_chica_movimientos` y `caja_chica_vales`: `UPDATE ... SET estado = 'ANULADO', updated_at = NOW()`.
 > - En `movimiento_almacen`: `UPDATE ... SET estado = 'Anulado', updated_at = NOW()`.
 >
 > *Excepción técnica:* Las tablas pivote o de detalle reemplazadas en bloque al editar una entidad padre (`rol_permisos`, `empresa_modulos`, `empresa_configuraciones`, `presentaciones`, `combo_detalles`, `detalle_pre_ventas`, `combo_detalle_pre_ventas`) y la purga programada de notificaciones efímeras antiguas (`> 90 días`) utilizan eliminación controlada dentro de su transacción.
 
 ### 3.3 Capa de Modelos y Base de Datos (`src/db/`)
 - **`index.js`**: Inicializa el pool de conexión `postgres.js` (`max: 10`) y la instancia `db` de Drizzle ORM con `schema` y `relations`.
-- **`schema.js`**: Definición declarativa de las **108 tablas** PostgreSQL 18 del ERP (incluyendo dominios transaccionales, catálogos SUNAT, SIRE, Kárdex Tributario PEPS/Promedio, Cuentas por Pagar, Cuentas por Cobrar, Caja Chica operativa, Guías de Remisión Electrónica, WhatsApp Evolution API y bitácoras de auditoría).
+- **`schema.js`**: Definición declarativa de las **112 tablas** PostgreSQL 18 del ERP (110 documentadas en `FRONT/ERPEstructuraDB.txt` más `auditoria_guias_remision` y `caja_totales` definidas en `schema.js`; incluye dominios transaccionales, catálogos SUNAT, `bancos`, `sire_sync_jobs`, `auditoria_caja_turnos`, Kárdex Tributario PEPS/Promedio, Cuentas por Pagar/Cobrar, Caja Chica operativa, Guías de Remisión Electrónica, WhatsApp Evolution API y bitácoras de auditoría).
 - **`relations.js`**: Relaciones Drizzle ORM para consultas relacionales y joins tipados.
-- **`migrations/`**: Migraciones iniciales consolidadas en SQL (`0000_initial_schema.sql` y `0001_constraints_and_indexes.sql`) gestionadas con `drizzle-kit`.
+- **`migrations/`**: Migraciones SQL gestionadas con `drizzle-kit` (`0000_initial_schema.sql`, `0001_constraints_and_indexes.sql` y `0002_sire_rce_sync.sql`).
 
 ### 3.4 Capa de Plugins Fastify (`src/plugins/`)
 - **`auth.js`**: Registra `@fastify/jwt` y decora `fastify.authenticate`, `fastify.authenticateApiKey` (para `/api/sync`) y `fastify.authorize` (validación RBAC $O(1)$ e inyección de `empresa_id`, `branch_id` y `rol_nivel`).
@@ -826,6 +868,8 @@ Iniciados automáticamente en `server.js` con apagado limpio ante señales `SIGI
 - **`inventarioAlertasWorker.js`**: Evalúa periódicamente vencimientos escalonados de lotes, productos en stock mínimo o quiebre (auto-resolviendo alertas recuperadas) y purga notificaciones con antigüedad mayor a 90 días, sincronizado mediante `pg_try_advisory_lock` para clústeres PM2.
 - **`kardexTributarioWorker.js`**: Consume micro-lotes de `kardex_tributario_outbox` cada 3 segundos usando `FOR UPDATE SKIP LOCKED`, calculando capas FIFO/PEPS y Promedio Ponderado para el Formato 13.1 SUNAT fuera del camino crítico del POS.
 - **`sunatWorker.js`**: Ejecuta cada 5 minutos la transmisión automática secuencial de comprobantes pendientes (cuando `SUNAT_ENVIO_AUTOMATICO=true`) y consulta periódicamente tickets de comunicación de baja pendientes de `baja_cdr_url` (cuando `SUNAT_ENVIO_ACTIVO=true`).
+
+*Nota sobre scheduler opcional:* El módulo de Compras incluye `src/modules/compras/jobs/sireSync.scheduler.js` (`node-cron` en zona horaria `America/Lima`), activable opcionalmente mediante `SIRE_SYNC_CRON_ENABLED=true` y `SIRE_SYNC_CRON_EXPR` (por defecto `0 3 * * *`).
 
 ---
 
@@ -857,6 +901,7 @@ Iniciados automáticamente en `server.js` con apagado limpio ante señales `SIGI
 | `SUNAT_TIMEOUT_AUTH_SECONDS` | Numérico | No | `8` | Tiempo máximo de espera (segundos) para autenticación contra la API SUNAT / OSE. |
 | `SUNAT_TIMEOUT_TX_SECONDS` | Numérico | No | `10` | Tiempo máximo de espera (segundos) para transmisión de comprobantes y consultas SUNAT / OSE. |
 | `FERNET_KEY` | String | No | *Clave Fernet Base64* | Llave simétrica Fernet para cifrado/descifrado de credenciales SUNAT/OSE en `cryptoSunat.js`. |
+| `SUNAT_SECRET_KEY` | String | No | *Clave alternativa* | Alias fallback de `FERNET_KEY` en `cryptoSunat.js` cuando `FERNET_KEY` no está definida. |
 | `ENDPOINT_GET_TOKEN` | String | No | *Ruta endpoint token* | Ruta personalizada para obtención de token en la API SUNAT / OSE. |
 | `ENDPOINT_COMPROBANTES` | String | No | *Ruta endpoint comprobantes* | Ruta personalizada para envío de facturas y boletas en la API SUNAT / OSE. |
 | `ENDPOINT_NOTAS` | String | No | *Ruta endpoint notas* | Ruta personalizada para envío de notas de crédito/débito en la API SUNAT / OSE. |
@@ -869,6 +914,19 @@ Iniciados automáticamente en `server.js` con apagado limpio ante señales `SIGI
 | `PERFIL_API_DIRECCION` | String | No | *Dirección fiscal* | Dirección fiscal del emisor para perfil DevOps. |
 | `PERFIL_API_ANEXO` | String | No | `0000` | Código de anexo/establecimiento SUNAT del emisor para perfil DevOps. |
 | `PERFIL_API_DISTRITO` | String | No | *Distrito* | Distrito del domicilio fiscal del emisor para perfil DevOps. |
+| `PERFIL_SIRE_DEVOPS` | Booleano | No | `false` | Cuando es `true`, `sireConfig.service.js` toma credenciales SIRE desde `.env` en lugar de `sucursales` (`R224`). |
+| `PERFIL_SIRE_RUC` | String | No | *RUC SIRE* | RUC de 11 dígitos usado por SIRE cuando `PERFIL_SIRE_DEVOPS=true`. |
+| `PERFIL_SIRE_USUARIO_SOL` | String | No | *Usuario SOL* | Usuario SOL de SUNAT usado por SIRE en modo DevOps. |
+| `PERFIL_SIRE_CLAVE_SOL` | String | No | *Clave SOL* | Clave SOL de SUNAT usada por SIRE en modo DevOps. |
+| `PERFIL_SIRE_CLIENT_ID` | String | No | *Client ID SIRE* | Client ID OAuth2 de SUNAT SIRE usado en modo DevOps. |
+| `PERFIL_SIRE_SECRET` | String | No | *Client Secret SIRE* | Client Secret OAuth2 de SUNAT SIRE usado en modo DevOps. |
+| `PERFIL_SIRE_SCOPE` | String | No | `https://api-sire.sunat.gob.pe` | Scope OAuth2 para autenticación contra la API SIRE de SUNAT. |
+| `SIRE_SYNC_CRON_ENABLED` | Booleano | No | `false` | Habilita el cron job automático de sincronización SIRE (`sireSync.scheduler.js`). |
+| `SIRE_SYNC_CRON_EXPR` | String | No | `0 3 * * *` | Expresión cron (zona `America/Lima`) para sincronización automática SIRE. |
+| `SUNAT_SCRAPER_CONCURRENCY` | Numérico | No | `2` | Máximo de descargas simultáneas en Puppeteer para PDF/XML desde SUNAT SOL (`R228`). |
+| `SUNAT_SCRAPER_HEADLESS` | Booleano | No | `true` | Ejecuta Chromium de Puppeteer en modo headless (`false` solo para depuración local). |
+| `GEMINI_API_KEY` | String | No | *API Key Google AI* | Llave para extracción inteligente de comprobantes PDF en `POST /api/compras/parsear-pdf`. |
+| `GEMINI_MODEL` | String | No | `gemini-2.5-flash` | Modelo Gemini utilizado por `pdfGeminiParser.service.js`. |
 | `TZ` | String | No | `America/Lima` | Variable de entorno de sistema para zona horaria. |
 
 *Nota: `.env.example` documenta las variables núcleo (`PORT`, `NODE_ENV`, `LOG_LEVEL`, `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `REFRESH_TOKEN_EXPIRES_IN`, `CORS_ORIGINS`, `SYNC_API_KEY`) junto con las variables de Facturación Electrónica SUNAT / OSE (`PERFIL_API_*`, `SUNAT_*`, `FERNET_KEY`, `ENDPOINT_*`); las demás variables de integraciones opcionales cuentan con valores por defecto o fallback en el código.*
@@ -889,11 +947,12 @@ Iniciados automáticamente en `server.js` con apagado limpio ante señales `SIGI
 - El decorador `fastify.authorize` valida el conjunto de permisos precargado en memoria en el JWT, garantizando rendimiento extremo en operaciones de alta frecuencia.
 
 ### 5.4 Control de Concurrencia y Transacciones Atómicas
-- Bloqueo pesimista `FOR UPDATE` en asignación de correlativos de comprobantes, saldos de stock, cuotas de CxP y sesiones de caja chica para evitar condiciones de carrera ante ráfagas concurrentes.
+- Bloqueo pesimista `FOR UPDATE` en asignación de correlativos de comprobantes, saldos de stock, cuotas de CxP, sesiones de caja chica y `caja_turnos` (con índices parciales únicos `uq_caja_turnos_usuario_abierta` y `uq_caja_turnos_caja_abierta`, `R211`) para evitar condiciones de carrera ante ráfagas concurrentes.
+- Lock en memoria por `branch_id + periodo` en sincronización SIRE RCE (`R225`) y semáforo de concurrencia para descargas Puppeteer (`R228`).
 - Ejecución atómica de compras, ventas, movimientos de almacén, amortizaciones y aperturas/cierres en bloques `db.transaction()`.
 
 ### 5.5 Idempotencia HTTP (`Idempotency-Key`)
-- El middleware `src/core/idempotency.hook.js` protege las mutaciones financieras e inventariables críticas (`ventas`, `productos` en `/carga-masiva`, `stock`, `movalmacen`, `compras`, `cuepagar`, `cuecobrar`, `caja-chica` y `guias` en `POST /` y `POST /:id/anular`). En `caja-chica` la cabecera es obligatoria (`required: true`), mientras que en los demás módulos se valida cuando se envía (`required: false`).
+- El middleware `src/core/idempotency.hook.js` protege las mutaciones financieras e inventariables críticas (`cajas` en apertura/movimientos/anular/cierre, `caja-chica`, `ventas`, `productos` en `/carga-masiva`, `stock`, `movalmacen`, `compras`, `cuepagar`, `cuecobrar` y `guias` en `POST /` y `POST /:id/anular`). Tanto en `cajas` (`R211`) como en `caja-chica` la cabecera `Idempotency-Key` es obligatoria (`required: true`), mientras que en los demás módulos listados se valida cuando se envía (`required: false`).
 - Calcula hash `SHA-256` del payload por tenant y ruta: rechaza reutilización de llave con distinto cuerpo (`HTTP 409 Conflict`), bloquea ejecuciones duplicadas en vuelo (`HTTP 425 Too Early`), responde con replay determinista (`X-Idempotent-Replayed: true`) y propaga `request.idempotencyKey` hacia índices únicos parciales en PostgreSQL.
 
 ### 5.6 Patrón Transactional Outbox y Advisory Locks
@@ -901,11 +960,17 @@ Iniciados automáticamente en `server.js` con apagado limpio ante señales `SIGI
 - Tareas periódicas globales como `InventarioAlertasWorker` utilizan `pg_try_advisory_lock` para garantizar ejecución única incluso en despliegues multi-proceso con PM2.
 
 ### 5.7 Bitácoras de Auditoría Inmutables
-- Los dominios críticos registran trazabilidad append-only con estado previo/nuevo, usuario e IP de origen en `auditoria_movimiento_stock`, `auditoria_compras`, `auditoria_cuentas_por_pagar`, `auditoria_cuentas_por_cobrar`, `auditoria_caja_chica` y `auditoria_guias_remision`.
+- Los dominios críticos registran trazabilidad append-only con estado previo/nuevo, usuario e IP de origen en `auditoria_caja_turnos`, `auditoria_movimiento_stock`, `auditoria_compras`, `auditoria_cuentas_por_pagar`, `auditoria_cuentas_por_cobrar`, `auditoria_caja_chica` y `auditoria_guias_remision`.
+
+### 5.8 Zona Horaria y Timestamps de Base de Datos (`R223`)
+- Todos los timestamps automáticos de registro, auditoría o movimiento (`created_at`, `updated_at`, `fecha_registro`, `fecha_anulacion`) se asignan en PostgreSQL mediante `DEFAULT now()` o `sql\`now()\``, evitando desfases UTC en Node.js.
+- Para fallbacks de fecha calendario (`YYYY-MM-DD`, ej. `fecha_emision`), el backend utiliza `src/utils/fechaLima.js` (`America/Lima`).
 
 ---
 
 ## 6. Referencias Técnicas Complementarias
 
+- 👉 **[ERPEstructuraDB.txt](../FRONT/ERPEstructuraDB.txt)** — Esquema DBML de referencia de tablas, índices y escalas del ERP.
+- 👉 **[ReglasERP.txt](../FRONT/ReglasERP.txt)** — Catálogo completo de reglas de negocio y arquitectura (`R01`–`R234`).
 - 👉 **[ARQUITECTURA_ESCALABILIDAD.md](ARQUITECTURA_ESCALABILIDAD.md)** — Especificaciones técnicas de arquitectura DDD vertical, escalabilidad y evolución modular.
 - 👉 **[HISTORIAL_MODULOS_PERMISOS.md](HISTORIAL_MODULOS_PERMISOS.md)** — Registro vivo de módulos desarrollados, historial de migraciones y matriz real de permisos RBAC en PostgreSQL 18.
