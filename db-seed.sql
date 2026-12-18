@@ -2386,6 +2386,8 @@ FROM (
     ('CAJAS', 'caja.ver_totales_cierre', 'VER TOTALES TEÓRICOS AL CERRAR CAJA', 'Sin este permiso el cajero realiza Cierre a Ciegas (R36)'),
     ('CAJAS', 'caja.aperturar_caja', 'APERTURAR CAJA', 'Permite aperturar turnos de caja en el módulo de Gestión de Caja (R217)'),
     ('CAJAS', 'caja.listar_cajas_abiertas', 'LISTAR CAJAS ABIERTAS', 'Permite visualizar las sesiones de caja abiertas de otros usuarios en la misma sucursal (R218)'),
+    ('CAJAS', 'caja.anular_movimiento', 'ANULAR MOVIMIENTO', 'Permite anular movimientos de gaveta registrados en un turno de caja abierto'),
+    ('CAJAS', 'caja.ver_auditoria', 'VER AUDITORÍA', 'Permite visualizar la pestaña y el historial de auditoría de un turno de caja'),
     ('MOVALMACEN', 'movalmacen.procesar', 'PROCESAR Y DESPACHAR MOVIMIENTOS', 'Permite procesar movimientos de almacén e impactar stock y CxP'),
     ('MOVALMACEN', 'movalmacen.aprobar', 'RECEPCIONAR Y REVERTIR TRANSFERENCIAS', 'Permite confirmar recepción o revertir transferencias en tránsito entre almacenes'),
     ('MOVALMACEN', 'movalmacen.filtrar_sucursal', 'FILTRAR MOVIMIENTOS POR SUCURSAL', 'Permite consultar movimientos de almacenes de otras sucursales'),

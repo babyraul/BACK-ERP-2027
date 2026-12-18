@@ -459,6 +459,23 @@ const cajasRepository = {
       .groupBy(schema.ventas_pagos.metodo_pago_id)
   },
 
+  async getResumenVentasCreditoTurno(cajaTurnoId) {
+    const rows = await db
+      .select({
+        cantidad: sql`COUNT(*)::int`,
+        total: sql`COALESCE(SUM(${schema.ventas.total}), 0)`
+      })
+      .from(schema.ventas)
+      .where(
+        and(
+          eq(schema.ventas.caja_turno_id, cajaTurnoId),
+          or(eq(schema.ventas.tipo_pago_id, '2'), sql`UPPER(${schema.ventas.tipo_pago_id}) = 'CREDITO'`),
+          or(eq(schema.ventas.estado, 'EMITIDO'), sql`${schema.ventas.estado} IS NULL`)
+        )
+      )
+    return rows[0] || { cantidad: 0, total: 0 }
+  },
+
   async getTotalesMovimientosCaja(cajaTurnoId) {
     return db
       .select({

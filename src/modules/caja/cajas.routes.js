@@ -32,13 +32,13 @@ async function cajasRoutes(fastify) {
   fastify.get('/turnos/abiertos', { config: { permission: 'caja.listar_cajas_abiertas' } }, cajasController.listarTurnosAbiertos)
   fastify.get('/turnos/activo', { config: { permission: ['cajas.ver', 'vender.ver', 'vender.crear', 'movalmacen.ver', 'movalmacen.procesar'] } }, cajasController.obtenerTurnoActivo)
   fastify.get('/turnos/:id', cajasController.obtenerTurnoDetalle)
-  fastify.get('/turnos/:id/auditoria', cajasController.listarAuditoriaTurno)
+  fastify.get('/turnos/:id/auditoria', { config: { permission: 'caja.ver_auditoria' } }, cajasController.listarAuditoriaTurno)
   fastify.post('/turnos/apertura', { preHandler: [idempotency], config: { permission: 'caja.aperturar_caja' } }, cajasController.aperturarTurno)
 
   // 3. Movimientos Manuales (Ingresos / Egresos), Anulación Lógica y Arqueos
   fastify.get('/turnos/:id/movimientos', cajasController.listarMovimientos)
   fastify.post('/turnos/:id/movimientos', { preHandler: [idempotency], config: { permission: ['cajas.crear', 'cajas.editar'] } }, cajasController.registrarMovimiento)
-  fastify.post('/movimientos/:movimientoId/anular', { preHandler: [idempotency], config: { permission: ['cajas.editar', 'cajas.crear'] } }, cajasController.anularMovimiento)
+  fastify.post('/movimientos/:movimientoId/anular', { preHandler: [idempotency], config: { permission: 'caja.anular_movimiento' } }, cajasController.anularMovimiento)
   fastify.get('/movimientos/:movimientoId/arqueo', cajasController.obtenerArqueoMovimiento)
   fastify.get('/turnos/:id/arqueos', cajasController.listarArqueosTurno)
 

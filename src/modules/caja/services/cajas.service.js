@@ -435,6 +435,7 @@ const cajasService = {
     const verTotales = puedeVerTotalesCierreTurno(user)
     const pagosMetodos = await cajasRepository.getPagosMetodosTurno(turno.id)
     const pagosVentas = await cajasRepository.getTotalesPagosVentasTurno(turno.id)
+    const resumenCredito = await cajasRepository.getResumenVentasCreditoTurno(turno.id)
 
     const mapaPagos = {}
     pagosVentas.forEach((p) => {
@@ -466,6 +467,8 @@ const cajasService = {
     const montoAperturaNum = Number(turno.monto_apertura || 0)
     const totalEfectivoNeto =
       (montoAperturaNum + (mapaPagos['1'] || mapaPagos['01'] || 0) + netMovsEfectivo) / factorPrecio
+    const totalVentasCredito = Number(resumenCredito?.total || 0) / factorPrecio
+    const cantidadVentasCredito = Number(resumenCredito?.cantidad || 0)
 
     return {
       ...turno,
@@ -473,7 +476,9 @@ const cajasService = {
       monto_apertura: montoAperturaNum / factorPrecio,
       totales: totalesFormateados,
       efectivo_ventas_pagos: ocultar ? null : totalEfectivoVentasPagos,
-      efectivo_total_en_caja: ocultar ? null : totalEfectivoNeto
+      efectivo_total_en_caja: ocultar ? null : totalEfectivoNeto,
+      total_ventas_credito: ocultar ? null : totalVentasCredito,
+      cantidad_ventas_credito: ocultar ? null : cantidadVentasCredito
     }
   },
 
@@ -490,6 +495,7 @@ const cajasService = {
     const resumenCierre = await cajasRepository.getResumenTurno(id)
     const ventasTurno = await cajasRepository.getVentasTurno(id)
     const pagosVentas = await cajasRepository.getTotalesPagosVentasTurno(id)
+    const resumenCredito = await cajasRepository.getResumenVentasCreditoTurno(id)
 
     const mapaPagos = {}
     pagosVentas.forEach((p) => {
@@ -529,6 +535,8 @@ const cajasService = {
     const totalEfectivoVentasPagos = (mapaPagos['1'] || mapaPagos['01'] || 0) / factorPrecio
     const totalEfectivoNeto =
       (montoAperturaNum + (mapaPagos['1'] || mapaPagos['01'] || 0) + netMovsEfectivo) / factorPrecio
+    const totalVentasCredito = Number(resumenCredito?.total || 0) / factorPrecio
+    const cantidadVentasCredito = Number(resumenCredito?.cantidad || 0)
 
     const ventasFormateadas = ventasTurno.map((v) => ({
       ...v,
@@ -571,7 +579,9 @@ const cajasService = {
       ventas: ventasFormateadas,
       total_ventas_registradas: ventasTurno.length,
       efectivo_ventas_pagos: ocultar ? null : totalEfectivoVentasPagos,
-      efectivo_total_en_caja: ocultar ? null : totalEfectivoNeto
+      efectivo_total_en_caja: ocultar ? null : totalEfectivoNeto,
+      total_ventas_credito: ocultar ? null : totalVentasCredito,
+      cantidad_ventas_credito: ocultar ? null : cantidadVentasCredito
     }
   },
 

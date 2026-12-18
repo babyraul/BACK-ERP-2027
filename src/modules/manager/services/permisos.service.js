@@ -42,6 +42,8 @@ const CATALOGO_OFICIAL_ESPECIALES = [
   { modulos: ['CAJAS', 'CAJA'], codigo: 'caja.ver_totales_cierre', nombre: 'Ver totales teóricos al cerrar caja', descripcion: 'Sin este permiso el cajero realiza Cierre a Ciegas (R36)' },
   { modulos: ['CAJAS', 'CAJA'], codigo: 'caja.aperturar_caja', nombre: 'Aperturar caja', descripcion: 'Permite aperturar turnos de caja en el módulo de Gestión de Caja (R217)' },
   { modulos: ['CAJAS', 'CAJA'], codigo: 'caja.listar_cajas_abiertas', nombre: 'Listar cajas abiertas', descripcion: 'Permite visualizar las sesiones de caja abiertas de otros usuarios en la misma sucursal (R218)' },
+  { modulos: ['CAJAS', 'CAJA'], codigo: 'caja.anular_movimiento', nombre: 'Anular movimiento', descripcion: 'Permite anular movimientos de gaveta registrados en un turno de caja abierto' },
+  { modulos: ['CAJAS', 'CAJA'], codigo: 'caja.ver_auditoria', nombre: 'Ver auditoría', descripcion: 'Permite visualizar la pestaña y el historial de auditoría de un turno de caja' },
   { modulos: ['MOVALMACEN'], codigo: 'movalmacen.procesar', nombre: 'Procesar y despachar movimientos', descripcion: 'Permite procesar movimientos de almacén e impactar stock y CxP' },
   { modulos: ['MOVALMACEN'], codigo: 'movalmacen.aprobar', nombre: 'Recepcionar y revertir transferencias', descripcion: 'Permite confirmar recepción o revertir transferencias en tránsito entre almacenes' },
   { modulos: ['MOVALMACEN'], codigo: 'movalmacen.filtrar_sucursal', nombre: 'Filtrar movimientos por sucursal', descripcion: 'Permite consultar movimientos de almacenes de otras sucursales' },
