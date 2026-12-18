@@ -2439,6 +2439,7 @@ VALUES
 ('VENDER_CON_STOCK_NEGATIVO', 'Permite vender con stock negativo', 'VENTAS', 'Permite vender con stock negativo', true),
 ('VENTAS_DOC_DEFECTO_BOLETA', 'Usar Boletas por defecto en Ventas', 'VENTAS', 'Usar Boletas por defecto en Ventas', true),
 ('VENTAS_DOC_DEFECTO_VALE', 'Usa Vale por defecto', 'VENTAS', 'Utiliza el tipo de documento de vale por defecto', true),
+('VENTAS_OCULTAR_BOTON_VALE', 'Ocultar botón Vale en Ventas', 'VENTAS', 'Oculta el botón Vale en el punto de venta y deshabilita la emisión de vales para la empresa', true),
 ('CAJA_CHICA_BLOQUEAR_BANCARIZACION', 'Bloquear egresos en efectivo >= S/ 2,000 en Caja Chica', 'CAJA_CHICA', 'Si está activo bloquea egresos en efectivo que superen el umbral de bancarización (R201)', true),
 ('CAJA_CHICA_PERMITIR_COBRO_CXC', 'Permitir ingresar cobranzas CxC hacia Caja Chica', 'CAJA_CHICA', 'Habilita destino_fondo = CAJA_CHICA en Cuentas por Cobrar (por defecto deshabilitado por R192)', true)
 ON CONFLICT (codigo) DO NOTHING;

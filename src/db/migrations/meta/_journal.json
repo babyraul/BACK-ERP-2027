@@ -15,6 +15,13 @@
       "when": 1797379322055,
       "tag": "0001_constraints_and_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797500000000,
+      "tag": "0002_sire_rce_sync",
+      "breakpoints": true
     }
   ]
 }

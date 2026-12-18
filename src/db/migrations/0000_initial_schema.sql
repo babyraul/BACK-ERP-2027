@@ -540,6 +540,7 @@ CREATE TABLE IF NOT EXISTS "compra" (
 	"correlativo" varchar(20) NOT NULL,
 	"fecha_emision" date NOT NULL,
 	"fecha_vencimiento" date,
+	"fecha_registro" timestamp DEFAULT now() NOT NULL,
 	"tipo_cambio" bigint DEFAULT 1,
 	"subtotal" bigint DEFAULT 0 NOT NULL,
 	"igv" bigint DEFAULT 0 NOT NULL,
@@ -616,6 +617,7 @@ CREATE TABLE IF NOT EXISTS "compra_detalle" (
 	"cantidad" bigint DEFAULT 0 NOT NULL,
 	"cantidad_recibida" bigint DEFAULT 0 NOT NULL,
 	"precio_unitario" bigint DEFAULT 0 NOT NULL,
+	"precio_venta" bigint DEFAULT 0 NOT NULL,
 	"subtotal" bigint DEFAULT 0 NOT NULL,
 	"igv" bigint DEFAULT 0 NOT NULL,
 	"total" bigint DEFAULT 0 NOT NULL,
@@ -1250,6 +1252,7 @@ CREATE TABLE IF NOT EXISTS "movimiento_almacen" (
 	"nro_documento_sunat" varchar(35),
 	"id_tipo_pago" varchar(5),
 	"fecha_movimiento" timestamp DEFAULT now() NOT NULL,
+	"fecha_registro" timestamp DEFAULT now() NOT NULL,
 	"tipo_movimiento" bigint,
 	"total_gravadas" bigint DEFAULT 0 NOT NULL,
 	"total_igv" bigint DEFAULT 0 NOT NULL,
@@ -1462,6 +1465,9 @@ CREATE TABLE IF NOT EXISTS "productos_proveedores" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"IdProducto" uuid NOT NULL,
 	"IdProveedor" uuid NOT NULL,
+	"presentacion_id" uuid,
+	"codigo_sku_proveedor" varchar(100),
+	"descripcion_proveedor" varchar(255),
 	"sincronizado" boolean DEFAULT true,
 	"created_at" timestamp DEFAULT now(),
 	"updated_at" timestamp DEFAULT now()
@@ -2018,4 +2024,17 @@ CREATE INDEX IF NOT EXISTS "idx_tipo_unidades_medida_estado_codigo" ON "tipo_uni
 CREATE INDEX IF NOT EXISTS "idx_ubigeo_departamento" ON "ubigeo" USING btree ("departamento");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_ubigeo_distrito" ON "ubigeo" USING btree ("distrito");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_ubigeo_full" ON "ubigeo" USING btree ("departamento","provincia","distrito");--> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "idx_ubigeo_provincia" ON "ubigeo" USING btree ("provincia");
+CREATE INDEX IF NOT EXISTS "idx_ubigeo_provincia" ON "ubigeo" USING btree ("provincia");--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "sire_sync_jobs" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"branch_id" uuid NOT NULL,
+	"periodo" varchar(6) NOT NULL,
+	"estado" varchar(30) DEFAULT 'EN_COLA' NOT NULL,
+	"num_ticket" varchar(100),
+	"total_descargados" integer DEFAULT 0 NOT NULL,
+	"ingresados" integer DEFAULT 0 NOT NULL,
+	"actualizados" integer DEFAULT 0 NOT NULL,
+	"error_mensaje" text,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	"updated_at" timestamp with time zone DEFAULT now() NOT NULL
+);
