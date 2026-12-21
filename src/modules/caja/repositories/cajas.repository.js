@@ -463,7 +463,7 @@ const cajasRepository = {
     const rows = await db
       .select({
         cantidad: sql`COUNT(*)::int`,
-        total: sql`COALESCE(SUM(${schema.ventas.total}), 0)`
+        total: sql`COALESCE(SUM(${schema.ventas.total_venta}), 0)`
       })
       .from(schema.ventas)
       .where(

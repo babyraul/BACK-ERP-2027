@@ -150,18 +150,24 @@ const procesamientoService = {
           .for('update')
           .limit(1)
 
-        if (cajaRows[0]) {
-          const nuevoCorr = Number(cajaRows[0].correlativo || 0) + 1
-          await tx
-            .update(schema.caja_serie_correlativo)
-            .set({ correlativo: nuevoCorr, updated_at: sql`now()` })
-            .where(eq(schema.caja_serie_correlativo.id, cajaRows[0].id))
-
-          serieFinal = cajaRows[0].serie
-          correlativoFinal = String(nuevoCorr).padStart(6, '0')
-          nroDocFinal = `${serieFinal}-${correlativoFinal}`
-          numeroFinal = nroDocFinal
+        if (!cajaRows[0]) {
+          const nombreNota = mov.tipo_comprobante_id === '52' ? 'Nota de Ingreso' : 'Nota de Egreso'
+          throw createHttpError(
+            `No existe una serie activa configurada para ${nombreNota} (${mov.tipo_comprobante_id}) en esta sucursal. Configúrela en Caja / Series y Correlativos antes de procesar.`,
+            400
+          )
         }
+
+        const nuevoCorr = Number(cajaRows[0].correlativo || 0) + 1
+        await tx
+          .update(schema.caja_serie_correlativo)
+          .set({ correlativo: nuevoCorr, updated_at: sql`now()` })
+          .where(eq(schema.caja_serie_correlativo.id, cajaRows[0].id))
+
+        serieFinal = cajaRows[0].serie
+        correlativoFinal = String(nuevoCorr).padStart(6, '0')
+        nroDocFinal = `${serieFinal}-${correlativoFinal}`
+        numeroFinal = nroDocFinal
       }
 
       // 8. Procesar cada ítem (lotes, stock_actual, kárdex stock, auditoría, precios)
