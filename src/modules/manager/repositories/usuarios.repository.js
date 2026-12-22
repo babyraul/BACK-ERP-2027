@@ -3,6 +3,7 @@
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const { eq, and, ne, inArray, sql } = require('drizzle-orm')
+const authService = require('../../../services/auth_service')
 
 /**
  * Repositorio de Usuarios y Accesos Multi-Tenant (Persistencia Drizzle ORM)
@@ -165,6 +166,7 @@ const usuariosRepository = {
   // Crear acceso
   async createAcceso(payload) {
     const [nuevo] = await db.insert(schema.usuario_accesos).values(payload).returning()
+    if (nuevo?.usuario_id) authService.invalidatePermissionsCache(nuevo.usuario_id)
     return nuevo
   },
 
@@ -175,6 +177,7 @@ const usuariosRepository = {
       .set({ ...payload, updated_at: sql`now()` })
       .where(eq(schema.usuario_accesos.id, accesoId))
       .returning()
+    if (updated?.usuario_id) authService.invalidatePermissionsCache(updated.usuario_id)
     return updated || null
   },
 
@@ -185,6 +188,7 @@ const usuariosRepository = {
       .set({ activo: false, updated_at: sql`now()` })
       .where(eq(schema.usuario_accesos.id, accesoId))
       .returning()
+    if (inactivado?.usuario_id) authService.invalidatePermissionsCache(inactivado.usuario_id)
     return inactivado || null
   }
 }

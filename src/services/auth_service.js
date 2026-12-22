@@ -13,6 +13,65 @@ const empresasRepository = require('../modules/manager/repositories/empresas.rep
 // Almacén temporal de refresh tokens (reemplazar con tabla DB o Redis en el futuro)
 const refreshTokenStore = new Map()
 
+// Caché en memoria para permisos efectivos (TTL corto + invalidación inmediata)
+const PERMISSIONS_CACHE_TTL_MS = 60 * 1000
+const permissionsCache = new Map()
+
+function invalidatePermissionsCache(userId = null) {
+  if (!userId) {
+    permissionsCache.clear()
+    return
+  }
+  const prefix = `${userId}:`
+  for (const key of permissionsCache.keys()) {
+    if (key.startsWith(prefix)) {
+      permissionsCache.delete(key)
+    }
+  }
+}
+
+async function getCachedPermissions(userId, branchId, esSuperAdmin) {
+  if (esSuperAdmin) return ['*']
+  if (!userId) return []
+
+  const cacheKey = `${userId}:${branchId || 'default'}`
+  const cached = permissionsCache.get(cacheKey)
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.permisos
+  }
+
+  const accesos = await db
+    .select({
+      id: usuario_accesos.id,
+      branch_id: usuario_accesos.branch_id,
+      rol_id: usuario_accesos.rol_id,
+      es_predeterminado: usuario_accesos.es_predeterminado,
+    })
+    .from(usuario_accesos)
+    .where(and(eq(usuario_accesos.usuario_id, userId), eq(usuario_accesos.activo, true)))
+
+  if (accesos.length === 0) {
+    permissionsCache.set(cacheKey, { permisos: [], expiresAt: Date.now() + PERMISSIONS_CACHE_TTL_MS })
+    return []
+  }
+
+  const acceso = branchId
+    ? accesos.find((a) => String(a.branch_id) === String(branchId))
+    : (accesos.find((a) => a.es_predeterminado) || accesos[0])
+
+  if (!acceso) {
+    permissionsCache.set(cacheKey, { permisos: [], expiresAt: Date.now() + PERMISSIONS_CACHE_TTL_MS })
+    return []
+  }
+
+  const permisos = await getUserPermissions(false, acceso.rol_id, acceso.id)
+  permissionsCache.set(cacheKey, {
+    permisos,
+    expiresAt: Date.now() + PERMISSIONS_CACHE_TTL_MS,
+  })
+  return permisos
+}
+
 async function login(fastify, usuario, password) {
   // Buscar en BD
   const [user] = await db.select().from(usuarios).where(eq(usuarios.usuario, usuario));
@@ -340,4 +399,100 @@ async function switchBranch(fastify, userId, branchId) {
   }
 }
 
-module.exports = { login, refresh, logout, getMe, getUserMenu, getUserPermissions, buildTree, switchBranch }
+async function syncSession(fastify, userId, currentBranchId) {
+  const [user] = await db.select().from(usuarios).where(eq(usuarios.id, userId))
+  if (!user || !user.activo || user.bloqueado) {
+    throw fastify.httpErrors.unauthorized('Usuario inactivo o bloqueado.')
+  }
+
+  let active_acceso
+  let accesosList = []
+
+  if (!user.es_super_admin) {
+    accesosList = await db.select({
+      id: usuario_accesos.id,
+      empresa_id: usuario_accesos.empresa_id,
+      branch_id: usuario_accesos.branch_id,
+      rol_id: usuario_accesos.rol_id,
+      es_predeterminado: usuario_accesos.es_predeterminado,
+      empresa_nombre: empresas.razon_social,
+      sucursal_nombre: sucursales.sucursal_nombre,
+      rol_nombre: roles.nombre,
+      rol_nivel: roles.nivel
+    })
+    .from(usuario_accesos)
+    .innerJoin(empresas, eq(usuario_accesos.empresa_id, empresas.id))
+    .innerJoin(sucursales, eq(usuario_accesos.branch_id, sucursales.id))
+    .innerJoin(roles, eq(usuario_accesos.rol_id, roles.id))
+    .where(and(eq(usuario_accesos.usuario_id, user.id), eq(usuario_accesos.activo, true)))
+
+    if (accesosList.length === 0) {
+      throw fastify.httpErrors.unauthorized('El usuario no tiene ninguna sucursal asignada.')
+    }
+
+    active_acceso = (currentBranchId && accesosList.find(a => String(a.branch_id) === String(currentBranchId)))
+      || accesosList.find(a => a.es_predeterminado)
+      || accesosList[0]
+  } else if (currentBranchId) {
+    const [sucursal] = await db.select().from(sucursales).where(eq(sucursales.id, currentBranchId))
+    if (sucursal) {
+      active_acceso = {
+        empresa_id: sucursal.empresa_id,
+        branch_id: sucursal.id,
+        rol_id: null
+      }
+    }
+  }
+
+  const permisos = await getUserPermissions(user.es_super_admin, active_acceso?.rol_id, active_acceso?.id)
+  permissionsCache.set(`${user.id}:${active_acceso?.branch_id || 'default'}`, {
+    permisos,
+    expiresAt: Date.now() + PERMISSIONS_CACHE_TTL_MS,
+  })
+
+  const configuraciones = active_acceso?.empresa_id
+    ? await empresasRepository.getConfiguracionesCodigosByEmpresaId(active_acceso.empresa_id)
+    : []
+
+  const payload = {
+    id: user.id,
+    usuario: user.usuario,
+    es_super_admin: user.es_super_admin,
+    empresa_id: active_acceso?.empresa_id,
+    branch_id: active_acceso?.branch_id,
+    rol_id: active_acceso?.rol_id,
+    rol_nivel: active_acceso?.rol_nivel,
+    permisos,
+    configuraciones
+  }
+
+  const access_token = fastify.jwt.sign(payload)
+
+  return {
+    access_token,
+    user: {
+      id: user.id,
+      usuario: user.usuario,
+      nombre: user.nombre,
+      es_super_admin: user.es_super_admin,
+      active_acceso,
+      accesos: accesosList,
+      permisos,
+      configuraciones
+    },
+  }
+}
+
+module.exports = {
+  login,
+  refresh,
+  logout,
+  getMe,
+  getUserMenu,
+  getUserPermissions,
+  getCachedPermissions,
+  invalidatePermissionsCache,
+  buildTree,
+  switchBranch,
+  syncSession
+}

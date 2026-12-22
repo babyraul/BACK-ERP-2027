@@ -3,6 +3,7 @@
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const { eq, or, isNull, gt, and, sql } = require('drizzle-orm')
+const authService = require('../../../services/auth_service')
 
 /**
  * Repositorio de Roles y Permisos de Roles (Persistencia Drizzle ORM)
@@ -93,6 +94,8 @@ const rolesRepository = {
       }))
       await tx.insert(schema.rol_permisos).values(insertData)
     }
+
+    authService.invalidatePermissionsCache()
   }
 }
 

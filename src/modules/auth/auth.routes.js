@@ -81,6 +81,14 @@ async function authRoutes(fastify) {
     return reply.code(200).send(result)
   })
 
+  // ── POST /sync-session ─────────────────────────────────────────────────────
+  fastify.post('/sync-session', {
+    preHandler: [fastify.authenticate],
+  }, async (request, reply) => {
+    const result = await authService.syncSession(fastify, request.user.id, request.user.branch_id)
+    return reply.code(200).send(result)
+  })
+
   // ── GET /menu ──────────────────────────────────────────────────────────────
   fastify.get('/menu', {
     preHandler: [fastify.authenticate],

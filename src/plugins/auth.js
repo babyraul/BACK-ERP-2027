@@ -11,6 +11,7 @@
 
 const fp = require('fastify-plugin')
 const jwt = require('@fastify/jwt')
+const authService = require('../services/auth_service')
 
 async function authPlugin(fastify) {
   // ── Registro JWT ─────────────────────────────────────────────────────────
@@ -95,8 +96,13 @@ async function authPlugin(fastify) {
       requiredPermission = `${resource}.${action}`
     }
 
-    // 5. Validar en Memoria O(1) extraído del JWT (soporta string o array de permisos alternativos)
-    const { permisos } = request.user
+    // 5. Validar contra caché en memoria (TTL corto + invalidación inmediata)
+    const permisos = await authService.getCachedPermissions(
+      request.user.id,
+      request.user.branch_id,
+      request.user.es_super_admin
+    )
+    request.user.permisos = permisos
     const requiredList = Array.isArray(requiredPermission) ? requiredPermission : [requiredPermission]
     const tienePermiso = Array.isArray(permisos) && requiredList.some((p) => permisos.includes(p))
 

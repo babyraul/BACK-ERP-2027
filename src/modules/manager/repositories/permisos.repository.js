@@ -3,6 +3,7 @@
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const { eq, sql, asc } = require('drizzle-orm')
+const authService = require('../../../services/auth_service')
 
 const permisosRepository = {
   async listarConModulos() {
@@ -75,19 +76,22 @@ const permisosRepository = {
       .set({ ...payload, updated_at: sql`now()` })
       .where(eq(schema.permisos.id, id))
       .returning()
+    if (updated) authService.invalidatePermissionsCache()
     return updated || null
   },
 
   async eliminarConReferencias(id) {
-    return db.transaction(async (tx) => {
+    const deleted = await db.transaction(async (tx) => {
       await tx.delete(schema.rol_permisos).where(eq(schema.rol_permisos.permiso_id, id))
       await tx.delete(schema.usuario_permisos).where(eq(schema.usuario_permisos.permiso_id, id))
-      const [deleted] = await tx
+      const [row] = await tx
         .delete(schema.permisos)
         .where(eq(schema.permisos.id, id))
         .returning()
-      return deleted || null
+      return row || null
     })
+    if (deleted) authService.invalidatePermissionsCache()
+    return deleted
   }
 }
 
