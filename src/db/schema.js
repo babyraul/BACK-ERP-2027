@@ -102,7 +102,6 @@ __export(schema_exports, {
   subcategoria: () => subcategoria,
   sucursales: () => sucursales,
   tipo_afectacion_igv: () => tipo_afectacion_igv,
-  tipo_bancos: () => tipo_bancos,
   tipo_cambio: () => tipo_cambio,
   tipo_codigos_detraccion: () => tipo_codigos_detraccion,
   tipo_comprobante: () => tipo_comprobante,
@@ -202,8 +201,8 @@ const clientes = (0, import_pg_core.pgTable)(
     telefono_3: (0, import_pg_core.varchar)("telefono_3", { length: 20 }),
     empresa_id: (0, import_pg_core.uuid)("empresa_id"),
     sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
-    created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow(),
-    updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow(),
+    created_at: (0, import_pg_core.timestamp)("created_at", { withTimezone: true, mode: "string" }).defaultNow(),
+    updated_at: (0, import_pg_core.timestamp)("updated_at", { withTimezone: true, mode: "string" }).defaultNow(),
     // You can use { mode: "bigint" } if numbers are exceeding js number limitations
     limite_credito_int: (0, import_pg_core.bigint)("limite_credito_int", { mode: "number" }).default(0),
     // You can use { mode: "bigint" } if numbers are exceeding js number limitations
@@ -223,8 +222,7 @@ const clientes = (0, import_pg_core.pgTable)(
       idx_clientes_tel1: (0, import_pg_core.index)("idx_clientes_tel1").using("btree", table.telefono_1),
       idx_clientes_tel2: (0, import_pg_core.index)("idx_clientes_tel2").using("btree", table.telefono_2),
       idx_clientes_tel3: (0, import_pg_core.index)("idx_clientes_tel3").using("btree", table.telefono_3),
-      idx_clientes_tipo_dni_num: (0, import_pg_core.uniqueIndex)("idx_clientes_tipo_dni_num").using("btree", table.tipo_documento_id, table.numero_documento),
-      clientes_tipo_documento_id_numero_documento_key: (0, import_pg_core.unique)("clientes_tipo_documento_id_numero_documento_key").on(table.numero_documento, table.tipo_documento_id)
+      uq_clientes_empresa_tipo_dni_num: (0, import_pg_core.uniqueIndex)("uq_clientes_empresa_tipo_dni_num").using("btree", table.empresa_id, table.tipo_documento_id, table.numero_documento)
     };
   }
 );
@@ -402,19 +400,6 @@ const tipo_tributos = (0, import_pg_core.pgTable)(
     };
   }
 );
-const tipo_bancos = (0, import_pg_core.pgTable)("tipo_bancos", {
-  id: (0, import_pg_core.uuid)("id").primaryKey().notNull(),
-  banco: (0, import_pg_core.varchar)("banco", { length: 100 }).notNull(),
-  titular: (0, import_pg_core.varchar)("titular", { length: 150 }),
-  numero_cuenta: (0, import_pg_core.varchar)("numero_cuenta", { length: 100 }).notNull(),
-  cci: (0, import_pg_core.varchar)("cci", { length: 100 }),
-  tipo_moneda: (0, import_pg_core.varchar)("tipo_moneda", { length: 10 }).default("PEN").notNull(),
-  branch_id: (0, import_pg_core.uuid)("branch_id"),
-  sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
-  created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow(),
-  updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow(),
-  es_detraccion: (0, import_pg_core.boolean)("es_detraccion").default(false)
-});
 const tipo_moneda = (0, import_pg_core.pgTable)(
   "tipo_moneda",
   {
@@ -481,8 +466,8 @@ const empresas = (0, import_pg_core.pgTable)(
     direccion: (0, import_pg_core.varchar)("direccion", { length: 255 }),
     telefono1: (0, import_pg_core.varchar)("telefono1", { length: 20 }),
     telefono2: (0, import_pg_core.varchar)("telefono2", { length: 20 }),
-    email1: (0, import_pg_core.varchar)("email1", { length: 20 }),
-    email2: (0, import_pg_core.varchar)("email2", { length: 20 }),
+    email1: (0, import_pg_core.varchar)("email1", { length: 150 }),
+    email2: (0, import_pg_core.varchar)("email2", { length: 150 }),
     distrito: (0, import_pg_core.varchar)("distrito", { length: 100 }),
     codigo_anexo: (0, import_pg_core.varchar)("codigo_anexo", { length: 4 }).default("0000"),
     sunat_api_email: (0, import_pg_core.varchar)("sunat_api_email", { length: 150 }),
@@ -513,8 +498,8 @@ const sucursales = (0, import_pg_core.pgTable)(
     codigo_anexo: (0, import_pg_core.varchar)("codigo_anexo", { length: 4 }),
     telefono1: (0, import_pg_core.varchar)("telefono1", { length: 20 }),
     telefono2: (0, import_pg_core.varchar)("telefono2", { length: 20 }),
-    email1: (0, import_pg_core.varchar)("email1", { length: 20 }),
-    email2: (0, import_pg_core.varchar)("email2", { length: 20 }),
+    email1: (0, import_pg_core.varchar)("email1", { length: 150 }),
+    email2: (0, import_pg_core.varchar)("email2", { length: 150 }),
     sire_ruc: (0, import_pg_core.varchar)("sire_ruc", { length: 11 }),
     sire_usuario_sol: (0, import_pg_core.varchar)("sire_usuario_sol", { length: 50 }),
     sire_clave_sol: (0, import_pg_core.varchar)("sire_clave_sol", { length: 100 }),
@@ -645,8 +630,8 @@ const roles = (0, import_pg_core.pgTable)("roles", {
   es_sistema: (0, import_pg_core.boolean)("es_sistema").default(false),
   activo: (0, import_pg_core.boolean)("activo").default(true),
   sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
-  created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow().notNull(),
-  updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow().notNull()
+  created_at: (0, import_pg_core.timestamp)("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  updated_at: (0, import_pg_core.timestamp)("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull()
 });
 const rol_permisos = (0, import_pg_core.pgTable)("rol_permisos", {
   id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
@@ -793,12 +778,12 @@ const proveedores = (0, import_pg_core.pgTable)(
     es_comisiones: (0, import_pg_core.boolean)("es_comisiones").default(false),
     activo: (0, import_pg_core.boolean)("activo").default(true),
     sincronizado: (0, import_pg_core.boolean)("sincronizado").default(true),
-    created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow(),
-    updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow()
+    created_at: (0, import_pg_core.timestamp)("created_at", { withTimezone: true, mode: "string" }).defaultNow(),
+    updated_at: (0, import_pg_core.timestamp)("updated_at", { withTimezone: true, mode: "string" }).defaultNow()
   },
   (table) => {
     return {
-      proveedores_ruc_key: (0, import_pg_core.unique)("proveedores_ruc_key").on(table.ruc)
+      uq_proveedores_empresa_ruc: (0, import_pg_core.uniqueIndex)("uq_proveedores_empresa_ruc").using("btree", table.empresa_id, table.ruc)
     };
   }
 );
@@ -1299,8 +1284,8 @@ const lotes = (0, import_pg_core.pgTable)("lotes", {
   cantidad_inicial: (0, import_pg_core.bigint)("cantidad_inicial", { mode: "number" }).default(0).notNull(),
   cantidad_disponible: (0, import_pg_core.bigint)("cantidad_disponible", { mode: "number" }).default(0).notNull(),
   sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
-  created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow(),
-  updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow()
+  created_at: (0, import_pg_core.timestamp)("created_at", { withTimezone: true, mode: "string" }).defaultNow(),
+  updated_at: (0, import_pg_core.timestamp)("updated_at", { withTimezone: true, mode: "string" }).defaultNow()
 });
 const ventas_sire = (0, import_pg_core.pgTable)("ventas_sire", {
   id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
@@ -1982,8 +1967,8 @@ const usuarios = (0, import_pg_core.pgTable)(
     intentos_fallidos: (0, import_pg_core.integer)("intentos_fallidos").default(0),
     bloqueado: (0, import_pg_core.boolean)("bloqueado").default(false),
     sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
-    created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow(),
-    updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow()
+    created_at: (0, import_pg_core.timestamp)("created_at", { withTimezone: true, mode: "string" }).defaultNow(),
+    updated_at: (0, import_pg_core.timestamp)("updated_at", { withTimezone: true, mode: "string" }).defaultNow()
   },
   (table) => {
     return {

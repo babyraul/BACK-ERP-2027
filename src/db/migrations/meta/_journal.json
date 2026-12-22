@@ -22,6 +22,27 @@
       "when": 1797500000000,
       "tag": "0002_sire_rce_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797600000000,
+      "tag": "0003_p0_multitenant_emails_fix",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797700000000,
+      "tag": "0004_p3_timestamptz_and_drop_tipo_bancos",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1797800000000,
+      "tag": "0005_kardex_tributario_modulo",
+      "breakpoints": true
     }
   ]
 }

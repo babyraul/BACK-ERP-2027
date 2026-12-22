@@ -203,6 +203,18 @@ class SireRepository {
       .returning()
     return row || null
   }
+
+  async tryAcquireSyncLock(lockKey) {
+    const res = await db.execute(sql`SELECT pg_try_advisory_lock(hashtext(${lockKey})) AS acquired`)
+    const row = Array.from(res)[0]
+    return Boolean(row?.acquired)
+  }
+
+  async releaseSyncLock(lockKey) {
+    const res = await db.execute(sql`SELECT pg_advisory_unlock(hashtext(${lockKey})) AS released`)
+    const row = Array.from(res)[0]
+    return Boolean(row?.released)
+  }
 }
 
 module.exports = new SireRepository()

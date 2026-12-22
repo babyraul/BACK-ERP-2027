@@ -1,7 +1,6 @@
 'use strict'
 
 const stockController = require('./controllers/stock.controller')
-const kardexTributarioController = require('./controllers/kardexTributario.controller')
 const { createIdempotencyHook, registerIdempotencyOnSend } = require('../../core/idempotency.hook')
 
 /**
@@ -72,53 +71,6 @@ async function stockRoutes(fastify) {
       }
     },
     stockController.cargaMasiva
-  )
-
-  // ── Kárdex Tributario Valorizado — Formato 13.1 SUNAT (R97 - R112) ─────────
-  fastify.get(
-    '/tributario',
-    { config: { permission: 'kardex.ver_valorizado' } },
-    kardexTributarioController.listar
-  )
-  fastify.get(
-    '/tributario/conciliacion',
-    { config: { permission: ['kardex.conciliar', 'kardex.ver_valorizado'] } },
-    kardexTributarioController.conciliacion
-  )
-  fastify.get(
-    '/tributario/excepciones',
-    { config: { permission: ['kardex.recalcular', 'kardex.ver_valorizado'] } },
-    kardexTributarioController.listarExcepciones
-  )
-  fastify.post(
-    '/tributario/excepciones/:outboxId/reprocesar',
-    { config: { permission: 'kardex.recalcular' } },
-    kardexTributarioController.reprocesarExcepcion
-  )
-  fastify.post(
-    '/tributario/procesar-outbox',
-    { config: { permission: 'kardex.recalcular' } },
-    kardexTributarioController.procesarOutbox
-  )
-  fastify.get(
-    '/tributario/periodos',
-    { config: { permission: 'kardex.ver_valorizado' } },
-    kardexTributarioController.listarPeriodos
-  )
-  fastify.post(
-    '/tributario/periodos/metodo',
-    { config: { permission: 'kardex.configurar_metodo' } },
-    kardexTributarioController.configurarMetodo
-  )
-  fastify.post(
-    '/tributario/periodos/cerrar',
-    { config: { permission: 'kardex.cerrar_periodo' } },
-    kardexTributarioController.cerrarPeriodo
-  )
-  fastify.get(
-    '/tributario/exportar-ple',
-    { config: { permission: 'kardex.exportar_sunat' } },
-    kardexTributarioController.exportarPle131
   )
 }
 

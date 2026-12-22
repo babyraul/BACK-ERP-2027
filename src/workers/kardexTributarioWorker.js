@@ -1,6 +1,6 @@
 'use strict'
 
-const kardexTributarioService = require('../modules/stock/services/kardexTributario.service')
+const kardexTributarioService = require('../modules/kardexTributario/services/kardexTributario.service')
 
 /**
  * Worker Asíncrono de Kárdex Tributario Valorizado (R98, R99, R108, R109)

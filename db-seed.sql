@@ -2285,6 +2285,7 @@ FROM (
     ('ADMINISTRACION', 'STOCK', 'STOCK ACTUAL', 'Consulta de stock actual y kárdex de productos', '/stock', 4, 'fa-solid fa-dolly'),
     ('ADMINISTRACION', 'COMBOS', 'GESTION COMBOS', 'Armado y mantenimiento de combos de productos', '/combos', 5, 'fa-solid fa-boxes-stacked'),
     ('ADMINISTRACION', 'CLIENTES', 'CLIENTES', 'Directorio operativo de clientes', '/clientes', 6, 'fa-solid fa-users'),
+    ('ADMINISTRACION', 'KARDEX-TRIBUTARIO', 'KÁRDEX TRIBUTARIO 13.1', 'Registro de Inventario Permanente Valorizado Formato 13.1 SUNAT (PEPS / Promedio Ponderado)', '/kardex-tributario', 7, 'fa-solid fa-file-invoice'),
 
     ('GESCOMPRAS', 'CUEPAGAR', 'CUENTAS POR PAGAR', 'Gestión operativa de cuentas por pagar a proveedores', '/cuepagar', 0, 'fa-solid fa-money-bill-transfer'),
     ('GESCOMPRAS', 'LISTCOMPRAS', 'LISTA COMPRAS', 'Registro, recepción y consulta de compras', '/compras', 0, 'fa-solid fa-table-list'),
@@ -2355,12 +2356,12 @@ SELECT m.id, p.codigo, p.nombre, p.descripcion
 FROM (
   VALUES
     ('STOCK', 'stock.ver_kardex', 'VER KÁRDEX DE PRODUCTOS', 'Permite abrir y consultar el historial de movimientos (Kárdex físico) por producto y presentación en Stock'),
-    ('STOCK', 'kardex.ver_valorizado', 'VER KÁRDEX VALORIZADO', 'Permite visualizar costos unitarios, costos totales y saldos valorizados SUNAT 13.1'),
-    ('STOCK', 'kardex.exportar_sunat', 'EXPORTAR PLE 13.1 SUNAT', 'Permite descargar el Registro de Inventario Permanente Valorizado Formato 13.1'),
-    ('STOCK', 'kardex.cerrar_periodo', 'CERRAR PERIODO KÁRDEX', 'Permite ejecutar cierre mensual contable de Kárdex Tributario con hash SHA-256'),
-    ('STOCK', 'kardex.recalcular', 'RECALCULAR KÁRDEX TRIBUTARIO', 'Permite reprocesar excepciones outbox y recalcular productos por documentos rezagados'),
-    ('STOCK', 'kardex.configurar_metodo', 'CONFIGURAR MÉTODO DE VALUACIÓN', 'Permite definir PEPS o PROMEDIO_PONDERADO al iniciar un ejercicio fiscal'),
-    ('STOCK', 'kardex.conciliar', 'CONCILIAR FÍSICO VS TRIBUTARIO', 'Permite consultar el reporte de brechas entre stock_actual y kardex_tributario_saldo'),
+    ('KARDEX-TRIBUTARIO', 'kardex.ver_valorizado', 'VER KÁRDEX VALORIZADO', 'Permite visualizar costos unitarios, costos totales y saldos valorizados SUNAT 13.1'),
+    ('KARDEX-TRIBUTARIO', 'kardex.exportar_sunat', 'EXPORTAR PLE 13.1 SUNAT', 'Permite descargar el Registro de Inventario Permanente Valorizado Formato 13.1'),
+    ('KARDEX-TRIBUTARIO', 'kardex.cerrar_periodo', 'CERRAR PERIODO KÁRDEX', 'Permite ejecutar cierre mensual contable de Kárdex Tributario con hash SHA-256'),
+    ('KARDEX-TRIBUTARIO', 'kardex.recalcular', 'RECALCULAR KÁRDEX TRIBUTARIO', 'Permite reprocesar excepciones outbox y recalcular productos por documentos rezagados'),
+    ('KARDEX-TRIBUTARIO', 'kardex.configurar_metodo', 'CONFIGURAR MÉTODO DE VALUACIÓN', 'Permite definir PEPS o PROMEDIO_PONDERADO al iniciar un ejercicio fiscal'),
+    ('KARDEX-TRIBUTARIO', 'kardex.conciliar', 'CONCILIAR FÍSICO VS TRIBUTARIO', 'Permite consultar el reporte de brechas entre stock_actual y kardex_tributario_saldo'),
 
     ('LISTCOMPRAS', 'listcompras.anular', 'ANULAR COMPRAS Y EMITIR NC', 'Permite anular compras sin recepciones/pagos o registrar Notas de Crédito de compra (07)'),
     ('LISTCOMPRAS', 'listcompras.pagar', 'REGISTRAR PAGO DIRECTO EN COMPRA', 'Permite liquidar compras al contado o definir condiciones financieras de pago'),

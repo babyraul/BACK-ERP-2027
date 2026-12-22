@@ -7,7 +7,7 @@ const { getFechaLima } = require('../../../utils/fechaLima')
 const repo = require('../repositories/movimientosAlmacen.repository')
 const { getFactores, toPrecioVisual } = require('../../../utils/factores')
 const notificacionesService = require('../../notificaciones/services/notificaciones.service')
-const kardexTributarioService = require('../../stock/services/kardexTributario.service')
+const kardexTributarioService = require('../../kardexTributario/services/kardexTributario.service')
 const cuentasPorPagarService = require('../../cuentasPorPagar/services/cuentasPorPagar.service')
 
 function createHttpError(message, statusCode = 400) {

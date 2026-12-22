@@ -42,37 +42,6 @@ const cierreTurnoService = {
     const resumenActual = await cajasRepository.getResumenTurno(cajaTurnoId)
     const montoAperturaTurno = Number(resumenActual?.monto_apertura || 0)
 
-    // Regla de Negocio VAL-DUR-02:
-    if (Array.isArray(totales_cierre)) {
-      const efectivoItem = totales_cierre.find(
-        (tc) => String(tc.metodo_pago_id) === '1' || String(tc.metodo_pago_id) === '01'
-      )
-      const declaradoEfectivo = Number(efectivoItem?.monto_declarado || 0)
-      if (declaradoEfectivo <= 0) {
-        let efectivoEsperado = montoAperturaTurno
-        if (efectivoEsperado <= 0) {
-          const [pagosPrev, movsPrev] = await Promise.all([
-            cajasRepository.getTotalesPagosVentasTurno(cajaTurnoId),
-            cajasRepository.getTotalesMovimientosCaja(cajaTurnoId)
-          ])
-          const ventasEf = pagosPrev
-            .filter((p) => String(p.metodo_pago_id) === '1' || String(p.metodo_pago_id) === '01')
-            .reduce((acc, p) => acc + Number(p.total || 0), 0)
-          const movsEf = movsPrev.reduce((acc, m) => {
-            if (m.tipo === 'INGRESO') return acc + Number(m.total || 0)
-            if (m.tipo === 'EGRESO') return acc - Number(m.total || 0)
-            return acc
-          }, 0)
-          efectivoEsperado = montoAperturaTurno + ventasEf + movsEf
-        }
-        if (efectivoEsperado > 0) {
-          const error = new Error('El monto físico no puede ser cero, por favor ingresar la cantidad solicitada')
-          error.statusCode = 400
-          throw error
-        }
-      }
-    }
-
     const ventasTurno = await cajasRepository.getVentasTurno(cajaTurnoId)
     const pagosVentas = await cajasRepository.getTotalesPagosVentasTurno(cajaTurnoId)
 
@@ -89,6 +58,24 @@ const cierreTurnoService = {
       if (m.tipo === 'EGRESO') totalEgresos += Number(m.total || 0)
     })
     const netMovimientosEfectivo = totalIngresos - totalEgresos
+
+    // Regla de Negocio VAL-DUR-02:
+    const ventasEf = (mapaVentas['1'] || 0) + (mapaVentas['01'] || 0)
+    const efectivoEsperado = montoAperturaTurno + ventasEf + netMovimientosEfectivo
+    const tieneMovimientosEfectivo = ventasEf > 0 || totalIngresos > 0 || totalEgresos > 0
+    const requiereDeclaracionEfectivo = montoAperturaTurno > 0 || tieneMovimientosEfectivo
+
+    if (requiereDeclaracionEfectivo && Array.isArray(totales_cierre)) {
+      const efectivoItem = totales_cierre.find(
+        (tc) => String(tc.metodo_pago_id) === '1' || String(tc.metodo_pago_id) === '01'
+      )
+      const declaradoEfectivo = Number(efectivoItem?.monto_declarado || 0)
+      if (declaradoEfectivo <= 0 && efectivoEsperado > 0) {
+        const error = new Error('El monto físico no puede ser cero, por favor ingresar la cantidad solicitada')
+        error.statusCode = 400
+        throw error
+      }
+    }
 
     // Métricas analíticas
     let totalVentasBrutas = 0

@@ -2,7 +2,7 @@
 
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
-const kardexTributarioService = require('../../stock/services/kardexTributario.service')
+const kardexTributarioService = require('../../kardexTributario/services/kardexTributario.service')
 const cuentasPorCobrarService = require('../../cuentasPorCobrar/services/cuentasPorCobrar.service')
 const { eq, and, sql, inArray, desc } = require('drizzle-orm')
 const ventasRepository = require('../repositories/ventas.repository')

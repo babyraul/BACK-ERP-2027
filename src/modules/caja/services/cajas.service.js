@@ -444,9 +444,17 @@ const cajasService = {
 
     const movsTurno = await cajasRepository.getTotalesMovimientosCaja(turno.id)
     let netMovsEfectivo = 0
+    let totalIngresos = 0
+    let totalEgresos = 0
     movsTurno.forEach((m) => {
-      if (m.tipo === 'INGRESO') netMovsEfectivo += Number(m.total || 0)
-      if (m.tipo === 'EGRESO') netMovsEfectivo -= Number(m.total || 0)
+      if (m.tipo === 'INGRESO') {
+        totalIngresos += Number(m.total || 0)
+        netMovsEfectivo += Number(m.total || 0)
+      }
+      if (m.tipo === 'EGRESO') {
+        totalEgresos += Number(m.total || 0)
+        netMovsEfectivo -= Number(m.total || 0)
+      }
     })
 
     const { factorPrecio } = await getFactores()
@@ -465,6 +473,10 @@ const cajasService = {
 
     const totalEfectivoVentasPagos = (mapaPagos['1'] || mapaPagos['01'] || 0) / factorPrecio
     const montoAperturaNum = Number(turno.monto_apertura || 0)
+    const tieneMovimientosEfectivo = Boolean(
+      (mapaPagos['1'] || 0) > 0 || (mapaPagos['01'] || 0) > 0 || totalIngresos > 0 || totalEgresos > 0
+    )
+    const requiereDeclaracionEfectivo = Boolean(montoAperturaNum > 0 || tieneMovimientosEfectivo)
     const totalEfectivoNeto =
       (montoAperturaNum + (mapaPagos['1'] || mapaPagos['01'] || 0) + netMovsEfectivo) / factorPrecio
     const totalVentasCredito = Number(resumenCredito?.total || 0) / factorPrecio
@@ -473,6 +485,8 @@ const cajasService = {
     return {
       ...turno,
       puede_ver_totales_cierre: verTotales,
+      tiene_movimientos_efectivo: tieneMovimientosEfectivo,
+      requiere_declaracion_efectivo: requiereDeclaracionEfectivo,
       monto_apertura: montoAperturaNum / factorPrecio,
       totales: totalesFormateados,
       efectivo_ventas_pagos: ocultar ? null : totalEfectivoVentasPagos,
@@ -504,14 +518,26 @@ const cajasService = {
 
     const movsTurno = await cajasRepository.getTotalesMovimientosCaja(id)
     let netMovsEfectivo = 0
+    let totalIngresos = 0
+    let totalEgresos = 0
     movsTurno.forEach((m) => {
-      if (m.tipo === 'INGRESO') netMovsEfectivo += Number(m.total || 0)
-      if (m.tipo === 'EGRESO') netMovsEfectivo -= Number(m.total || 0)
+      if (m.tipo === 'INGRESO') {
+        totalIngresos += Number(m.total || 0)
+        netMovsEfectivo += Number(m.total || 0)
+      }
+      if (m.tipo === 'EGRESO') {
+        totalEgresos += Number(m.total || 0)
+        netMovsEfectivo -= Number(m.total || 0)
+      }
     })
 
     const { factorPrecio } = await getFactores()
 
     const montoAperturaNum = Number(resumenCierre?.monto_apertura || 0)
+    const tieneMovimientosEfectivo = Boolean(
+      (mapaPagos['1'] || 0) > 0 || (mapaPagos['01'] || 0) > 0 || totalIngresos > 0 || totalEgresos > 0
+    )
+    const requiereDeclaracionEfectivo = Boolean(montoAperturaNum > 0 || tieneMovimientosEfectivo)
     const esCerrada = turno.estado === 'CERRADA'
     const ocultar = !esCerrada && !verTotales
 
@@ -573,6 +599,8 @@ const cajasService = {
     return {
       ...turno,
       puede_ver_totales_cierre: verTotales,
+      tiene_movimientos_efectivo: tieneMovimientosEfectivo,
+      requiere_declaracion_efectivo: requiereDeclaracionEfectivo,
       monto_apertura: montoAperturaNum / factorPrecio,
       totales: totalesFormateados,
       resumen: resumenFormateado,

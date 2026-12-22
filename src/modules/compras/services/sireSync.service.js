@@ -7,9 +7,6 @@ const sireConfig = require('./sireConfig.service')
 const sireSunat = require('./sireSunat.service')
 const sireParser = require('./sireParser.service')
 
-// Lock de concurrencia por branch_id + periodo
-const activeLocks = new Map()
-
 function createSyncError(statusCode, message, code = 'SIRE_SYNC_ERROR') {
   const err = new Error(message)
   err.statusCode = statusCode
@@ -109,7 +106,11 @@ async function ejecutarSyncBackground({ jobId, branchId, periodo, lockKey, logge
       // Evitar unhandled rejection si falla la actualización de estado
     }
   } finally {
-    activeLocks.delete(lockKey)
+    try {
+      await sireRepo.releaseSyncLock(lockKey)
+    } catch {
+      // Evitar unhandled rejection al liberar advisory lock
+    }
   }
 }
 
@@ -118,7 +119,8 @@ async function iniciarSincronizacionSunat({ branchId, periodo, logger }) {
   const periodoVal = validatePeriodo(periodo)
   const lockKey = buildLockKey(branchId, periodoVal)
 
-  if (activeLocks.has(lockKey)) {
+  const acquired = await sireRepo.tryAcquireSyncLock(lockKey)
+  if (!acquired) {
     throw createSyncError(
       409,
       `Ya existe una sincronización SIRE en curso para el periodo ${periodoVal}`,
@@ -126,13 +128,11 @@ async function iniciarSincronizacionSunat({ branchId, periodo, logger }) {
     )
   }
 
-  activeLocks.set(lockKey, 'PENDING')
   try {
     // Pre-validación de credenciales antes de crear el job
     await sireConfig.resolveSireCredentials(branchId)
 
     const job = await sireRepo.crearSyncJob({ branchId, periodo: periodoVal })
-    activeLocks.set(lockKey, job.id)
 
     setImmediate(() => {
       ejecutarSyncBackground({
@@ -146,7 +146,11 @@ async function iniciarSincronizacionSunat({ branchId, periodo, logger }) {
 
     return { jobId: job.id, estado: job.estado, periodo: periodoVal }
   } catch (err) {
-    activeLocks.delete(lockKey)
+    try {
+      await sireRepo.releaseSyncLock(lockKey)
+    } catch {
+      // No enmascarar el error original
+    }
     throw err
   }
 }
@@ -204,5 +208,4 @@ module.exports = {
   obtenerEstadoJob,
   listarComprasSire,
   importarDocumentos,
-  _activeLocks: activeLocks,
 }

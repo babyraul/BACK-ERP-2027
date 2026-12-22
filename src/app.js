@@ -7,6 +7,7 @@ const authPlugin = require('./plugins/auth')
 const dbPlugin = require('./plugins/db')
 const corsPlugin = require('./plugins/cors')
 const sensiblePlugin = require('./plugins/sensible')
+const swaggerPlugin = require('./plugins/swagger')
 
 const healthRoutes = require('./routes/health.routes')
 const authRoutes = require('./modules/auth/auth.routes')
@@ -31,6 +32,9 @@ const comprasRoutes = require('./modules/compras/compras.routes')
 const sireRoutes = require('./modules/compras/sire.routes')
 const facturacionRoutes = require('./modules/facturacion/facturacion.routes')
 const guiasRoutes = require('./modules/guias/guias.routes')
+const reportesRoutes = require('./modules/reportes/reportes.routes')
+const emailRoutes = require('./routes/email.routes')
+const kardexTributarioRoutes = require('./modules/kardexTributario/kardexTributario.routes')
 
 async function buildApp(opts = {}) {
   const app = Fastify({
@@ -48,6 +52,7 @@ async function buildApp(opts = {}) {
   await app.register(corsPlugin)
   await app.register(dbPlugin)
   await app.register(authPlugin)
+  await app.register(swaggerPlugin)
 
   await app.register(healthRoutes, { prefix: '/api' })
   await app.register(authRoutes, { prefix: '/api/auth' })
@@ -80,6 +85,9 @@ async function buildApp(opts = {}) {
   await app.register(guiasRoutes, { prefix: '/api/guias-remision' })
   await app.register(facturacionRoutes, { prefix: '/api/facturacion' })
   await app.register(facturacionRoutes, { prefix: '/api/listfacturacion' })
+  await app.register(reportesRoutes, { prefix: '/api/reportes' })
+  await app.register(emailRoutes, { prefix: '/api/email' })
+  await app.register(kardexTributarioRoutes, { prefix: '/api/kardex-tributario' })
 
   return app
 }

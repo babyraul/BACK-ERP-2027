@@ -9,13 +9,18 @@
  * - En cada request autenticado, request.user = { id, email, rol }
  */
 
-const fp  = require('fastify-plugin')
+const fp = require('fastify-plugin')
 const jwt = require('@fastify/jwt')
 
 async function authPlugin(fastify) {
   // ── Registro JWT ─────────────────────────────────────────────────────────
+  const jwtSecret = process.env.JWT_SECRET?.trim()
+  if (process.env.NODE_ENV === 'production' && !jwtSecret) {
+    throw new Error('JWT_SECRET es obligatorio en producción.')
+  }
+
   fastify.register(jwt, {
-    secret: process.env.JWT_SECRET || 'sistema-market-default-dev-secret-change-me-in-prod',
+    secret: jwtSecret || 'dev-only-insecure-secret',
     sign: {
       expiresIn: process.env.JWT_EXPIRES_IN || '15m',
     },
@@ -74,9 +79,9 @@ async function authPlugin(fastify) {
     if (!requiredPermission) {
       const match = request.routeOptions.url.match(/^\/api\/([^/]+)/)
       if (!match) return // No es una ruta estándar de API, dejar pasar o manejar diferente
-      
+
       const resource = match[1].replace(/-/g, '_') // ej. "productos", "clientes", "caja_chica"
-      
+
       const methodMap = {
         GET: 'ver',
         POST: 'crear',
@@ -86,7 +91,7 @@ async function authPlugin(fastify) {
       }
       const action = methodMap[request.method]
       if (!action) return // Método no mapeado
-      
+
       requiredPermission = `${resource}.${action}`
     }
 

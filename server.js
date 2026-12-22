@@ -18,36 +18,28 @@ async function main() {
     await app.listen({ port: PORT, host: HOST })
     app.log.info(`🚀 SERVER_NUBE corriendo en http://${HOST}:${PORT}`)
 
-    // Iniciar worker de expiración automática de pre-ventas (1h general, 3h mesas/delivery)
-    const expirationWorker = new PreventasExpirationWorker(app.log)
-    expirationWorker.start()
+    const runWorkersInApi = String(process.env.RUN_WORKERS_IN_API || 'true').toLowerCase() !== 'false'
+    let workers = []
 
-    // Iniciar worker de alertas de inventario (vencimientos de lotes, stock mínimo y purga, R119/R143-R147)
-    const inventarioAlertasWorker = new InventarioAlertasWorker(app.log)
-    inventarioAlertasWorker.start()
+    if (runWorkersInApi) {
+      const expirationWorker = new PreventasExpirationWorker(app.log)
+      const inventarioAlertasWorker = new InventarioAlertasWorker(app.log)
+      const kardexTributarioWorker = new KardexTributarioWorker(app.log)
+      const sunatWorker = new SunatWorker(app.log)
 
-    // Iniciar worker asíncrono de Kárdex Tributario Valorizado (Outbox PEPS/Promedio, R98-R112)
-    const kardexTributarioWorker = new KardexTributarioWorker(app.log)
-    kardexTributarioWorker.start()
+      workers = [expirationWorker, inventarioAlertasWorker, kardexTributarioWorker, sunatWorker]
+      workers.forEach((w) => w.start())
+    } else {
+      app.log.info('⚙️ Workers desactivados en proceso HTTP (RUN_WORKERS_IN_API=false)')
+    }
 
-    // Iniciar worker periódico de Facturación Electrónica SUNAT/OSE
-    const sunatWorker = new SunatWorker(app.log)
-    sunatWorker.start()
-
-    process.on('SIGINT', () => {
-      expirationWorker.stop()
-      inventarioAlertasWorker.stop()
-      kardexTributarioWorker.stop()
-      sunatWorker.stop()
+    const stopWorkers = () => {
+      workers.forEach((w) => w.stop())
       process.exit(0)
-    })
-    process.on('SIGTERM', () => {
-      expirationWorker.stop()
-      inventarioAlertasWorker.stop()
-      kardexTributarioWorker.stop()
-      sunatWorker.stop()
-      process.exit(0)
-    })
+    }
+
+    process.on('SIGINT', stopWorkers)
+    process.on('SIGTERM', stopWorkers)
   } catch (err) {
     app.log.error(err)
     process.exit(1)

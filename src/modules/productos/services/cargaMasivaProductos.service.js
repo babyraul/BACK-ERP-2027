@@ -6,7 +6,7 @@ const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const productosRepository = require('../repositories/productos.repository')
 const stockRepository = require('../../stock/repositories/stock.repository')
-const kardexTributarioService = require('../../stock/services/kardexTributario.service')
+const kardexTributarioService = require('../../kardexTributario/services/kardexTributario.service')
 const { getFactores, toPrecioInt, toVolumenInt } = require('../../../utils/factores')
 const { FACTOR_PRECIO_CENTIMOS } = require('../../../utils/Operaciones')
 
