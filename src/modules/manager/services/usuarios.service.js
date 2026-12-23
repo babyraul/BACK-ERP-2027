@@ -171,16 +171,28 @@ const usuariosService = {
     return usuariosRepository.getAccesosByUsuarioId(userId)
   },
 
-  // Crear un nuevo acceso con validación de jerarquía y unicidad por sucursal
+  // Crear un nuevo acceso con validación de jerarquía y unicidad por empresa y sucursal
   async crearAcceso(userId, body, { rolNivel, esSuperAdmin }) {
     const payload = { ...body, usuario_id: userId }
 
-    // 1. Verificar si ya tiene un acceso para esa misma sucursal
-    const existing = await usuariosRepository.findAccesoPorSucursal(userId, payload.branch_id)
+    // 1. Verificar si ya tiene un acceso (activo o inactivo) para esa misma empresa y sucursal
+    const existing = await usuariosRepository.findAccesoPorEmpresaYSucursal(
+      userId,
+      payload.empresa_id,
+      payload.branch_id
+    )
     if (existing) {
-      const error = new Error('El usuario ya tiene un acceso configurado para esta sucursal.')
+      const error = new Error(
+        existing.activo
+          ? 'El usuario ya tiene un acceso activo para esta empresa y sucursal.'
+          : 'El usuario ya tiene un acceso inactivo para esta empresa y sucursal. Reactívelo o edítelo en lugar de crear uno duplicado.'
+      )
       error.statusCode = 400
       throw error
+    }
+
+    if (payload.activo === false) {
+      payload.es_predeterminado = false
     }
 
     // 2. Validación de Jerarquía
@@ -206,12 +218,40 @@ const usuariosService = {
     return usuariosRepository.createAcceso(payload)
   },
 
-  // Actualizar un acceso existente con validación de jerarquía
+  // Actualizar un acceso existente con validación de jerarquía, unicidad y estado
   async actualizarAcceso(userId, accesoId, payload, { rolNivel, esSuperAdmin }) {
     const accesoActual = await usuariosRepository.getAccesoById(accesoId)
-    if (!accesoActual) {
+    if (!accesoActual || String(accesoActual.usuario_id) !== String(userId)) {
       const error = new Error('Acceso no encontrado.')
       error.statusCode = 404
+      throw error
+    }
+
+    const targetBranchId = payload.branch_id ?? accesoActual.branch_id
+    const targetActivo = payload.activo !== undefined ? Boolean(payload.activo) : Boolean(accesoActual.activo)
+
+    // Validar unicidad por empresa y sucursal si cambia branch_id
+    if (String(targetBranchId) !== String(accesoActual.branch_id)) {
+      const existing = await usuariosRepository.findAccesoPorEmpresaYSucursal(
+        userId,
+        accesoActual.empresa_id,
+        targetBranchId,
+        accesoId
+      )
+      if (existing) {
+        const error = new Error(
+          existing.activo
+            ? 'El usuario ya tiene un acceso activo configurado para esta empresa y sucursal.'
+            : 'El usuario ya tiene un acceso inactivo para esta empresa y sucursal. Reactívelo o edítelo en lugar de duplicarlo.'
+        )
+        error.statusCode = 400
+        throw error
+      }
+    }
+
+    if (!targetActivo && payload.es_predeterminado === true) {
+      const error = new Error('No se puede marcar como predeterminado un acceso inactivo.')
+      error.statusCode = 400
       throw error
     }
 
@@ -234,20 +274,37 @@ const usuariosService = {
       }
     }
 
-    // Si se marca como predeterminado, desmarcar los demás
-    if (payload.es_predeterminado) {
+    // Si se marca como predeterminado y está activo, desmarcar los demás
+    if (targetActivo && payload.es_predeterminado) {
       await usuariosRepository.resetAccesosPredeterminados(userId)
     }
 
-    return usuariosRepository.updateAcceso(accesoId, payload)
+    // Permitir actualizar solo sucursal, rol, es_predeterminado y activo (excluyendo empresa_id y usuario_id)
+    const updatePayload = {}
+    if (payload.branch_id !== undefined) updatePayload.branch_id = payload.branch_id
+    if (payload.rol_id !== undefined) updatePayload.rol_id = payload.rol_id
+    if (payload.activo !== undefined) updatePayload.activo = targetActivo
+    if (!targetActivo) {
+      updatePayload.es_predeterminado = false
+    } else if (payload.es_predeterminado !== undefined) {
+      updatePayload.es_predeterminado = Boolean(payload.es_predeterminado)
+    }
+
+    return usuariosRepository.updateAcceso(accesoId, updatePayload)
   },
 
   // Inactivar acceso (Soft delete)
   async eliminarAcceso(userId, accesoId, { rolNivel, esSuperAdmin }) {
     const accesoActual = await usuariosRepository.getAccesoById(accesoId)
-    if (!accesoActual) {
+    if (!accesoActual || String(accesoActual.usuario_id) !== String(userId)) {
       const error = new Error('Acceso no encontrado.')
       error.statusCode = 404
+      throw error
+    }
+
+    if (!accesoActual.activo) {
+      const error = new Error('El acceso ya se encuentra inactivo.')
+      error.statusCode = 400
       throw error
     }
 

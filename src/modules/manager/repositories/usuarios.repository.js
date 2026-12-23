@@ -140,17 +140,21 @@ const usuariosRepository = {
     return acceso || null
   },
 
-  // Verificar si ya existe acceso a la misma sucursal
-  async findAccesoPorSucursal(userId, branchId) {
+  // Verificar si ya existe acceso (activo o inactivo) para la misma empresa y sucursal
+  async findAccesoPorEmpresaYSucursal(userId, empresaId, branchId, excludeAccesoId = null) {
+    const conditions = [
+      eq(schema.usuario_accesos.usuario_id, userId),
+      eq(schema.usuario_accesos.empresa_id, empresaId),
+      eq(schema.usuario_accesos.branch_id, branchId)
+    ]
+    if (excludeAccesoId) {
+      conditions.push(ne(schema.usuario_accesos.id, excludeAccesoId))
+    }
+
     const [existing] = await db
       .select()
       .from(schema.usuario_accesos)
-      .where(
-        and(
-          eq(schema.usuario_accesos.usuario_id, userId),
-          eq(schema.usuario_accesos.branch_id, branchId)
-        )
-      )
+      .where(and(...conditions))
       .limit(1)
     return existing || null
   },
@@ -185,7 +189,7 @@ const usuariosRepository = {
   async deleteAcceso(accesoId) {
     const [inactivado] = await db
       .update(schema.usuario_accesos)
-      .set({ activo: false, updated_at: sql`now()` })
+      .set({ activo: false, es_predeterminado: false, updated_at: sql`now()` })
       .where(eq(schema.usuario_accesos.id, accesoId))
       .returning()
     if (inactivado?.usuario_id) authService.invalidatePermissionsCache(inactivado.usuario_id)

@@ -556,7 +556,9 @@ const usuario_accesos = (0, import_pg_core.pgTable)("usuario_accesos", {
   sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
   created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow().notNull(),
   updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow().notNull()
-});
+}, (table) => [
+  (0, import_pg_core.unique)("uq_usuario_accesos_usuario_empresa_branch").on(table.usuario_id, table.empresa_id, table.branch_id)
+]);
 const modulos = (0, import_pg_core.pgTable)(
   "modulos",
   {
