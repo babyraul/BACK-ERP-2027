@@ -35,6 +35,7 @@ const guiasRoutes = require('./modules/guias/guias.routes')
 const reportesRoutes = require('./modules/reportes/reportes.routes')
 const emailRoutes = require('./routes/email.routes')
 const kardexTributarioRoutes = require('./modules/kardexTributario/kardexTributario.routes')
+const productosProveedoresRoutes = require('./modules/productosProveedores/productosProveedores.routes')
 
 async function buildApp(opts = {}) {
   const app = Fastify({
@@ -88,6 +89,7 @@ async function buildApp(opts = {}) {
   await app.register(reportesRoutes, { prefix: '/api/reportes' })
   await app.register(emailRoutes, { prefix: '/api/email' })
   await app.register(kardexTributarioRoutes, { prefix: '/api/kardex-tributario' })
+  await app.register(productosProveedoresRoutes, { prefix: '/api/productos-proveedores' })
 
   return app
 }

@@ -84,8 +84,8 @@ const stockRepository = {
     return nuevoAlm.id
   },
 
-  // Obtener catálogo de productos filtrados
-  async getProductosFiltrados({ empresaId, categoriaId, q, activo, esSuperAdmin = false, limit, offset }) {
+  // Construir condiciones WHERE compartidas para productos filtrados
+  buildProductosWhere({ empresaId, categoriaId, q, activo, esSuperAdmin = false }) {
     const prodConds = []
     if (activo !== undefined && activo !== 'todos' && activo !== '') {
       prodConds.push(eq(schema.productos.activo, activo === 'true' || activo === true))
@@ -109,6 +109,22 @@ const stockRepository = {
         )
       )
     }
+    return prodConds.length > 0 ? and(...prodConds) : undefined
+  },
+
+  // Contar total de productos filtrados (para paginación real en servidor)
+  async countProductosFiltrados({ empresaId, categoriaId, q, activo, esSuperAdmin = false }) {
+    const whereClause = this.buildProductosWhere({ empresaId, categoriaId, q, activo, esSuperAdmin })
+    const [row] = await db
+      .select({ total: sql`COUNT(*)::int` })
+      .from(schema.productos)
+      .where(whereClause)
+    return Number(row?.total || 0)
+  },
+
+  // Obtener catálogo de productos filtrados
+  async getProductosFiltrados({ empresaId, categoriaId, q, activo, esSuperAdmin = false, limit, offset }) {
+    const whereClause = this.buildProductosWhere({ empresaId, categoriaId, q, activo, esSuperAdmin })
 
     let query = db
       .select({
@@ -130,7 +146,7 @@ const stockRepository = {
       .from(schema.productos)
       .leftJoin(schema.categorias, eq(schema.productos.categoria, schema.categorias.id))
       .leftJoin(schema.subcategoria, eq(schema.productos.sub_categoria, schema.subcategoria.id))
-      .where(prodConds.length > 0 ? and(...prodConds) : undefined)
+      .where(whereClause)
       .orderBy(
         desc(schema.productos.created_at),
         desc(sql`CASE WHEN ${schema.productos.codigo} ~ '^P[0-9]+$' THEN CAST(SUBSTRING(${schema.productos.codigo} FROM 2) AS BIGINT) ELSE 0 END`),

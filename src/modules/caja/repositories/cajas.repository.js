@@ -409,16 +409,16 @@ const cajasRepository = {
       .where(eq(schema.caja_turno_pagos.caja_turno_id, cajaTurnoId))
   },
 
-  async getResumenTurno(cajaTurnoId) {
-    const [resumen] = await db
+  async getResumenTurno(cajaTurnoId, executor = db) {
+    const [resumen] = await executor
       .select()
       .from(schema.caja_turnos_resumen)
       .where(eq(schema.caja_turnos_resumen.caja_turno_id, cajaTurnoId))
     return resumen || null
   },
 
-  async getVentasTurno(cajaTurnoId) {
-    return db
+  async getVentasTurno(cajaTurnoId, executor = db) {
+    return executor
       .select({
         id: schema.ventas.id,
         serie: schema.ventas.serie,
@@ -441,8 +441,8 @@ const cajasRepository = {
       .where(eq(schema.ventas.caja_turno_id, cajaTurnoId))
   },
 
-  async getTotalesPagosVentasTurno(cajaTurnoId) {
-    return db
+  async getTotalesPagosVentasTurno(cajaTurnoId, executor = db) {
+    return executor
       .select({
         metodo_pago_id: schema.ventas_pagos.metodo_pago_id,
         total: sql`COALESCE(SUM(${schema.ventas_pagos.monto}), 0)`
@@ -476,8 +476,8 @@ const cajasRepository = {
     return rows[0] || { cantidad: 0, total: 0 }
   },
 
-  async getTotalesMovimientosCaja(cajaTurnoId) {
-    return db
+  async getTotalesMovimientosCaja(cajaTurnoId, executor = db) {
+    return executor
       .select({
         tipo: schema.caja_movimientos.tipo_movimiento,
         total: sql`COALESCE(SUM(${schema.caja_movimientos.monto_total}), 0)`

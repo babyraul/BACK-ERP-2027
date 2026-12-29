@@ -682,21 +682,21 @@ const cajasService = {
     let moneda_010 = 0
 
     if (arqueo && typeof arqueo === 'object') {
-      billete_200 = parseInt(arqueo.billete_200 || 0, 10) || 0
-      billete_100 = parseInt(arqueo.billete_100 || 0, 10) || 0
-      billete_50 = parseInt(arqueo.billete_50 || 0, 10) || 0
-      billete_20 = parseInt(arqueo.billete_20 || 0, 10) || 0
-      billete_10 = parseInt(arqueo.billete_10 || 0, 10) || 0
-      moneda_5 = parseInt(arqueo.moneda_5 || 0, 10) || 0
-      moneda_2 = parseInt(arqueo.moneda_2 || 0, 10) || 0
-      moneda_1 = parseInt(arqueo.moneda_1 || 0, 10) || 0
-      moneda_050 = parseInt(arqueo.moneda_050 || 0, 10) || 0
-      moneda_020 = parseInt(arqueo.moneda_020 || 0, 10) || 0
-      moneda_010 = parseInt(arqueo.moneda_010 || 0, 10) || 0
+      billete_200 = Math.max(0, parseInt(arqueo.billete_200 || 0, 10) || 0)
+      billete_100 = Math.max(0, parseInt(arqueo.billete_100 || 0, 10) || 0)
+      billete_50 = Math.max(0, parseInt(arqueo.billete_50 || 0, 10) || 0)
+      billete_20 = Math.max(0, parseInt(arqueo.billete_20 || 0, 10) || 0)
+      billete_10 = Math.max(0, parseInt(arqueo.billete_10 || 0, 10) || 0)
+      moneda_5 = Math.max(0, parseInt(arqueo.moneda_5 || 0, 10) || 0)
+      moneda_2 = Math.max(0, parseInt(arqueo.moneda_2 || 0, 10) || 0)
+      moneda_1 = Math.max(0, parseInt(arqueo.moneda_1 || 0, 10) || 0)
+      moneda_050 = Math.max(0, parseInt(arqueo.moneda_050 || 0, 10) || 0)
+      moneda_020 = Math.max(0, parseInt(arqueo.moneda_020 || 0, 10) || 0)
+      moneda_010 = Math.max(0, parseInt(arqueo.moneda_010 || 0, 10) || 0)
     } else if (Array.isArray(conteos)) {
       conteos.forEach((c) => {
         const val = Number(c.denominacion || c.valor || 0)
-        const cant = parseInt(c.cantidad || 0, 10) || 0
+        const cant = Math.max(0, parseInt(c.cantidad || 0, 10) || 0)
         if (val === 200) billete_200 = cant
         else if (val === 100) billete_100 = cant
         else if (val === 50) billete_50 = cant
@@ -712,16 +712,29 @@ const cajasService = {
     }
 
     return db.transaction(async (tx) => {
-      if (typeof tx.execute === 'function') {
-        await tx.execute(sql`SELECT id FROM caja_turnos WHERE id = ${cajaTurnoId} FOR UPDATE`)
+      const [turnoLocked] = await tx
+        .select({
+          id: schema.caja_turnos.id,
+          estado: schema.caja_turnos.estado,
+          branch_id: schema.caja_turnos.branch_id
+        })
+        .from(schema.caja_turnos)
+        .where(eq(schema.caja_turnos.id, cajaTurnoId))
+        .for('update')
+        .limit(1)
+
+      if (!turnoLocked || turnoLocked.estado !== 'ABIERTA') {
+        const error = new Error('No se pueden registrar movimientos en un turno cerrado.')
+        error.statusCode = 400
+        throw error
       }
 
       const [resumenTurno, movsPrevios] = await Promise.all([
-        cajasRepository.getResumenTurno(cajaTurnoId),
-        cajasRepository.getTotalesMovimientosCaja(cajaTurnoId)
+        cajasRepository.getResumenTurno(cajaTurnoId, tx),
+        cajasRepository.getTotalesMovimientosCaja(cajaTurnoId, tx)
       ])
       const aperturaEfectivo = Number(resumenTurno?.monto_apertura || 0)
-      const [ventasEfectivo] = await db
+      const [ventasEfectivo] = await tx
         .select({ total: sql`COALESCE(SUM(${schema.ventas_pagos.monto}), 0)` })
         .from(schema.ventas_pagos)
         .innerJoin(schema.ventas, eq(schema.ventas_pagos.venta_id, schema.ventas.id))
@@ -872,11 +885,11 @@ const cajasService = {
       }
 
       const [resumenTurno, movsPrevios] = await Promise.all([
-        cajasRepository.getResumenTurno(turno.id),
-        cajasRepository.getTotalesMovimientosCaja(turno.id)
+        cajasRepository.getResumenTurno(turno.id, tx),
+        cajasRepository.getTotalesMovimientosCaja(turno.id, tx)
       ])
       const aperturaEfectivo = Number(resumenTurno?.monto_apertura || 0)
-      const [ventasEfectivo] = await db
+      const [ventasEfectivo] = await tx
         .select({ total: sql`COALESCE(SUM(${schema.ventas_pagos.monto}), 0)` })
         .from(schema.ventas_pagos)
         .innerJoin(schema.ventas, eq(schema.ventas_pagos.venta_id, schema.ventas.id))
