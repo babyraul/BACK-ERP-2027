@@ -78,6 +78,7 @@ const CATALOGO_OFICIAL_ESPECIALES = [
   { modulos: ['VENTAS', 'VENDER'], codigo: 'vender.ver_precio_costo', nombre: 'Ver Precio Costo', descripcion: 'Permite visualizar el tag de precio de costo del producto en el carrito de Vender (R240)' },
   { modulos: ['VENTAS', 'VENDER'], codigo: 'vender.imprimir_preventa', nombre: 'Imprimir Preventa', descripcion: 'Permite imprimir la pre-venta en formato A4 o Ticket antes de finalizar la venta (R240)' },
   { modulos: ['VENTAS', 'VENDER'], codigo: 'vender.vender_credito', nombre: 'Puede Vender al Crédito', descripcion: 'Habilita el método de pago Crédito en el flujo de venta (R240)' },
+  { modulos: ['VENTAS', 'VENDER'], codigo: 'vender.aplicar_descuento', nombre: 'Aplicar Descuento', descripcion: 'Permite aplicar o modificar descuentos por ítem en la vista de Pagar (R240)' },
   { modulos: ['GESPREVENTAS'], codigo: 'gespreventas.exigir_eliminacion_con_codigo', nombre: 'Exigir eliminación con código', descripcion: 'Exige ingresar un código de seguridad para confirmar la anulación/eliminación lógica de pre-ventas (R219)' }
 ]
 
