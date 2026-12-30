@@ -73,6 +73,11 @@ const CATALOGO_OFICIAL_ESPECIALES = [
   { modulos: ['CUECOBRAR'], codigo: 'cuecobrar.extornar', nombre: 'Extornar cobros CxC', descripcion: 'Permite anular/extornar cobros registrados con trazabilidad contable' },
   { modulos: ['CUECOBRAR'], codigo: 'cuecobrar.cobrar_en_caja_turno', nombre: 'Cobrar CxC en Caja POS', descripcion: 'Permite usar destino_fondo = CAJA_TURNO para ingresar cobros de crédito en Caja POS' },
   { modulos: ['VENTAS', 'VENDER'], codigo: 'ventas.aplicar_tarifa_sin_minimo', nombre: 'Aplicar tarifa mayor/especial sin cantidad mínima', descripcion: 'Permite aplicar manualmente precio_mayor o precio_especial por debajo de la cantidad mínima configurada (R208)' },
+  { modulos: ['VENTAS', 'VENDER'], codigo: 'vender.modificar_precio_venta', nombre: 'Modificar Precio Venta', descripcion: 'Permite modificar la columna de precio unitario del producto en Vender y Pagar (R240)' },
+  { modulos: ['VENTAS', 'VENDER'], codigo: 'vender.modificar_precio_final', nombre: 'Modificar Precio Final', descripcion: 'Permite modificar la columna total de la venta del producto en Vender y Pagar (R240)' },
+  { modulos: ['VENTAS', 'VENDER'], codigo: 'vender.ver_precio_costo', nombre: 'Ver Precio Costo', descripcion: 'Permite visualizar el tag de precio de costo del producto en el carrito de Vender (R240)' },
+  { modulos: ['VENTAS', 'VENDER'], codigo: 'vender.imprimir_preventa', nombre: 'Imprimir Preventa', descripcion: 'Permite imprimir la pre-venta en formato A4 o Ticket antes de finalizar la venta (R240)' },
+  { modulos: ['VENTAS', 'VENDER'], codigo: 'vender.vender_credito', nombre: 'Puede Vender al Crédito', descripcion: 'Habilita el método de pago Crédito en el flujo de venta (R240)' },
   { modulos: ['GESPREVENTAS'], codigo: 'gespreventas.exigir_eliminacion_con_codigo', nombre: 'Exigir eliminación con código', descripcion: 'Exige ingresar un código de seguridad para confirmar la anulación/eliminación lógica de pre-ventas (R219)' }
 ]
 
