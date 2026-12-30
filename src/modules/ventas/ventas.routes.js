@@ -18,6 +18,11 @@ async function ventasRoutes(fastify) {
   // 1. Listar ventas con filtros y paginación defensiva
   fastify.get('/', ventasController.listar)
 
+  // 1B. Consultar descuento predefinido vigente por presentación (R243)
+  fastify.get('/descuentos-predefinidos/:presentacionId', {
+    config: { permission: ['vender.ver', 'ventas.ver', 'facturacion.ver', 'listventas.ver'] }
+  }, ventasController.obtenerDescuentoPredefinido)
+
   // 2. Obtener detalle completo de la venta
   fastify.get('/:id', ventasController.obtenerPorId)
 
