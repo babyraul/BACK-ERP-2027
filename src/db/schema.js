@@ -728,6 +728,7 @@ const presentaciones = (0, import_pg_core.pgTable)("presentaciones", {
   fecha_inicio_descuento: (0, import_pg_core.timestamp)("fecha_inicio_descuento", { withTimezone: true, mode: "string" }),
   fecha_fin_descuento: (0, import_pg_core.timestamp)("fecha_fin_descuento", { withTimezone: true, mode: "string" }),
   margen_minimo_porcentaje: (0, import_pg_core.numeric)("margen_minimo_porcentaje", { precision: 6, scale: 2 }).default("0"),
+  imagen_url: (0, import_pg_core.text)("imagen_url"),
   activo: (0, import_pg_core.boolean)("activo").default(true),
   sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
   created_at: (0, import_pg_core.timestamp)("created_at", { withTimezone: true, mode: "string" }).defaultNow(),

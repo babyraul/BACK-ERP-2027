@@ -500,6 +500,39 @@ const productosRepository = {
       .orderBy(...PRODUCTOS_DESC_ORDER, asc(schema.presentaciones.multiplica_por))
       .limit(limit)
       .offset(offset)
+  },
+
+  async getPresentacionById(presentacionId, productoId) {
+    const [row] = await db
+      .select()
+      .from(schema.presentaciones)
+      .where(
+        and(
+          eq(schema.presentaciones.id, presentacionId),
+          eq(schema.presentaciones.producto_uuid, productoId)
+        )
+      )
+      .limit(1)
+    return row || null
+  },
+
+  async updatePresentacionImagen(presentacionId, imagenUrl) {
+    const [updated] = await db
+      .update(schema.presentaciones)
+      .set({ imagen_url: imagenUrl, updated_at: sql`now()` })
+      .where(eq(schema.presentaciones.id, presentacionId))
+      .returning()
+    return updated || null
+  },
+
+  async getEmpresaRucById(empresaId) {
+    if (!empresaId) return null
+    const [empresa] = await db
+      .select({ ruc: schema.empresas.ruc })
+      .from(schema.empresas)
+      .where(eq(schema.empresas.id, empresaId))
+      .limit(1)
+    return empresa?.ruc || null
   }
 }
 
