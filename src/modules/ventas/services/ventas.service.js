@@ -74,6 +74,7 @@ const ventasService = {
         cantidad: toVolumenVisual(it.cantidad, factorVolumen),
         cantidad_raw: Number(it.cantidad || 0),
         stock_actual_vigente: stockVigente,
+        stock_base: saldoBaseVisual,
         combo_detalles: comboDetallesVentaMap[it.id] || []
       }
     })

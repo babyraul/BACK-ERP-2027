@@ -4,13 +4,15 @@ const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const { eq, and, sql, inArray } = require('drizzle-orm')
 const preventasRepository = require('../repositories/preventas.repository')
+const ventasRepository = require('../repositories/ventas.repository')
 const clientesService = require('../../clientes/services/clientes.service')
 const { validarProductoParaVenta } = require('../../productos/services/productos.domain')
 const { calcularTotalesVenta } = require('../../../utils/Operaciones')
 const {
   getFactores,
   toVolumenInt,
-  toVolumenVisual
+  toVolumenVisual,
+  calcularStockPresentacion
 } = require('../../../utils/factores')
 
 const isUUID = (str) =>
@@ -42,11 +44,11 @@ const preventasService = {
     })
   },
 
-  // Obtener detalle completo de una preventa (con desglose de combos)
-  async obtenerPreventaPorId(id) {
+  // Obtener detalle completo de una preventa (con desglose de combos y aislamiento RLS)
+  async obtenerPreventaPorId(id, { branchId = null, esSuperAdmin = false } = {}) {
     const { factorPrecio, factorVolumen } = await getFactores()
 
-    const preventa = await preventasRepository.getPreventaById(id, factorPrecio)
+    const preventa = await preventasRepository.getPreventaById(id, factorPrecio, { branchId, esSuperAdmin })
     if (!preventa) {
       const error = new Error('Preventa no encontrada')
       error.statusCode = 404
@@ -55,15 +57,31 @@ const preventasService = {
 
     const rawItems = await preventasRepository.getDetallePreventa(id, factorPrecio)
     const detalleIds = rawItems.map((it) => it.id).filter(Boolean)
+    const prodIds = [...new Set(rawItems.map((it) => it.producto_id).filter(isUUID))]
 
-    const comboDetallesMap = await preventasRepository.getComboDetallesByPreventaDetalleIds(detalleIds, factorVolumen)
+    const [comboDetallesMap, stockBaseMap] = await Promise.all([
+      preventasRepository.getComboDetallesByPreventaDetalleIds(detalleIds, factorVolumen),
+      prodIds.length > 0 && typeof ventasRepository.getStockBaseByProdIds === 'function'
+        ? ventasRepository.getStockBaseByProdIds(prodIds, preventa.branch_id || branchId)
+        : Promise.resolve({})
+    ])
 
-    const items = rawItems.map((it) => ({
-      ...it,
-      cantidad: toVolumenVisual(it.cantidad, factorVolumen),
-      cantidad_raw: Number(it.cantidad || 0),
-      combo_detalles: comboDetallesMap[it.id] || []
-    }))
+    const items = rawItems.map((it) => {
+      const hasStockMap = stockBaseMap && Object.prototype.hasOwnProperty.call(stockBaseMap, it.producto_id)
+      const stockBaseVisual = hasStockMap ? toVolumenVisual(stockBaseMap[it.producto_id], factorVolumen) : undefined
+      const multiplicaPor = Math.max(1, Number(it.multiplica_por || 1))
+      const stockActualPres = stockBaseVisual !== undefined && !it.es_combo
+        ? calcularStockPresentacion(stockBaseVisual, multiplicaPor)
+        : undefined
+      return {
+        ...it,
+        cantidad: toVolumenVisual(it.cantidad, factorVolumen),
+        cantidad_raw: Number(it.cantidad || 0),
+        ...(stockBaseVisual !== undefined ? { stock_base: stockBaseVisual } : {}),
+        ...(stockActualPres !== undefined ? { stock_actual: stockActualPres } : {}),
+        combo_detalles: comboDetallesMap[it.id] || []
+      }
+    })
 
     return {
       ...preventa,
@@ -80,8 +98,7 @@ const preventasService = {
       tipo_documento, // 'factura', 'boleta', 'vale'
       placa,
       alias,
-      items = [],
-      total = 0
+      items = []
     } = payload
 
     if (!items || items.length === 0) {
@@ -96,15 +113,36 @@ const preventasService = {
       throw error
     }
 
-    // Obtener turno activo si existe
+    // Obtener turno activo del usuario en la sucursal
     const [turnoActivo] = await db
       .select({ id: schema.caja_turnos.id })
       .from(schema.caja_turnos)
-      .where(and(eq(schema.caja_turnos.branch_id, branchId), eq(schema.caja_turnos.estado, 'ABIERTA')))
+      .where(
+        and(
+          eq(schema.caja_turnos.branch_id, branchId),
+          eq(schema.caja_turnos.usuario_id, usuarioId),
+          eq(schema.caja_turnos.estado, 'ABIERTA')
+        )
+      )
       .limit(1)
 
+    const tipoDocNorm = String(tipo_documento || 'vale').trim().toLowerCase()
     const tipoComprobanteId =
-      tipo_documento === 'factura' ? '01' : tipo_documento === 'boleta' ? '03' : 'VL'
+      (tipoDocNorm === 'factura' || tipoDocNorm === '01')
+        ? '01'
+        : (tipoDocNorm === 'boleta' || tipoDocNorm === '03')
+          ? '03'
+          : 'VL'
+
+    const empresaIdResuelta = empresaId || (await ventasRepository.getEmpresaIdByBranch(branchId))
+    if (tipoComprobanteId === 'VL' && empresaIdResuelta) {
+      const ocultarBotonVale = await ventasRepository.verificarConfiguracionEmpresa(empresaIdResuelta, 'VENTAS_OCULTAR_BOTON_VALE')
+      if (ocultarBotonVale) {
+        const error = new Error('Esta empresa tiene deshabilitada la emisión de vales (R234).')
+        error.statusCode = 403
+        throw error
+      }
+    }
 
     const { factorPrecio, factorVolumen } = await getFactores()
 
@@ -112,16 +150,20 @@ const preventasService = {
       let resolvedClienteId = isUUID(cliente_id) ? cliente_id : null
       let clienteResuelto = null
       if ((!resolvedClienteId || resolvedClienteId === ZERO_UUID) && cliente_nuevo) {
-        clienteResuelto = await clientesService.resolverOCrearCliente(tx, cliente_nuevo, { empresaId })
+        clienteResuelto = await clientesService.resolverOCrearCliente(tx, cliente_nuevo, { empresaId: empresaIdResuelta })
         if (clienteResuelto?.id) {
           resolvedClienteId = clienteResuelto.id
         }
       }
 
-      // Pre-cargar tipo_tributo de BD para productos si no vienen explícitos
+      // Pre-cargar tipo_tributo de BD para productos filtrando por empresa_id (R01/R02)
       const prodIds = items.map((i) => i.producto_id).filter(isUUID)
       let prodsMap = {}
       if (prodIds.length > 0) {
+        const prodConds = [inArray(schema.productos.id, prodIds)]
+        if (empresaIdResuelta) {
+          prodConds.push(eq(schema.productos.empresa_id, empresaIdResuelta))
+        }
         const prodsDb = await tx
           .select({
             id: schema.productos.id,
@@ -133,7 +175,7 @@ const preventasService = {
             es_facturable: schema.productos.es_facturable
           })
           .from(schema.productos)
-          .where(inArray(schema.productos.id, prodIds))
+          .where(and(...prodConds))
         prodsDb.forEach((p) => {
           prodsMap[p.id] = {
             id: p.id,
@@ -148,9 +190,31 @@ const preventasService = {
       }
 
       for (const item of items) {
-        if (item.producto_id && isUUID(item.producto_id)) {
-          validarProductoParaVenta(prodsMap[item.producto_id], tipoComprobanteId)
+        if (!item.producto_id || !isUUID(item.producto_id) || !prodsMap[item.producto_id]) {
+          const error = new Error('Uno o más productos no existen o no pertenecen a esta empresa (R01).')
+          error.statusCode = 422
+          throw error
         }
+        const cantRaw = Number(item.cantidad)
+        const precioRaw = Number(item.precio_unitario ?? item.precio ?? 0)
+        const descRaw = Number(item.descuento ?? 0)
+        const isGrat = Boolean(item.gratuito || item.es_gratuito)
+        if (!Number.isFinite(cantRaw) || cantRaw <= 0) {
+          const error = new Error('La cantidad de cada ítem debe ser mayor a 0.')
+          error.statusCode = 422
+          throw error
+        }
+        if (!Number.isFinite(precioRaw) || precioRaw < 0 || !Number.isFinite(descRaw) || descRaw < 0) {
+          const error = new Error('No se permiten precios o descuentos negativos en la preventa.')
+          error.statusCode = 422
+          throw error
+        }
+        if (!isGrat && cantRaw * precioRaw > 0 && descRaw >= cantRaw * precioRaw) {
+          const error = new Error('El descuento debe ser menor al importe bruto del producto.')
+          error.statusCode = 422
+          throw error
+        }
+        validarProductoParaVenta(prodsMap[item.producto_id], tipoComprobanteId)
       }
 
       // Calcular bases fiscales mediante la utilidad centralizada Operaciones.js
@@ -167,7 +231,7 @@ const preventasService = {
       const exoneradasTotalCalc = totalesCalc.exonerado
       const inafectasTotalCalc = totalesCalc.inafecto
 
-      const totalVisual = Number(total || 0) > 0 ? Number(total) : totalesCalc.total
+      const totalVisual = totalesCalc.total
 
       const gravadasInt = Math.round(gravadasTotalCalc * factorPrecio)
       const exoneradasInt = Math.round(exoneradasTotalCalc * factorPrecio)
@@ -220,10 +284,13 @@ const preventasService = {
 
         const cantInt = toVolumenInt(item.cantVisual, factorVolumen)
         const precioInt = Math.round(item.precioVisual * factorPrecio)
+        const descInt = Math.round((item.isGratuito ? 0 : Number(item.descVisual || 0)) * factorPrecio)
         const itemTotalInt = Math.round(item.itemTotalVisual * factorPrecio)
         const itemSubtotalInt = Math.round(item.itemSubtotalVisual * factorPrecio)
         const itemIgvInt = Math.round(item.itemIgvVisual * factorPrecio)
         const tarifaAplicada = String(item.tarifa_aplicada || item.tarifa || 'MENOR').trim().toUpperCase() || 'MENOR'
+        const afectacionNum = item.afectacionNum || parseInt(String(item.tipo_afectacion_igv || '10'), 10) || 10
+        const isGratDetalle = Boolean(item.isGratuito || item.gratuito || item.es_gratuito)
 
         const [nuevoDetalle] = await tx
           .insert(schema.detalle_pre_ventas)
@@ -236,7 +303,13 @@ const preventasService = {
             tarifa_aplicada: tarifaAplicada,
             subtotal: itemSubtotalInt,
             igv: itemIgvInt,
-            total: itemTotalInt
+            total: itemTotalInt,
+            descuento: isGratDetalle ? 0 : descInt,
+            descuento_origen: String(item.descuento_origen || 'MANUAL').toUpperCase().slice(0, 30),
+            descuento_tipo: String(item.descuento_tipo || 'MONTO').toUpperCase().slice(0, 20),
+            descuento_motivo: item.descuento_motivo ? String(item.descuento_motivo).trim().slice(0, 300) : null,
+            tipo_afectacion_igv: afectacionNum,
+            gratuito: isGratDetalle
           })
           .returning()
 
@@ -295,22 +368,18 @@ const preventasService = {
     })
   },
 
-  // Actualizar preventa existente
-  async actualizarPreventa(id, payload, { empresaId = null } = {}) {
+  // Actualizar preventa existente (con aislamiento RLS y homologación fiscal Operaciones.js)
+  async actualizarPreventa(id, payload, { empresaId = null, branchId = null, esSuperAdmin = false } = {}) {
     const {
       cliente_id,
       cliente_nuevo,
       tipo_documento,
       placa,
       alias,
-      items = [],
-      total = 0
+      items = []
     } = payload
 
-    const [existente] = await db
-      .select()
-      .from(schema.pre_ventas)
-      .where(eq(schema.pre_ventas.id, id))
+    const existente = await preventasRepository.getRawPreventaById(id, { branchId, esSuperAdmin })
 
     if (!existente) {
       const error = new Error('Preventa no encontrada para actualizar')
@@ -318,14 +387,42 @@ const preventasService = {
       throw error
     }
 
-    if (existente.estado === 'PROCESADA') {
+    const estadoExistente = String(existente.estado || '').toUpperCase()
+    if (estadoExistente === 'PROCESADA' || estadoExistente === 'PROCESADO') {
       const error = new Error('No se puede editar una preventa que ya fue PROCESADA')
       error.statusCode = 400
       throw error
     }
+    if (estadoExistente === 'ANULADO' || estadoExistente === 'CANCELADA') {
+      const error = new Error('No se puede editar una preventa que ya fue ANULADA')
+      error.statusCode = 400
+      throw error
+    }
+    if (!Array.isArray(items) || items.length === 0) {
+      const error = new Error('La preventa debe contener al menos un producto')
+      error.statusCode = 400
+      throw error
+    }
 
+    const tipoDocAct = String(tipo_documento || '').trim().toLowerCase()
     const tipoComprobanteId =
-      tipo_documento === 'factura' ? '01' : tipo_documento === 'boleta' ? '03' : tipo_documento === 'vale' ? 'VL' : (existente.tipo_comprobante_id || 'VL')
+      (tipoDocAct === 'factura' || tipoDocAct === '01')
+        ? '01'
+        : (tipoDocAct === 'boleta' || tipoDocAct === '03')
+          ? '03'
+          : (tipoDocAct === 'vale' || tipoDocAct === 'vl')
+            ? 'VL'
+            : (existente.tipo_comprobante_id || 'VL')
+
+    const empresaIdResuelta = empresaId || (await ventasRepository.getEmpresaIdByBranch(existente.branch_id || branchId))
+    if (tipoComprobanteId === 'VL' && empresaIdResuelta) {
+      const ocultarBotonVale = await ventasRepository.verificarConfiguracionEmpresa(empresaIdResuelta, 'VENTAS_OCULTAR_BOTON_VALE')
+      if (ocultarBotonVale) {
+        const error = new Error('Esta empresa tiene deshabilitada la emisión de vales (R234).')
+        error.statusCode = 403
+        throw error
+      }
+    }
 
     const { factorPrecio, factorVolumen } = await getFactores()
 
@@ -335,17 +432,21 @@ const preventasService = {
     await db.transaction(async (tx) => {
       let resolvedClienteId = isUUID(cliente_id) ? cliente_id : null
       if ((!resolvedClienteId || resolvedClienteId === ZERO_UUID) && cliente_nuevo) {
-        clienteResuelto = await clientesService.resolverOCrearCliente(tx, cliente_nuevo, { empresaId })
+        clienteResuelto = await clientesService.resolverOCrearCliente(tx, cliente_nuevo, { empresaId: empresaIdResuelta })
         if (clienteResuelto?.id) {
           resolvedClienteId = clienteResuelto.id
         }
       }
       finalClienteId = resolvedClienteId || existente.cliente_id || null
 
-      // Pre-cargar tipo_tributo de BD para productos si no vienen explícitos
+      // Pre-cargar tipo_tributo de BD filtrando por empresa_id (R01/R02)
       const prodIds = items.map((i) => i.producto_id || i.id).filter(isUUID)
       let prodsMap = {}
       if (prodIds.length > 0) {
+        const prodConds = [inArray(schema.productos.id, prodIds)]
+        if (empresaIdResuelta) {
+          prodConds.push(eq(schema.productos.empresa_id, empresaIdResuelta))
+        }
         const prodsDb = await tx
           .select({
             id: schema.productos.id,
@@ -357,7 +458,7 @@ const preventasService = {
             es_facturable: schema.productos.es_facturable
           })
           .from(schema.productos)
-          .where(inArray(schema.productos.id, prodIds))
+          .where(and(...prodConds))
         prodsDb.forEach((p) => {
           prodsMap[p.id] = {
             id: p.id,
@@ -373,68 +474,51 @@ const preventasService = {
 
       for (const item of items) {
         const prodId = item.producto_id || item.id
-        if (prodId && isUUID(prodId)) {
-          validarProductoParaVenta(prodsMap[prodId], tipoComprobanteId)
+        if (!prodId || !isUUID(prodId) || !prodsMap[prodId]) {
+          const error = new Error('Uno o más productos no existen o no pertenecen a esta empresa (R01).')
+          error.statusCode = 422
+          throw error
         }
+        const cantRaw = Number(item.cantidad)
+        const precioRaw = Number(item.precio_unitario ?? item.precio ?? 0)
+        const descRaw = Number(item.descuento ?? 0)
+        const isGrat = Boolean(item.gratuito || item.es_gratuito)
+        if (!Number.isFinite(cantRaw) || cantRaw <= 0) {
+          const error = new Error('La cantidad de cada ítem debe ser mayor a 0.')
+          error.statusCode = 422
+          throw error
+        }
+        if (!Number.isFinite(precioRaw) || precioRaw < 0 || !Number.isFinite(descRaw) || descRaw < 0) {
+          const error = new Error('No se permiten precios o descuentos negativos en la preventa.')
+          error.statusCode = 422
+          throw error
+        }
+        if (!isGrat && cantRaw * precioRaw > 0 && descRaw >= cantRaw * precioRaw) {
+          const error = new Error('El descuento debe ser menor al importe bruto del producto.')
+          error.statusCode = 422
+          throw error
+        }
+        validarProductoParaVenta(prodsMap[prodId], tipoComprobanteId)
       }
 
-      let gravadasTotalCalc = 0
-      let exoneradasTotalCalc = 0
-      let inafectasTotalCalc = 0
-      let igvTotalCalc = 0
-
-      const itemsProcesados = items.map((item) => {
+      // R15: Reutilizar Operaciones.js (calcularTotalesVenta) para evitar deriva y soportar ICBPER / gratuitas
+      const itemsConAfectacion = items.map((item) => {
         const prodId = item.producto_id || item.id
-        const cantVisual = Number(item.cantidad || 1)
-        const precioVisual = Number(item.precio_unitario || item.precio || 0)
-        const descVisual = Number(item.descuento || 0)
-        const isGratuito = Boolean(item.gratuito || item.es_gratuito)
-
-        const afectacionRaw = String(item.tipo_afectacion_igv || prodsMap[prodId]?.tipo_tributo || '10').trim()
-        const afectacionNum = parseInt(afectacionRaw, 10) || 10
-
-        let itemSubtotalVisual
-        let itemIgvVisual
-        let itemTotalVisual
-
-        if (isGratuito || (afectacionNum >= 11 && afectacionNum <= 16) || afectacionNum === 21 || (afectacionNum >= 31 && afectacionNum <= 37)) {
-          itemTotalVisual = 0
-          itemSubtotalVisual = 0
-          itemIgvVisual = 0
-        } else if (afectacionNum === 20) {
-          itemTotalVisual = Math.max(0, Number((cantVisual * precioVisual - descVisual).toFixed(2)))
-          itemSubtotalVisual = itemTotalVisual
-          itemIgvVisual = 0
-          exoneradasTotalCalc += itemSubtotalVisual
-        } else if (afectacionNum === 30 || afectacionNum === 40) {
-          itemTotalVisual = Math.max(0, Number((cantVisual * precioVisual - descVisual).toFixed(2)))
-          itemSubtotalVisual = itemTotalVisual
-          itemIgvVisual = 0
-          inafectasTotalCalc += itemSubtotalVisual
-        } else {
-          itemTotalVisual = Math.max(0, Number((cantVisual * precioVisual - descVisual).toFixed(2)))
-          itemSubtotalVisual = Number((itemTotalVisual / 1.18).toFixed(2))
-          itemIgvVisual = Number((itemTotalVisual - itemSubtotalVisual).toFixed(2))
-          gravadasTotalCalc += itemSubtotalVisual
-          igvTotalCalc += itemIgvVisual
-        }
-
         return {
           ...item,
           prodId,
-          cantVisual,
-          precioVisual,
-          descVisual,
-          afectacionNum,
-          itemTotalVisual,
-          itemSubtotalVisual,
-          itemIgvVisual
+          tipo_afectacion_igv: item.tipo_afectacion_igv || prodsMap[prodId]?.tipo_tributo || '10'
         }
       })
 
-      const totalVisual = Number(total || 0) > 0
-        ? Number(total)
-        : Number((gravadasTotalCalc + igvTotalCalc + exoneradasTotalCalc + inafectasTotalCalc).toFixed(2))
+      const totalesCalc = calcularTotalesVenta(itemsConAfectacion)
+      const itemsProcesados = totalesCalc.itemsProcesados
+
+      const gravadasTotalCalc = totalesCalc.gravado
+      const exoneradasTotalCalc = totalesCalc.exonerado
+      const inafectasTotalCalc = totalesCalc.inafecto
+      const igvTotalCalc = totalesCalc.igv
+      const totalVisual = totalesCalc.total
 
       const gravadasInt = Math.round(gravadasTotalCalc * factorPrecio)
       const exoneradasInt = Math.round(exoneradasTotalCalc * factorPrecio)
@@ -501,10 +585,13 @@ const preventasService = {
 
           const cantInt = toVolumenInt(item.cantVisual, factorVolumen)
           const precioInt = Math.round(item.precioVisual * factorPrecio)
+          const descInt = Math.round((item.gratuito || item.es_gratuito ? 0 : Number(item.descVisual || 0)) * factorPrecio)
           const itemTotalInt = Math.round(item.itemTotalVisual * factorPrecio)
           const itemSubtotalInt = Math.round(item.itemSubtotalVisual * factorPrecio)
           const itemIgvInt = Math.round(item.itemIgvVisual * factorPrecio)
           const tarifaAplicada = String(item.tarifa_aplicada || item.tarifa || 'MENOR').trim().toUpperCase() || 'MENOR'
+          const afectacionNum = item.afectacionNum || parseInt(String(item.tipo_afectacion_igv || '10'), 10) || 10
+          const isGratDetalle = Boolean(item.isGratuito || item.gratuito || item.es_gratuito)
 
           const [nuevoDetalle] = await tx
             .insert(schema.detalle_pre_ventas)
@@ -517,7 +604,13 @@ const preventasService = {
               tarifa_aplicada: tarifaAplicada,
               subtotal: itemSubtotalInt,
               igv: itemIgvInt,
-              total: itemTotalInt
+              total: itemTotalInt,
+              descuento: isGratDetalle ? 0 : descInt,
+              descuento_origen: String(item.descuento_origen || 'MANUAL').toUpperCase().slice(0, 30),
+              descuento_tipo: String(item.descuento_tipo || 'MONTO').toUpperCase().slice(0, 20),
+              descuento_motivo: item.descuento_motivo ? String(item.descuento_motivo).trim().slice(0, 300) : null,
+              tipo_afectacion_igv: afectacionNum,
+              gratuito: isGratDetalle
             })
             .returning()
 
@@ -591,7 +684,7 @@ const preventasService = {
     }
 
     const estadoActual = String(preventa.estado || '').toUpperCase()
-    if (estadoActual === 'PROCESADA') {
+    if (estadoActual === 'PROCESADA' || estadoActual === 'PROCESADO') {
       const error = new Error('No se puede anular una pre-venta que ya ha sido procesada/cobrada')
       error.statusCode = 400
       throw error

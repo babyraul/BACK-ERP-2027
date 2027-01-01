@@ -2351,7 +2351,7 @@ WHERE m.tipo = 'MENU'
 ON CONFLICT (codigo) DO NOTHING;
 
 -- ============================================================================
--- Catálogo Oficial de Permisos Especiales (53 entradas; 52 adicionales tras ON CONFLICT)
+-- Catálogo Oficial de Permisos Especiales (54 entradas; 53 adicionales tras ON CONFLICT)
 -- ============================================================================
 INSERT INTO permisos (modulo_id, codigo, nombre, descripcion)
 SELECT m.id, p.codigo, p.nombre, p.descripcion
@@ -2431,7 +2431,8 @@ FROM (
     ('VENDER', 'vender.ver_precio_costo', 'VER PRECIO COSTO', 'Permite visualizar el tag de precio de costo del producto en el carrito de Vender (R240)'),
     ('VENDER', 'vender.imprimir_preventa', 'IMPRIMIR PREVENTA', 'Permite imprimir la pre-venta en formato A4 o Ticket antes de finalizar la venta (R240)'),
     ('VENDER', 'vender.vender_credito', 'PUEDE VENDER AL CRÉDITO', 'Habilita el método de pago Crédito en el flujo de venta (R240)'),
-    ('VENDER', 'vender.aplicar_descuento', 'APLICAR DESCUENTO', 'Permite aplicar o modificar descuentos por ítem en la vista de Pagar (R240)')
+    ('VENDER', 'vender.aplicar_descuento', 'APLICAR DESCUENTO', 'Permite aplicar o modificar descuentos por ítem en la vista de Pagar (R240)'),
+    ('VENDER', 'ventas.aplicar_tarifa_sin_minimo', 'APLICAR TARIFA MAYOR/ESPECIAL SIN CANTIDAD MÍNIMA', 'Permite aplicar manualmente precio_mayor o precio_especial por debajo de la cantidad mínima configurada (R208)')
 ) AS p(mod_codigo, codigo, nombre, descripcion)
 INNER JOIN modulos m ON m.codigo = p.mod_codigo
 ON CONFLICT (codigo) DO NOTHING;
@@ -2455,3 +2456,10 @@ VALUES
 ('CAJA_CHICA_BLOQUEAR_BANCARIZACION', 'Bloquear egresos en efectivo >= S/ 2,000 en Caja Chica', 'CAJA_CHICA', 'Si está activo bloquea egresos en efectivo que superen el umbral de bancarización (R201)', true),
 ('CAJA_CHICA_PERMITIR_COBRO_CXC', 'Permitir ingresar cobranzas CxC hacia Caja Chica', 'CAJA_CHICA', 'Habilita destino_fondo = CAJA_CHICA en Cuentas por Cobrar (por defecto deshabilitado por R192)', true)
 ON CONFLICT (codigo) DO NOTHING;
+
+-- ============================================================================
+-- Cliente Genérico por Defecto (VARIOS)
+-- ============================================================================
+INSERT INTO clientes (id, tipo_documento_id, numero_documento, nombre_razon_social, empresa_id, estado_credito, descuento_porcentaje)
+VALUES ('00000000-0000-0000-0000-000000000000', '1', '99999999', 'VARIOS', NULL, 'NORMAL', 0)
+ON CONFLICT (id) DO NOTHING;

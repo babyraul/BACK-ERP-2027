@@ -2,7 +2,7 @@
 
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
-const { eq, ne, and, or, ilike, desc, sql, inArray } = require('drizzle-orm')
+const { eq, ne, and, or, isNull, ilike, desc, sql, inArray } = require('drizzle-orm')
 const { toVolumenVisual } = require('../../../utils/factores')
 
 /**
@@ -103,6 +103,8 @@ const ventasRepository = {
         pdf_url: schema.ventas.pdf_url,
         observacion_sunat: schema.ventas.observacion_sunat,
         observacion_venta: schema.ventas.observacion_venta,
+        orden_compra: schema.ventas.orden_compra,
+        guia_remision: schema.ventas.guia_remision,
         intentos_envio: schema.ventas.intentos_envio,
         fecha_vencimiento: schema.ventas.fecha_vencimiento,
         created_at: schema.ventas.created_at,
@@ -188,6 +190,8 @@ const ventasRepository = {
         cant_dias_credito: schema.cuentas_por_cobrar.cant_dias_credito,
         cant_cuotas: schema.cuentas_por_cobrar.cant_cuotas,
         observacion_venta: schema.ventas.observacion_venta,
+        orden_compra: schema.ventas.orden_compra,
+        guia_remision: schema.ventas.guia_remision,
         observacion_sunat: schema.ventas.observacion_sunat,
         intentos_envio: schema.ventas.intentos_envio,
         facturado: schema.ventas.facturado,
@@ -370,13 +374,34 @@ const ventasRepository = {
     return venta || null
   },
 
+  // Obtener datos fiscales y de descuento del cliente para validación en venta (aislado por empresa R01)
+  async getClienteFiscalInfo(clienteId, { empresaId = null, tx = null } = {}) {
+    const runner = tx || db
+    const conds = [eq(schema.clientes.id, clienteId)]
+    if (empresaId) {
+      conds.push(or(eq(schema.clientes.empresa_id, empresaId), isNull(schema.clientes.empresa_id)))
+    }
+    const [cli] = await runner
+      .select({
+        id: schema.clientes.id,
+        tipo_documento_id: schema.clientes.tipo_documento_id,
+        numero_documento: schema.clientes.numero_documento,
+        descuento_porcentaje: schema.clientes.descuento_porcentaje,
+        estado_credito: schema.clientes.estado_credito
+      })
+      .from(schema.clientes)
+      .where(and(...conds))
+      .limit(1)
+    return cli || null
+  },
+
   // Obtener empresa_id desde branch_id
   async getEmpresaIdByBranch(branchId) {
     if (!branchId) return null
     const [row] = await db
-      .select({ empresa_id: schema.branches.empresa_id })
-      .from(schema.branches)
-      .where(eq(schema.branches.id, branchId))
+      .select({ empresa_id: schema.sucursales.empresa_id })
+      .from(schema.sucursales)
+      .where(eq(schema.sucursales.id, branchId))
       .limit(1)
     return row?.empresa_id || null
   },

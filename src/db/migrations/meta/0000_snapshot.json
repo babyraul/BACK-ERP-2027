@@ -1,5 +1,5 @@
 {
-  "id": "f55c3cca-a0aa-4822-b45f-ead30a1a3364",
+  "id": "0adbdbad-e390-4bb1-ad58-e3664cfc01ec",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "version": "7",
   "dialect": "postgresql",
@@ -6619,6 +6619,47 @@
           "notNull": true,
           "default": 0
         },
+        "descuento": {
+          "name": "descuento",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "descuento_origen": {
+          "name": "descuento_origen",
+          "type": "varchar(30)",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "'MANUAL'"
+        },
+        "descuento_tipo": {
+          "name": "descuento_tipo",
+          "type": "varchar(20)",
+          "primaryKey": false,
+          "notNull": false,
+          "default": "'MONTO'"
+        },
+        "descuento_motivo": {
+          "name": "descuento_motivo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "tipo_afectacion_igv": {
+          "name": "tipo_afectacion_igv",
+          "type": "smallint",
+          "primaryKey": false,
+          "notNull": false,
+          "default": 10
+        },
+        "gratuito": {
+          "name": "gratuito",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "sincronizado": {
           "name": "sincronizado",
           "type": "boolean",
@@ -9444,6 +9485,12 @@
           "primaryKey": false,
           "notNull": false,
           "default": "'0'"
+        },
+        "imagen_url": {
+          "name": "imagen_url",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "activo": {
           "name": "activo",
@@ -12778,6 +12825,18 @@
         "observacion_venta": {
           "name": "observacion_venta",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "orden_compra": {
+          "name": "orden_compra",
+          "type": "varchar(100)",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "guia_remision": {
+          "name": "guia_remision",
+          "type": "varchar(100)",
           "primaryKey": false,
           "notNull": false
         },

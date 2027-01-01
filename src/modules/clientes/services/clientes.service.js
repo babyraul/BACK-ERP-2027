@@ -1,8 +1,38 @@
 'use strict'
 
-const { eq, and } = require('drizzle-orm')
+const { eq, and, or, isNull } = require('drizzle-orm')
 const schema = require('../../../db/schema')
 const clientesRepository = require('../repositories/clientes.repository')
+
+const CLIENTE_VARIOS_ID = '00000000-0000-0000-0000-000000000000'
+const ESTADOS_CREDITO_VALIDOS = new Set(['NORMAL', 'OBSERVADO', 'BLOQUEADO'])
+
+function createHttpError(message, statusCode = 400) {
+  const err = new Error(message)
+  err.statusCode = statusCode
+  return err
+}
+
+function validarDocumentoCliente(tipoDoc, numDoc) {
+  const tipo = String(tipoDoc || '').trim()
+  const num = String(numDoc || '').trim()
+
+  if (!num) {
+    throw createHttpError('El número de documento es obligatorio.', 400)
+  }
+  if (num === '99999999' || num === '00000000') {
+    throw createHttpError('El número de documento ingresado está reservado para el cliente del sistema (VARIOS).', 400)
+  }
+  if (tipo === '1' && !/^\d{8}$/.test(num)) {
+    throw createHttpError('El DNI debe contener exactamente 8 dígitos numéricos.', 400)
+  }
+  if (tipo === '6' && !/^(10|15|17|20)\d{9}$/.test(num)) {
+    throw createHttpError('El RUC debe tener 11 dígitos e iniciar con 10, 15, 17 o 20.', 400)
+  }
+  if (tipo !== '1' && tipo !== '6' && !/^[A-Za-z0-9-]{4,20}$/.test(num)) {
+    throw createHttpError('El número de documento debe tener entre 4 y 20 caracteres válidos.', 400)
+  }
+}
 
 const CLIENTE_SELECT_FIELDS = {
   id: schema.clientes.id,
@@ -28,13 +58,29 @@ const clientesService = {
     const nombre = String(clienteNuevo.nombre_razon_social || clienteNuevo.razonSocial || '').trim()
     if (!nombre) return null
 
+    const docConds = [
+      eq(schema.clientes.tipo_documento_id, tipoDoc),
+      eq(schema.clientes.numero_documento, numDoc)
+    ]
+    if (empresaId) {
+      docConds.push(or(eq(schema.clientes.empresa_id, empresaId), isNull(schema.clientes.empresa_id)))
+    }
+
     const [existente] = await txOrDb
       .select(CLIENTE_SELECT_FIELDS)
       .from(schema.clientes)
-      .where(and(eq(schema.clientes.tipo_documento_id, tipoDoc), eq(schema.clientes.numero_documento, numDoc)))
+      .where(and(...docConds))
       .limit(1)
 
-    if (existente) return existente
+    if (existente) {
+      if (String(existente.estado_credito || '').toUpperCase() === 'INACTIVO') {
+        throw createHttpError(
+          `El cliente con documento ${numDoc} se encuentra suspendido (inactivo). Reactívelo desde el módulo Clientes antes de operar.`,
+          409
+        )
+      }
+      return existente
+    }
 
     const direccion = String(clienteNuevo.direccion_1 || clienteNuevo.direccion || '').trim() || null
 
@@ -61,10 +107,19 @@ const clientesService = {
     const [concurrente] = await txOrDb
       .select(CLIENTE_SELECT_FIELDS)
       .from(schema.clientes)
-      .where(and(eq(schema.clientes.tipo_documento_id, tipoDoc), eq(schema.clientes.numero_documento, numDoc)))
+      .where(and(...docConds))
       .limit(1)
 
-    return concurrente || null
+    if (concurrente) {
+      if (String(concurrente.estado_credito || '').toUpperCase() === 'INACTIVO') {
+        throw createHttpError(
+          `El cliente con documento ${numDoc} se encuentra suspendido (inactivo). Reactívelo desde el módulo Clientes antes de operar.`,
+          409
+        )
+      }
+      return concurrente
+    }
+    return null
   },
 
   // Listar clientes con cálculo de saldo disponible y formateo de montos
@@ -106,36 +161,58 @@ const clientesService = {
   },
 
   // Crear cliente con validación de documento y conversión a enteros
-  async crearCliente(payload, { empresaId, esSuperAdmin }) {
+  async crearCliente(payload, { empresaId, esSuperAdmin = false }) {
     const tipoDoc = payload.tipo_documento_id ? String(payload.tipo_documento_id).trim() : '1'
     const numDoc = payload.numero_documento ? String(payload.numero_documento).trim() : ''
     const nombre = payload.nombre_razon_social ? String(payload.nombre_razon_social).trim() : ''
 
-    if (!numDoc) {
-      const error = new Error('El número de documento es obligatorio.')
-      error.statusCode = 400
-      throw error
-    }
+    validarDocumentoCliente(tipoDoc, numDoc)
     if (!nombre) {
-      const error = new Error('El nombre o razón social es obligatorio.')
-      error.statusCode = 400
-      throw error
+      throw createHttpError('El nombre o razón social es obligatorio.', 400)
     }
 
-    // Validar duplicado
-    const existing = await clientesRepository.findByDocumento(tipoDoc, numDoc)
+    const targetEmpresaId = esSuperAdmin
+      ? (payload.empresa_id || empresaId || null)
+      : (empresaId || null)
+
+    // Validar duplicado dentro de la empresa (R01/R02)
+    const existing = await clientesRepository.findByDocumento(tipoDoc, numDoc, { empresaId: targetEmpresaId })
     if (existing) {
-      const error = new Error(`Ya existe un cliente registrado con el documento ${numDoc}`)
-      error.statusCode = 400
-      throw error
+      const msg = String(existing.estado_credito || '').toUpperCase() === 'INACTIVO'
+        ? `Ya existe un cliente suspendido con el documento ${numDoc}. Puede activarlo usando "Mostrar inactivos".`
+        : `Ya existe un cliente registrado con el documento ${numDoc}`
+      throw createHttpError(msg, 400)
     }
 
-    const targetEmpresaId = !esSuperAdmin && empresaId ? empresaId : payload.empresa_id || null
+    // Validar parámetros de crédito opcionales
+    const rawLimite = payload.limite_credito !== undefined
+      ? Number(payload.limite_credito)
+      : payload.limite_credito_int !== undefined
+        ? Number(payload.limite_credito_int) / 100
+        : 0
+    if (!Number.isFinite(rawLimite) || rawLimite < 0) {
+      throw createHttpError('El límite de crédito no puede ser negativo.', 400)
+    }
+    const limiteCreditoInt = Math.round(rawLimite * 100)
 
-    // Convertir límite de crédito si viene en decimal a céntimos (x100)
-    const limiteCreditoInt = payload.limite_credito !== undefined
-      ? Math.round(Number(payload.limite_credito || 0) * 100)
-      : Math.round(Number(payload.limite_credito_int || 0))
+    const diasCredito = payload.dias_credito_pactado !== undefined && payload.dias_credito_pactado !== ''
+      ? Number(payload.dias_credito_pactado)
+      : 30
+    if (!Number.isFinite(diasCredito) || diasCredito < 0) {
+      throw createHttpError('Los días de crédito pactados no pueden ser negativos.', 400)
+    }
+
+    const cuotas = payload.cantidad_cuotas !== undefined && payload.cantidad_cuotas !== ''
+      ? Number(payload.cantidad_cuotas)
+      : 1
+    if (!Number.isFinite(cuotas) || cuotas < 1) {
+      throw createHttpError('La cantidad de cuotas debe ser al menos 1.', 400)
+    }
+
+    const estadoCredito = payload.estado_credito ? String(payload.estado_credito).trim().toUpperCase() : 'NORMAL'
+    if (!['NORMAL', 'OBSERVADO', 'BLOQUEADO'].includes(estadoCredito)) {
+      throw createHttpError('Estado de crédito inválido.', 400)
+    }
 
     const insertData = {
       tipo_documento_id: tipoDoc,
@@ -151,36 +228,60 @@ const clientesService = {
       telefono_2: payload.telefono_2 ? String(payload.telefono_2).trim() : null,
       telefono_3: payload.telefono_3 ? String(payload.telefono_3).trim() : null,
       empresa_id: targetEmpresaId,
-      limite_credito_int: limiteCreditoInt || 0,
+      limite_credito_int: limiteCreditoInt,
       saldo_utilizado_int: 0,
-      dias_credito_pactado: Number(payload.dias_credito_pactado) || 30,
-      cantidad_cuotas: Number(payload.cantidad_cuotas) || 1,
-      estado_credito: payload.estado_credito || 'NORMAL',
+      dias_credito_pactado: Math.round(diasCredito),
+      cantidad_cuotas: Math.round(cuotas),
+      estado_credito: estadoCredito,
       sincronizado: false
     }
 
-    return clientesRepository.insertCliente(insertData)
+    try {
+      return await clientesRepository.insertCliente(insertData)
+    } catch (err) {
+      const pgCode = err?.code || err?.cause?.code
+      if (pgCode === '23505') {
+        throw createHttpError(`Ya existe un cliente registrado con el documento ${numDoc}.`, 409)
+      }
+      throw err
+    }
   },
 
   // Actualizar cliente
   async actualizarCliente(id, payload, { empresaId, esSuperAdmin }) {
+    if (String(id || '').trim() === CLIENTE_VARIOS_ID) {
+      throw createHttpError('El cliente genérico del sistema (VARIOS) no puede ser modificado ni eliminado.', 403)
+    }
+
     const existing = await clientesRepository.getClienteById(id, { empresaId, esSuperAdmin })
     if (!existing) {
-      const error = new Error('Cliente no encontrado')
-      error.statusCode = 404
-      throw error
+      throw createHttpError('Cliente no encontrado', 404)
+    }
+
+    if (!esSuperAdmin && existing.empresa_id === null) {
+      throw createHttpError('No tiene permisos para modificar clientes globales del sistema.', 403)
+    }
+
+    if (String(existing.estado_credito || '').toUpperCase() === 'INACTIVO') {
+      throw createHttpError('No se puede editar un cliente suspendido. Reactívelo primero.', 409)
     }
 
     const tipoDoc = payload.tipo_documento_id !== undefined ? String(payload.tipo_documento_id).trim() : existing.tipo_documento_id
     const numDoc = payload.numero_documento !== undefined ? String(payload.numero_documento).trim() : existing.numero_documento
 
-    // Si cambia el documento, verificar duplicados
+    if (payload.nombre_razon_social !== undefined && !String(payload.nombre_razon_social).trim()) {
+      throw createHttpError('El nombre o razón social es obligatorio.', 400)
+    }
+
+    // Si cambia el documento, validar formato y unicidad dentro de la empresa
     if (tipoDoc !== existing.tipo_documento_id || numDoc !== existing.numero_documento) {
-      const duplicate = await clientesRepository.findByDocumento(tipoDoc, numDoc, id)
+      validarDocumentoCliente(tipoDoc, numDoc)
+      const duplicate = await clientesRepository.findByDocumento(tipoDoc, numDoc, {
+        empresaId: existing.empresa_id || empresaId,
+        excludeId: id
+      })
       if (duplicate) {
-        const error = new Error(`Ya existe otro cliente con el documento ${numDoc}`)
-        error.statusCode = 400
-        throw error
+        throw createHttpError(`Ya existe otro cliente con el documento ${numDoc}`, 400)
       }
     }
 
@@ -196,27 +297,97 @@ const clientesService = {
       ...(payload.email_3 !== undefined && { email_3: payload.email_3 ? String(payload.email_3).trim() : null }),
       ...(payload.telefono_1 !== undefined && { telefono_1: payload.telefono_1 ? String(payload.telefono_1).trim() : null }),
       ...(payload.telefono_2 !== undefined && { telefono_2: payload.telefono_2 ? String(payload.telefono_2).trim() : null }),
-      ...(payload.telefono_3 !== undefined && { telefono_3: payload.telefono_3 ? String(payload.telefono_3).trim() : null }),
-      ...(payload.limite_credito !== undefined && { limite_credito_int: Math.round(Number(payload.limite_credito || 0) * 100) }),
-      ...(payload.dias_credito_pactado !== undefined && { dias_credito_pactado: Number(payload.dias_credito_pactado) }),
-      ...(payload.cantidad_cuotas !== undefined && { cantidad_cuotas: Number(payload.cantidad_cuotas) }),
-      ...(payload.estado_credito !== undefined && { estado_credito: String(payload.estado_credito).trim() })
+      ...(payload.telefono_3 !== undefined && { telefono_3: payload.telefono_3 ? String(payload.telefono_3).trim() : null })
     }
 
-    return clientesRepository.updateCliente(id, updateData)
+    if (payload.limite_credito !== undefined && payload.limite_credito !== '') {
+      const val = Number(payload.limite_credito)
+      if (!Number.isFinite(val) || val < 0) {
+        throw createHttpError('El límite de crédito no puede ser negativo.', 400)
+      }
+      updateData.limite_credito_int = Math.round(val * 100)
+    }
+
+    if (payload.dias_credito_pactado !== undefined && payload.dias_credito_pactado !== '') {
+      const val = Number(payload.dias_credito_pactado)
+      if (!Number.isFinite(val) || val < 0) {
+        throw createHttpError('Los días de crédito pactados no pueden ser negativos.', 400)
+      }
+      updateData.dias_credito_pactado = Math.round(val)
+    }
+
+    if (payload.cantidad_cuotas !== undefined && payload.cantidad_cuotas !== '') {
+      const val = Number(payload.cantidad_cuotas)
+      if (!Number.isFinite(val) || val < 1) {
+        throw createHttpError('La cantidad de cuotas debe ser al menos 1.', 400)
+      }
+      updateData.cantidad_cuotas = Math.round(val)
+    }
+
+    if (payload.estado_credito !== undefined && payload.estado_credito !== '') {
+      const est = String(payload.estado_credito).trim().toUpperCase()
+      if (!ESTADOS_CREDITO_VALIDOS.has(est)) {
+        throw createHttpError('Estado de crédito inválido.', 400)
+      }
+      updateData.estado_credito = est
+    }
+
+    try {
+      return await clientesRepository.updateCliente(id, updateData)
+    } catch (err) {
+      const pgCode = err?.code || err?.cause?.code
+      if (pgCode === '23505') {
+        throw createHttpError(`Ya existe otro cliente con el documento ${numDoc}.`, 409)
+      }
+      throw err
+    }
   },
 
   // Inactivación visual (Soft Delete) - Regla de negocio del ERP: NO DELETE físico
   async inactivarCliente(id, { empresaId, esSuperAdmin }) {
+    if (String(id || '').trim() === CLIENTE_VARIOS_ID) {
+      throw createHttpError('El cliente genérico del sistema (VARIOS) no puede ser modificado ni eliminado.', 403)
+    }
+
     const existing = await clientesRepository.getClienteById(id, { empresaId, esSuperAdmin })
     if (!existing) {
-      const error = new Error('Cliente no encontrado')
-      error.statusCode = 404
-      throw error
+      throw createHttpError('Cliente no encontrado', 404)
+    }
+
+    if (!esSuperAdmin && existing.empresa_id === null) {
+      throw createHttpError('No tiene permisos para eliminar clientes globales del sistema.', 403)
+    }
+
+    if (Number(existing.saldo_utilizado_int || 0) > 0) {
+      throw createHttpError('No se puede suspender un cliente con saldo de crédito pendiente por cobrar.', 409)
     }
 
     return clientesRepository.inactivateCliente(id)
+  },
+
+  // Reactivar cliente suspendido (INACTIVO -> NORMAL)
+  async reactivarCliente(id, { empresaId, esSuperAdmin }) {
+    if (String(id || '').trim() === CLIENTE_VARIOS_ID) {
+      throw createHttpError('El cliente genérico del sistema (VARIOS) no puede ser modificado ni reactivado.', 403)
+    }
+
+    const existing = await clientesRepository.getClienteById(id, { empresaId, esSuperAdmin })
+    if (!existing) {
+      throw createHttpError('Cliente no encontrado', 404)
+    }
+
+    if (!esSuperAdmin && existing.empresa_id === null) {
+      throw createHttpError('No tiene permisos para reactivar clientes globales del sistema.', 403)
+    }
+
+    if (String(existing.estado_credito || '').toUpperCase() !== 'INACTIVO') {
+      throw createHttpError('El cliente ya se encuentra activo.', 400)
+    }
+
+    return clientesRepository.reactivateCliente(id)
   }
 }
+
+clientesService.validarDocumentoCliente = validarDocumentoCliente
 
 module.exports = clientesService

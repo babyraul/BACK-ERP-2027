@@ -1371,6 +1371,13 @@ const detalle_pre_ventas = (0, import_pg_core.pgTable)("detalle_pre_ventas", {
   igv: (0, import_pg_core.bigint)("igv", { mode: "number" }).default(0).notNull(),
   // You can use { mode: "bigint" } if numbers are exceeding js number limitations
   total: (0, import_pg_core.bigint)("total", { mode: "number" }).default(0).notNull(),
+  // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+  descuento: (0, import_pg_core.bigint)("descuento", { mode: "number" }).default(0).notNull(),
+  descuento_origen: (0, import_pg_core.varchar)("descuento_origen", { length: 30 }).default("MANUAL"),
+  descuento_tipo: (0, import_pg_core.varchar)("descuento_tipo", { length: 20 }).default("MONTO"),
+  descuento_motivo: (0, import_pg_core.text)("descuento_motivo"),
+  tipo_afectacion_igv: (0, import_pg_core.smallint)("tipo_afectacion_igv").default(10),
+  gratuito: (0, import_pg_core.boolean)("gratuito").default(false).notNull(),
   sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
   created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow().notNull(),
   updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow().notNull()
@@ -1409,6 +1416,8 @@ const ventas = (0, import_pg_core.pgTable)(
     // You can use { mode: "bigint" } if numbers are exceeding js number limitations
     gratuitas: (0, import_pg_core.bigint)("gratuitas", { mode: "number" }).default(0),
     observacion_venta: (0, import_pg_core.text)("observacion_venta"),
+    orden_compra: (0, import_pg_core.varchar)("orden_compra", { length: 100 }),
+    guia_remision: (0, import_pg_core.varchar)("guia_remision", { length: 100 }),
     estado: (0, import_pg_core.varchar)("estado", { length: 20 }).default("EMITIDO"),
     tipo_pago_id: (0, import_pg_core.varchar)("tipo_pago_id", { length: 2 }).default("1"),
     impuesto_id: (0, import_pg_core.varchar)("impuesto_id", { length: 10 }),

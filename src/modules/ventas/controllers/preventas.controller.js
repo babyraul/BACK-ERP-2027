@@ -46,7 +46,9 @@ const preventasController = {
   async obtenerPorId(request, reply) {
     try {
       const { id } = request.params
-      const data = await preventasService.obtenerPreventaPorId(id)
+      const branchId = request.user?.branch_id || null
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
+      const data = await preventasService.obtenerPreventaPorId(id, { branchId, esSuperAdmin })
 
       return reply.code(200).send({
         success: true,
@@ -89,7 +91,9 @@ const preventasController = {
     try {
       const { id } = request.params
       const empresaId = request.user?.empresa_id || null
-      const result = await preventasService.actualizarPreventa(id, request.body, { empresaId })
+      const branchId = request.user?.branch_id || null
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
+      const result = await preventasService.actualizarPreventa(id, request.body, { empresaId, branchId, esSuperAdmin })
 
       return reply.code(200).send({
         success: true,

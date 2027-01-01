@@ -98,8 +98,13 @@ const preventasRepository = {
     return query
   },
 
-  // Obtener preventa por ID con información de cliente y usuario
-  async getPreventaById(id, factorPrecio) {
+  // Obtener preventa por ID con información de cliente y usuario (con aislamiento RLS por sucursal)
+  async getPreventaById(id, factorPrecio, { branchId = null, esSuperAdmin = false } = {}) {
+    const conditions = [eq(schema.pre_ventas.id, id)]
+    if (!esSuperAdmin && branchId) {
+      conditions.push(eq(schema.pre_ventas.branch_id, branchId))
+    }
+
     const [preventa] = await db
       .select({
         id: schema.pre_ventas.id,
@@ -133,12 +138,12 @@ const preventasRepository = {
       .from(schema.pre_ventas)
       .leftJoin(schema.clientes, eq(schema.pre_ventas.cliente_id, schema.clientes.id))
       .leftJoin(schema.usuarios, eq(schema.pre_ventas.usuario_id, schema.usuarios.id))
-      .where(eq(schema.pre_ventas.id, id))
+      .where(and(...conditions))
 
     return preventa || null
   },
 
-  // Obtener detalle de ítems de una preventa
+  // Obtener detalle de ítems de una preventa (con metadatos completos para rehidratación)
   async getDetallePreventa(preventaId, factorPrecio) {
     return db
       .select({
@@ -147,10 +152,28 @@ const preventasRepository = {
         producto_id: schema.detalle_pre_ventas.producto_id,
         producto_nombre: schema.productos.nombre,
         unidad_medida_id: schema.productos.unidad_medida_id,
+        presentacion_unidad_medida_id: schema.presentaciones.unidad_medida_id,
         nombre_completo: schema.presentaciones.nombre,
         presentacion_id: schema.detalle_pre_ventas.presentacion_id,
+        multiplica_por: schema.presentaciones.multiplica_por,
+        es_facturable: schema.productos.es_facturable,
+        es_combo: schema.productos.es_combo,
+        tipo_tributo_id: schema.productos.tipo_tributo,
+        precio_costo: sql`ROUND(CAST(COALESCE(${schema.presentaciones.precio_costo}, 0) AS numeric) / ${factorPrecio}, 2)`,
+        precio_venta_actual: sql`ROUND(CAST(COALESCE(${schema.presentaciones.precio_venta}, 0) AS numeric) / ${factorPrecio}, 2)`,
+        precio_mayor: sql`ROUND(CAST(COALESCE(${schema.presentaciones.precio_mayor}, 0) AS numeric) / ${factorPrecio}, 2)`,
+        cantidad_minima_mayor: sql`COALESCE(${schema.presentaciones.cantidad_minima_mayor}, 0)`,
+        precio_especial: sql`ROUND(CAST(COALESCE(${schema.presentaciones.precio_especial}, 0) AS numeric) / ${factorPrecio}, 2)`,
+        cantidad_minima_especial: sql`COALESCE(${schema.presentaciones.cantidad_minima_especial}, 0)`,
         cantidad: schema.detalle_pre_ventas.cantidad,
         precio_unitario: sql`ROUND(CAST(${schema.detalle_pre_ventas.precio_unitario} AS numeric) / ${factorPrecio}, 2)`,
+        tarifa_aplicada: sql`COALESCE(${schema.detalle_pre_ventas.tarifa_aplicada}, 'MENOR')`,
+        descuento: sql`ROUND(CAST(COALESCE(${schema.detalle_pre_ventas.descuento}, 0) AS numeric) / ${factorPrecio}, 2)`,
+        descuento_origen: sql`COALESCE(${schema.detalle_pre_ventas.descuento_origen}, 'MANUAL')`,
+        descuento_tipo: sql`COALESCE(${schema.detalle_pre_ventas.descuento_tipo}, 'MONTO')`,
+        descuento_motivo: schema.detalle_pre_ventas.descuento_motivo,
+        tipo_afectacion_igv: sql`COALESCE(${schema.detalle_pre_ventas.tipo_afectacion_igv}, 10)`,
+        gratuito: sql`COALESCE(${schema.detalle_pre_ventas.gratuito}, false)`,
         subtotal: sql`ROUND(CAST(${schema.detalle_pre_ventas.subtotal} AS numeric) / ${factorPrecio}, 2)`,
         igv: sql`ROUND(CAST(${schema.detalle_pre_ventas.igv} AS numeric) / ${factorPrecio}, 2)`,
         total: sql`ROUND(CAST(${schema.detalle_pre_ventas.total} AS numeric) / ${factorPrecio}, 2)`

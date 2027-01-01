@@ -2,12 +2,23 @@
 
 const { db } = require('../../../db')
 const schema = require('../../../db/schema')
-const { eq, and, or, ilike, desc, sql } = require('drizzle-orm')
+const { eq, and, or, isNull, ilike, desc, sql } = require('drizzle-orm')
 
 /**
  * Repositorio de Clientes (Persistencia Drizzle ORM)
  */
 const clientesRepository = {
+  // Obtener empresa_id real a partir de branch_id (nunca confundir branch_id con empresa_id)
+  async getEmpresaIdByBranch(branchId) {
+    if (!branchId) return null
+    const [row] = await db
+      .select({ empresa_id: schema.sucursales.empresa_id })
+      .from(schema.sucursales)
+      .where(eq(schema.sucursales.id, branchId))
+      .limit(1)
+    return row?.empresa_id || null
+  },
+
   // Obtener listado de clientes con filtros, búsqueda y RLS
   async getClientes({ q, tipoDocumentoId, estadoCredito, soloActivos = true, empresaId, esSuperAdmin = false, limit, offset }) {
     const conditions = []
@@ -19,7 +30,7 @@ const clientesRepository = {
 
     // Inactivación visual: por defecto excluir los marcados como INACTIVO salvo que se indique expresamente
     if (soloActivos && (!estadoCredito || estadoCredito.trim() === '')) {
-      conditions.push(sql`${schema.clientes.estado_credito} != 'INACTIVO'`)
+      conditions.push(sql`COALESCE(${schema.clientes.estado_credito}, 'NORMAL') != 'INACTIVO'`)
     }
 
     if (tipoDocumentoId && tipoDocumentoId.trim() !== '') {
@@ -66,6 +77,7 @@ const clientesRepository = {
         dias_credito_pactado: schema.clientes.dias_credito_pactado,
         cantidad_cuotas: schema.clientes.cantidad_cuotas,
         estado_credito: schema.clientes.estado_credito,
+        descuento_porcentaje: schema.clientes.descuento_porcentaje,
         sincronizado: schema.clientes.sincronizado,
         created_at: schema.clientes.created_at,
         updated_at: schema.clientes.updated_at
@@ -119,6 +131,7 @@ const clientesRepository = {
         dias_credito_pactado: schema.clientes.dias_credito_pactado,
         cantidad_cuotas: schema.clientes.cantidad_cuotas,
         estado_credito: schema.clientes.estado_credito,
+        descuento_porcentaje: schema.clientes.descuento_porcentaje,
         sincronizado: schema.clientes.sincronizado,
         created_at: schema.clientes.created_at,
         updated_at: schema.clientes.updated_at
@@ -131,12 +144,20 @@ const clientesRepository = {
     return cliente || null
   },
 
-  // Buscar cliente por tipo y número de documento (para unicidad)
-  async findByDocumento(tipoDoc, numDoc, excludeId = null) {
+  // Buscar cliente por tipo y número de documento aislado por empresa (unicidad uq_clientes_empresa_tipo_dni_num)
+  async findByDocumento(tipoDoc, numDoc, optionsOrExcludeId = null) {
+    const opts = typeof optionsOrExcludeId === 'string'
+      ? { excludeId: optionsOrExcludeId }
+      : (optionsOrExcludeId || {})
+    const { empresaId = null, excludeId = null } = opts
+
     const conditions = [
       eq(schema.clientes.tipo_documento_id, tipoDoc),
       eq(schema.clientes.numero_documento, numDoc)
     ]
+    if (empresaId) {
+      conditions.push(or(eq(schema.clientes.empresa_id, empresaId), isNull(schema.clientes.empresa_id)))
+    }
     if (excludeId) {
       conditions.push(sql`${schema.clientes.id} != ${excludeId}`)
     }
@@ -182,6 +203,20 @@ const clientesRepository = {
       .returning()
 
     return inactivado || null
+  },
+
+  // Reactivar cliente previamente suspendido
+  async reactivateCliente(id) {
+    const [reactivado] = await db
+      .update(schema.clientes)
+      .set({
+        estado_credito: 'NORMAL',
+        updated_at: sql`NOW()`
+      })
+      .where(eq(schema.clientes.id, id))
+      .returning()
+
+    return reactivado || null
   }
 }
 

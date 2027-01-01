@@ -193,14 +193,29 @@ function construirDetVentas(detalles = [], { factorVolumen = 1000000, esNota = f
   return detalles.map((det) => {
     const cantidad = normalizarCantidad(det.cantidad, factorVolumen) || 1
     const afectacion = String(det.tipo_afectacion_igv || '10')
-    const esGravado = afectacion === '10'
-    const porcentajeIgv = esGravado ? 18 : 0
-    const igvItem = centimosASoles(det.igv)
-    const valorVenta = centimosASoles(det.subtotal)
-    const totalItem = centimosASoles(det.total)
+    const afectNum = parseInt(afectacion, 10) || 10
+    const esGravado18 = afectNum === 10
+    const esIvap = afectNum === 17
+    const esGratuito =
+      (afectNum >= 11 && afectNum <= 16) ||
+      afectNum === 21 ||
+      (afectNum >= 31 && afectNum <= 37)
+
+    const porcentajeIgv = esGravado18 ? 18 : esIvap ? 4 : 0
+    const igvItem = esGratuito ? 0 : centimosASoles(det.igv)
     const precioUnit = centimosASoles(det.precio_unitario)
-    const valorUnit = esGravado ? Number((precioUnit / 1.18).toFixed(4)) : precioUnit
-    const descuentoItem = centimosASoles(det.descuento)
+    const valorVenta = esGratuito
+      ? Number((cantidad * precioUnit).toFixed(2))
+      : centimosASoles(det.subtotal)
+    const totalItem = esGratuito ? 0 : centimosASoles(det.total)
+    const valorUnit = esGratuito
+      ? 0
+      : esGravado18
+        ? Number((precioUnit / 1.18).toFixed(4))
+        : esIvap
+          ? Number((precioUnit / 1.04).toFixed(4))
+          : precioUnit
+    const descuentoItem = esGratuito ? 0 : centimosASoles(det.descuento)
 
     const item = {
       codigoProd: String(det.codigo_producto || 'SERV0001').trim(),
@@ -209,7 +224,7 @@ function construirDetVentas(detalles = [], { factorVolumen = 1000000, esNota = f
       descripcion: String(det.descripcion || det.producto_nombre || 'PRODUCTO').trim().slice(0, 250),
       cantidad,
       valorUnitario: valorUnit,
-      montoPrecioUnitario: precioUnit,
+      montoPrecioUnitario: esGratuito ? 0 : precioUnit,
       montoValorVenta: valorVenta,
       montoBaseIgv: valorVenta,
       porcentajeIgv,
@@ -218,11 +233,15 @@ function construirDetVentas(detalles = [], { factorVolumen = 1000000, esNota = f
       tipoAfeIgv: afectacion
     }
 
+    if (esGratuito) {
+      item.montoValorGratuito = precioUnit
+    }
+
     if (!esNota) {
       item.montoTotal = totalItem
     }
 
-    if (descuentoItem > 0) {
+    if (!esGratuito && descuentoItem > 0) {
       item.descuentos = [{
         codTipo: '00',
         monto: descuentoItem,
@@ -252,6 +271,7 @@ function construirPayloadComprobante({
   const gravadas = centimosASoles(venta.gravadas)
   const exoneradas = centimosASoles(venta.exoneradas)
   const inafectas = centimosASoles(venta.inafectas)
+  const gratuitas = centimosASoles(venta.gratuitas)
   const igv = centimosASoles(venta.igv)
   const total = centimosASoles(venta.total_venta)
   const descuento = centimosASoles(venta.descuento)
@@ -280,6 +300,7 @@ function construirPayloadComprobante({
 
   if (exoneradas > 0) ventaPayload.totalOpExoneradas = exoneradas
   if (inafectas > 0) ventaPayload.totalInafectas = inafectas
+  if (gratuitas > 0) ventaPayload.totalOpGratuitas = gratuitas
 
   const esCredito = String(venta.tipo_pago_id || '1') === '2'
   const montoDetraccionSoles = tieneDetraccion ? centimosASoles(detInfo.monto_detraccion) : 0
@@ -306,18 +327,24 @@ function construirPayloadComprobante({
 
   if (descuento > 0) {
     ventaPayload.totalDescuentos = descuento
-    const montoBaseDesc = Number((valorVenta + descuento).toFixed(2))
-    payload.descuentos = [{
-      codTipo: '00',
-      factor: Number((descuento / Math.max(0.01, montoBaseDesc)).toFixed(4)),
-      monto: descuento,
-      montoDescuento: descuento,
-      montoBase: montoBaseDesc,
-      igv,
-      totalImpuestos: igv,
-      tipoAfeIgv: '10',
-      porcentajeIgv: 18
-    }]
+    const sumaDescuentosItems = Number(
+      detalles.reduce((acc, d) => acc + centimosASoles(d.descuento), 0).toFixed(2)
+    )
+    const descuentoGlobal = Number(Math.max(0, descuento - sumaDescuentosItems).toFixed(2))
+    if (descuentoGlobal > 0.01) {
+      const montoBaseDesc = Number((valorVenta + descuentoGlobal).toFixed(2))
+      payload.descuentos = [{
+        codTipo: '00',
+        factor: Number((descuentoGlobal / Math.max(0.01, montoBaseDesc)).toFixed(4)),
+        monto: descuentoGlobal,
+        montoDescuento: descuentoGlobal,
+        montoBase: montoBaseDesc,
+        igv,
+        totalImpuestos: igv,
+        tipoAfeIgv: '10',
+        porcentajeIgv: 18
+      }]
+    }
   }
 
   if (tieneDetraccion) {

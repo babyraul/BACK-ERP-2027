@@ -45,7 +45,7 @@ async function tokensAutorizacionRoutes(fastify) {
     try {
       const tokenRaw = String(request.body?.token || '').trim().toUpperCase()
       const tipoUso = String(request.body?.tipo_uso || 'DESCUENTO').trim().toUpperCase()
-      const empresaId = request.user?.empresa_id || null
+      const empresaId = request.user?.empresa_id || request.user?.active_acceso?.empresa_id || null
       const solicitanteActualId = request.user?.id || null
 
       if (!tokenRaw) {
@@ -124,20 +124,7 @@ async function tokensAutorizacionRoutes(fastify) {
           return { status: 403, message: 'Este código está dirigido a otro usuario.' }
         }
 
-        const nuevosUsos = Number(row.usos_actuales || 0) + 1
-        const agotarToken = !row.es_fijo || (row.max_usos !== null && row.max_usos !== undefined && nuevosUsos >= Number(row.max_usos))
-
-        await tx.execute(sql`
-          UPDATE tokens_autorizacion
-          SET usos_actuales = ${nuevosUsos},
-              usuario_solicitante_id = ${solicitanteActualId || row.usuario_solicitante_id},
-              estado = ${agotarToken ? 'USADO' : row.estado},
-              activo = ${agotarToken ? false : true},
-              used_at = NOW(),
-              updated_at = NOW()
-          WHERE id = ${row.id}
-        `)
-
+        // Solo verificar sin consumir: el consumo atómico ocurre dentro de la transacción de venta (R244)
         return {
           status: 200,
           data: {
@@ -146,7 +133,9 @@ async function tokensAutorizacionRoutes(fastify) {
             usuario_autorizador_id: row.usuario_autorizador_id,
             autorizador_nombre: row.autorizador_nombre || row.autorizador_email || 'Supervisor',
             es_fijo: Boolean(row.es_fijo),
-            tipo_uso: tokenTipo
+            tipo_uso: tokenTipo,
+            max_usos: row.max_usos,
+            usos_actuales: Number(row.usos_actuales || 0)
           }
         }
       })

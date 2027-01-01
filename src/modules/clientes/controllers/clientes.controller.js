@@ -1,6 +1,16 @@
 'use strict'
 
 const clientesService = require('../services/clientes.service')
+const clientesRepository = require('../repositories/clientes.repository')
+
+async function resolverEmpresaId(request) {
+  if (request.user?.empresa_id) return request.user.empresa_id
+  if (request.user?.active_acceso?.empresa_id) return request.user.active_acceso.empresa_id
+  if (request.user?.branch_id) {
+    return clientesRepository.getEmpresaIdByBranch(request.user.branch_id)
+  }
+  return null
+}
 
 /**
  * Controlador HTTP para Clientes
@@ -10,7 +20,7 @@ const clientesController = {
   async listar(request, reply) {
     try {
       const { q, tipo_documento_id, estado_credito, incluir_inactivos, limit, offset } = request.query
-      const empresaId = request.user?.empresa_id || request.user?.branch_id
+      const empresaId = await resolverEmpresaId(request)
       const esSuperAdmin = Boolean(request.user?.es_super_admin)
       const soloActivos = incluir_inactivos !== 'true' && incluir_inactivos !== true
 
@@ -47,7 +57,7 @@ const clientesController = {
   async obtenerPorId(request, reply) {
     try {
       const { id } = request.params
-      const empresaId = request.user?.empresa_id || request.user?.branch_id
+      const empresaId = await resolverEmpresaId(request)
       const esSuperAdmin = Boolean(request.user?.es_super_admin)
 
       const cliente = await clientesService.obtenerClientePorId(id, { empresaId, esSuperAdmin })
@@ -62,7 +72,7 @@ const clientesController = {
   // POST /api/clientes
   async crear(request, reply) {
     try {
-      const empresaId = request.user?.empresa_id || request.user?.branch_id
+      const empresaId = await resolverEmpresaId(request)
       const esSuperAdmin = Boolean(request.user?.es_super_admin)
 
       const nuevoCliente = await clientesService.crearCliente(request.body, { empresaId, esSuperAdmin })
@@ -82,7 +92,7 @@ const clientesController = {
   async actualizar(request, reply) {
     try {
       const { id } = request.params
-      const empresaId = request.user?.empresa_id || request.user?.branch_id
+      const empresaId = await resolverEmpresaId(request)
       const esSuperAdmin = Boolean(request.user?.es_super_admin)
 
       const updated = await clientesService.actualizarCliente(id, request.body, { empresaId, esSuperAdmin })
@@ -98,11 +108,31 @@ const clientesController = {
     }
   },
 
+  // PATCH /api/clientes/:id/reactivar
+  async reactivar(request, reply) {
+    try {
+      const { id } = request.params
+      const empresaId = await resolverEmpresaId(request)
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
+
+      const reactivado = await clientesService.reactivarCliente(id, { empresaId, esSuperAdmin })
+      return reply.code(200).send({
+        success: true,
+        message: 'Cliente reactivado correctamente',
+        data: reactivado
+      })
+    } catch (error) {
+      request.log.error(error)
+      const statusCode = error.statusCode || 500
+      return reply.code(statusCode).send({ success: false, message: error.message })
+    }
+  },
+
   // DELETE /api/clientes/:id (Inactivación visual / Soft Delete)
   async eliminar(request, reply) {
     try {
       const { id } = request.params
-      const empresaId = request.user?.empresa_id || request.user?.branch_id
+      const empresaId = await resolverEmpresaId(request)
       const esSuperAdmin = Boolean(request.user?.es_super_admin)
 
       const inactivado = await clientesService.inactivarCliente(id, { empresaId, esSuperAdmin })

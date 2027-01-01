@@ -8,6 +8,7 @@
  */
 
 const TASA_IGV = 0.18
+const TASA_IVAP = 0.04
 const MONTO_ICBPER = 0.30
 const FACTOR_MONETARIO = 1000
 const FACTOR_COSTO = 10000
@@ -87,6 +88,7 @@ function calcularTotalesVenta(items = []) {
   }
 
   let totalGravadoConIgvScaled = 0
+  let totalIvapConImpScaled = 0
   let exoneradoTotalScaled = 0
   let inafectoTotalScaled = 0
   let gratuitoTotalScaled = 0
@@ -95,17 +97,23 @@ function calcularTotalesVenta(items = []) {
   const itemsProcesados = items.map((item) => {
     const cant = Number(item.cantidad || 0)
     const precio = Number(item.precio_unitario || item.precio || 0)
-    const isGratuito = Boolean(item.gratuito || item.es_gratuito)
-    const desc = isGratuito ? 0 : Number(item.descuento || 0)
+    const isGratuitoFlag = Boolean(item.gratuito || item.es_gratuito)
 
-    const afectacion = String(item.tipo_afectacion_igv || item.tipo_tributo_id || item.tipo_tributo || '10')
+    const afectacion = String(item.tipo_afectacion_igv || item.tipo_tributo_id || item.tipo_tributo || '10').trim()
+    const afectacionNum = parseInt(afectacion, 10) || 10
     const grupo = getGrupoAfectacion(afectacion)
+    const isGratuitoEfectivo =
+      isGratuitoFlag ||
+      grupo === 'GRAVADA_GRATUITA' ||
+      grupo === 'EXONERADA_GRATUITA' ||
+      grupo === 'INAFECTA_GRATUITA'
+    const desc = isGratuitoEfectivo ? 0 : Number(item.descuento || 0)
 
     let itemTotalVisual
     let itemSubtotalVisual
     let itemIgvVisual
 
-    if (isGratuito || grupo === 'GRAVADA_GRATUITA' || grupo === 'EXONERADA_GRATUITA' || grupo === 'INAFECTA_GRATUITA') {
+    if (isGratuitoEfectivo) {
       const valorRefScaled = Math.round(cant * precio * FACTOR_MONETARIO)
       gratuitoTotalScaled += valorRefScaled
       itemTotalVisual = 0
@@ -129,6 +137,13 @@ function calcularTotalesVenta(items = []) {
       itemTotalVisual = Number((totalItemScaled / FACTOR_MONETARIO).toFixed(2))
       itemSubtotalVisual = itemTotalVisual
       itemIgvVisual = 0
+    } else if (grupo === 'IVAP') {
+      // IVAP (código SUNAT 17): tasa 4%
+      const totalItemScaled = Math.max(0, Math.round((cant * precio - desc) * FACTOR_MONETARIO))
+      totalIvapConImpScaled += totalItemScaled
+      itemTotalVisual = Number((totalItemScaled / FACTOR_MONETARIO).toFixed(2))
+      itemSubtotalVisual = Number((itemTotalVisual / (1 + TASA_IVAP)).toFixed(2))
+      itemIgvVisual = Number((itemTotalVisual - itemSubtotalVisual).toFixed(2))
     } else {
       // Gravadas con IGV (1.18)
       const totalItemScaled = Math.max(0, Math.round((cant * precio - desc) * FACTOR_MONETARIO))
@@ -140,6 +155,8 @@ function calcularTotalesVenta(items = []) {
 
     return {
       ...item,
+      afectacionNum,
+      isGratuito: isGratuitoEfectivo,
       cantVisual: cant,
       precioVisual: precio,
       descVisual: desc,
@@ -149,16 +166,23 @@ function calcularTotalesVenta(items = []) {
     }
   })
 
-  // Desglose fiscal exacto a partir del total gravado
+  // Desglose fiscal exacto a partir de totales gravados (IGV 18% + IVAP 4%)
   const totalGravadoConIgv = totalGravadoConIgvScaled / FACTOR_MONETARIO
-  const gravado = Number((totalGravadoConIgv / (1 + TASA_IGV)).toFixed(2))
-  const igv = Number((totalGravadoConIgv - gravado).toFixed(2))
+  const baseGravada18 = Number((totalGravadoConIgv / (1 + TASA_IGV)).toFixed(2))
+  const igv18 = Number((totalGravadoConIgv - baseGravada18).toFixed(2))
+
+  const totalIvapConImp = totalIvapConImpScaled / FACTOR_MONETARIO
+  const baseIvap4 = Number((totalIvapConImp / (1 + TASA_IVAP)).toFixed(2))
+  const impIvap4 = Number((totalIvapConImp - baseIvap4).toFixed(2))
+
+  const gravado = Number((baseGravada18 + baseIvap4).toFixed(2))
+  const igv = Number((igv18 + impIvap4).toFixed(2))
   const exonerado = Number((exoneradoTotalScaled / FACTOR_MONETARIO).toFixed(2))
   const inafecto = Number((inafectoTotalScaled / FACTOR_MONETARIO).toFixed(2))
   const gratuito = Number((gratuitoTotalScaled / FACTOR_MONETARIO).toFixed(2))
   const icbper = Number((icbperTotalScaled / FACTOR_MONETARIO).toFixed(2))
 
-  const total = Number((totalGravadoConIgv + exonerado + inafecto + icbper).toFixed(2))
+  const total = Number((totalGravadoConIgv + totalIvapConImp + exonerado + inafecto + icbper).toFixed(2))
 
   return {
     subtotal: Number((gravado + exonerado + inafecto).toFixed(2)),
