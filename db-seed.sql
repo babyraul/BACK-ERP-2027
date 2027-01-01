@@ -2264,7 +2264,7 @@ VALUES
 ON CONFLICT DO NOTHING;
 
 -- ============================================================================
--- Módulos del Sistema (4 contenedores MODULO + 28 sub-módulos MENU)
+-- Módulos del Sistema (4 contenedores MODULO + 31 sub-módulos MENU)
 -- ============================================================================
 INSERT INTO modulos (codigo, nombre, descripcion, padre_id, ruta, tipo, orden, icon, activo)
 VALUES
@@ -2290,6 +2290,7 @@ FROM (
     ('GESCOMPRAS', 'CUEPAGAR', 'CUENTAS POR PAGAR', 'Gestión operativa de cuentas por pagar a proveedores', '/cuepagar', 0, 'fa-solid fa-money-bill-transfer'),
     ('GESCOMPRAS', 'LISTCOMPRAS', 'LISTA COMPRAS', 'Registro, recepción y consulta de compras', '/compras', 0, 'fa-solid fa-table-list'),
     ('GESCOMPRAS', 'MOVALMACEN', 'MOVIMIENTOS DE ALMACÉN', 'Ingresos, salidas y transferencias entre almacenes', '/movalmacen', 0, NULL),
+    ('GESCOMPRAS', 'PRODUCTOS_PROVEEDORES', 'CATÁLOGO PROVEEDOR – PRODUCTO', 'Consulta bidireccional y análisis comparativo de costos entre proveedores y productos afiliados', '/productos-proveedores', 10, 'fa-solid fa-boxes-packing'),
 
     ('CONFIGURACION', 'MODULOS', 'GESTION MODULOS', 'Gestión superior de módulos y menús del sistema', '/modulos', 1, NULL),
     ('CONFIGURACION', 'ROLES', 'GESTION ROLES', 'Gestión superior de roles y matriz de permisos', '/roles', 2, NULL),
@@ -2301,6 +2302,7 @@ FROM (
     ('CONFIGURACION', 'ALMACENES', 'GESTION ALMACENES', 'Gestión superior y configuración de almacenes', '/almacenes', 8, NULL),
     ('CONFIGURACION', 'COMUNICACIONES', 'GESTION COMUNICACIONES WHATSAPP', 'Gestión superior de instancias y mensajería WhatsApp', '/comunicaciones', 9, NULL),
     ('CONFIGURACION', 'BANCOS', 'GESTION BANCOS', 'Gestión superior de bancos y cuentas bancarias', '/bancos', 10, NULL),
+    ('CONFIGURACION', 'TOKENS_AUTORIZACION', 'TOKENS DE AUTORIZACIÓN', 'Gestión de códigos hexadecimales fijos y temporales de supervisor para autorizaciones', '/tokens-autorizacion', 12, 'fa-solid fa-key'),
 
     ('GESVENTAS', 'VENDER', 'VENDER', 'Punto de venta (POS) y emisión de comprobantes', '/vender', 0, 'fa-solid fa-cart-shopping'),
     ('GESVENTAS', 'GESPREVENTAS', 'GESTION PREVENTAS', 'Gestión de preventas y pedidos previos a facturación', '/gespreventas', 1, 'fa-solid fa-boxes-packing'),
@@ -2315,7 +2317,7 @@ INNER JOIN modulos p ON p.codigo = v.padre_codigo
 ON CONFLICT (codigo) DO NOTHING;
 
 -- ============================================================================
--- Permisos CRUD Base (4 acciones x 28 menús = 112 permisos)
+-- Permisos CRUD Base (4 acciones x 31 menús = 124 permisos)
 -- ============================================================================
 INSERT INTO permisos (modulo_id, codigo, nombre, descripcion)
 SELECT
@@ -2349,7 +2351,7 @@ WHERE m.tipo = 'MENU'
 ON CONFLICT (codigo) DO NOTHING;
 
 -- ============================================================================
--- Catálogo Oficial de Permisos Especiales (47 entradas; 46 adicionales tras ON CONFLICT)
+-- Catálogo Oficial de Permisos Especiales (53 entradas; 52 adicionales tras ON CONFLICT)
 -- ============================================================================
 INSERT INTO permisos (modulo_id, codigo, nombre, descripcion)
 SELECT m.id, p.codigo, p.nombre, p.descripcion
@@ -2422,7 +2424,14 @@ FROM (
     ('COMUNICACIONES', 'comunicaciones.enviar', 'ENVIAR MENSAJES WHATSAPP', 'Permite enviar y reintentar mensajes vía Evolution API'),
     ('COMUNICACIONES', 'comunicaciones.configurar', 'CONFIGURAR INSTANCIAS EVOLUTION API', 'Permite administrar instancias y plantillas de mensajería WhatsApp'),
 
-    ('GESPREVENTAS', 'gespreventas.exigir_eliminacion_con_codigo', 'EXIGIR ELIMINACIÓN CON CÓDIGO', 'Exige ingresar un código de seguridad para confirmar la anulación/eliminación lógica de pre-ventas (R219)')
+    ('GESPREVENTAS', 'gespreventas.exigir_eliminacion_con_codigo', 'EXIGIR ELIMINACIÓN CON CÓDIGO', 'Exige ingresar un código de seguridad para confirmar la anulación/eliminación lógica de pre-ventas (R219)'),
+
+    ('VENDER', 'vender.modificar_precio_venta', 'MODIFICAR PRECIO VENTA', 'Permite modificar la columna de precio unitario del producto en Vender y Pagar (R240)'),
+    ('VENDER', 'vender.modificar_precio_final', 'MODIFICAR PRECIO FINAL', 'Permite modificar la columna total de la venta del producto en Vender y Pagar (R240)'),
+    ('VENDER', 'vender.ver_precio_costo', 'VER PRECIO COSTO', 'Permite visualizar el tag de precio de costo del producto en el carrito de Vender (R240)'),
+    ('VENDER', 'vender.imprimir_preventa', 'IMPRIMIR PREVENTA', 'Permite imprimir la pre-venta en formato A4 o Ticket antes de finalizar la venta (R240)'),
+    ('VENDER', 'vender.vender_credito', 'PUEDE VENDER AL CRÉDITO', 'Habilita el método de pago Crédito en el flujo de venta (R240)'),
+    ('VENDER', 'vender.aplicar_descuento', 'APLICAR DESCUENTO', 'Permite aplicar o modificar descuentos por ítem en la vista de Pagar (R240)')
 ) AS p(mod_codigo, codigo, nombre, descripcion)
 INNER JOIN modulos m ON m.codigo = p.mod_codigo
 ON CONFLICT (codigo) DO NOTHING;

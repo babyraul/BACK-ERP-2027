@@ -25,6 +25,7 @@ __export(schema_exports, {
   auditoria_cuentas_por_pagar: () => auditoria_cuentas_por_pagar,
   auditoria_guias_remision: () => auditoria_guias_remision,
   auditoria_movimiento_stock: () => auditoria_movimiento_stock,
+  auditoria_ventas_descuentos: () => auditoria_ventas_descuentos,
   bancos: () => bancos,
   caja_arqueos: () => caja_arqueos,
   caja_chica: () => caja_chica,
@@ -89,6 +90,7 @@ __export(schema_exports, {
   permisos: () => permisos,
   pre_ventas: () => pre_ventas,
   presentaciones: () => presentaciones,
+  presentaciones_descuentos: () => presentaciones_descuentos,
   productos: () => productos,
   productos_proveedores: () => productos_proveedores,
   proveedores: () => proveedores,
@@ -209,7 +211,8 @@ const clientes = (0, import_pg_core.pgTable)(
     saldo_utilizado_int: (0, import_pg_core.bigint)("saldo_utilizado_int", { mode: "number" }).default(0),
     dias_credito_pactado: (0, import_pg_core.integer)("dias_credito_pactado").default(30),
     cantidad_cuotas: (0, import_pg_core.integer)("cantidad_cuotas").default(1),
-    estado_credito: (0, import_pg_core.varchar)("estado_credito", { length: 20 }).default("NORMAL")
+    estado_credito: (0, import_pg_core.varchar)("estado_credito", { length: 20 }).default("NORMAL"),
+    descuento_porcentaje: (0, import_pg_core.numeric)("descuento_porcentaje", { precision: 5, scale: 2 }).default("0").notNull()
   },
   (table) => {
     return {
@@ -234,17 +237,23 @@ const tipo_documento = (0, import_pg_core.pgTable)("tipo_documento", {
 });
 const tokens_autorizacion = (0, import_pg_core.pgTable)("tokens_autorizacion", {
   id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
-  branch_id: (0, import_pg_core.uuid)("branch_id").notNull(),
+  empresa_id: (0, import_pg_core.uuid)("empresa_id"),
+  branch_id: (0, import_pg_core.uuid)("branch_id"),
   token: (0, import_pg_core.varchar)("token", { length: 10 }).notNull(),
   tipo_uso: (0, import_pg_core.varchar)("tipo_uso", { length: 30 }).notNull(),
   usuario_autorizador_id: (0, import_pg_core.uuid)("usuario_autorizador_id"),
-  usuario_solicitante_id: (0, import_pg_core.uuid)("usuario_solicitante_id").notNull(),
+  usuario_solicitante_id: (0, import_pg_core.uuid)("usuario_solicitante_id"),
+  usuario_dirigido_id: (0, import_pg_core.uuid)("usuario_dirigido_id"),
   estado: (0, import_pg_core.varchar)("estado", { length: 20 }).default("SOLICITADO").notNull(),
-  fecha_expiracion: (0, import_pg_core.timestamp)("fecha_expiracion", { mode: "string" }),
+  es_fijo: (0, import_pg_core.boolean)("es_fijo").default(false).notNull(),
+  max_usos: (0, import_pg_core.integer)("max_usos"),
+  usos_actuales: (0, import_pg_core.integer)("usos_actuales").default(0).notNull(),
+  activo: (0, import_pg_core.boolean)("activo").default(true).notNull(),
+  fecha_expiracion: (0, import_pg_core.timestamp)("fecha_expiracion", { withTimezone: true, mode: "string" }),
   metadata: (0, import_pg_core.jsonb)("metadata"),
-  created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow(),
-  updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow(),
-  used_at: (0, import_pg_core.timestamp)("used_at", { mode: "string" }),
+  created_at: (0, import_pg_core.timestamp)("created_at", { withTimezone: true, mode: "string" }).defaultNow(),
+  updated_at: (0, import_pg_core.timestamp)("updated_at", { withTimezone: true, mode: "string" }).defaultNow(),
+  used_at: (0, import_pg_core.timestamp)("used_at", { withTimezone: true, mode: "string" }),
   sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false)
 });
 const notificaciones = (0, import_pg_core.pgTable)(
@@ -2352,6 +2361,41 @@ const sire_sync_jobs = (0, import_pg_core.pgTable)("sire_sync_jobs", {
   ingresados: (0, import_pg_core.integer)("ingresados").default(0).notNull(),
   actualizados: (0, import_pg_core.integer)("actualizados").default(0).notNull(),
   error_mensaje: (0, import_pg_core.text)("error_mensaje"),
+  created_at: (0, import_pg_core.timestamp)("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
+  updated_at: (0, import_pg_core.timestamp)("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull()
+});
+const auditoria_ventas_descuentos = (0, import_pg_core.pgTable)("auditoria_ventas_descuentos", {
+  id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
+  empresa_id: (0, import_pg_core.uuid)("empresa_id"),
+  branch_id: (0, import_pg_core.uuid)("branch_id").notNull(),
+  venta_id: (0, import_pg_core.uuid)("venta_id"),
+  preventa_id: (0, import_pg_core.uuid)("preventa_id"),
+  detalle_venta_id: (0, import_pg_core.uuid)("detalle_venta_id"),
+  producto_id: (0, import_pg_core.uuid)("producto_id").notNull(),
+  presentacion_id: (0, import_pg_core.uuid)("presentacion_id"),
+  usuario_id: (0, import_pg_core.uuid)("usuario_id").notNull(),
+  token_autorizacion_id: (0, import_pg_core.uuid)("token_autorizacion_id"),
+  usuario_autorizador_id: (0, import_pg_core.uuid)("usuario_autorizador_id"),
+  origen: (0, import_pg_core.varchar)("origen", { length: 30 }).default("MANUAL").notNull(),
+  tipo_calculo: (0, import_pg_core.varchar)("tipo_calculo", { length: 20 }).default("MONTO").notNull(),
+  cantidad: (0, import_pg_core.bigint)("cantidad", { mode: "number" }).default(0).notNull(),
+  precio_unitario: (0, import_pg_core.bigint)("precio_unitario", { mode: "number" }).default(0).notNull(),
+  descuento_total: (0, import_pg_core.bigint)("descuento_total", { mode: "number" }).default(0).notNull(),
+  porcentaje_efectivo: (0, import_pg_core.numeric)("porcentaje_efectivo", { precision: 6, scale: 2 }).default("0").notNull(),
+  motivo: (0, import_pg_core.text)("motivo"),
+  created_at: (0, import_pg_core.timestamp)("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull()
+});
+const presentaciones_descuentos = (0, import_pg_core.pgTable)("presentaciones_descuentos", {
+  id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
+  empresa_id: (0, import_pg_core.uuid)("empresa_id"),
+  branch_id: (0, import_pg_core.uuid)("branch_id"),
+  presentacion_id: (0, import_pg_core.uuid)("presentacion_id").notNull(),
+  tipo_calculo: (0, import_pg_core.varchar)("tipo_calculo", { length: 20 }).default("MONTO").notNull(),
+  valor: (0, import_pg_core.numeric)("valor", { precision: 12, scale: 4 }).default("0").notNull(),
+  fecha_inicio: (0, import_pg_core.timestamp)("fecha_inicio", { withTimezone: true, mode: "string" }),
+  fecha_fin: (0, import_pg_core.timestamp)("fecha_fin", { withTimezone: true, mode: "string" }),
+  motivo: (0, import_pg_core.text)("motivo"),
+  activo: (0, import_pg_core.boolean)("activo").default(true).notNull(),
   created_at: (0, import_pg_core.timestamp)("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull(),
   updated_at: (0, import_pg_core.timestamp)("updated_at", { withTimezone: true, mode: "string" }).defaultNow().notNull()
 });
