@@ -2,6 +2,7 @@
 
 require('dotenv').config()
 
+const { closeDb } = require('./src/db')
 const PreventasExpirationWorker = require('./src/workers/preventasExpirationWorker')
 const InventarioAlertasWorker = require('./src/workers/inventarioAlertasWorker')
 const KardexTributarioWorker = require('./src/workers/kardexTributarioWorker')
@@ -28,18 +29,38 @@ function main() {
   sunatWorker.start()
   startSireSyncScheduler({ logger })
 
-  const shutdown = () => {
-    logger.info('Deteniendo workers...')
+  let isShuttingDown = false
+  const shutdown = async (signal) => {
+    if (isShuttingDown) return
+    isShuttingDown = true
+
+    logger.info(`Señal ${signal} recibida. Deteniendo workers...`)
     expirationWorker.stop()
     inventarioAlertasWorker.stop()
     kardexTributarioWorker.stop()
     sunatWorker.stop()
     stopSireSyncScheduler()
-    process.exit(0)
+
+    const forceTimer = setTimeout(() => {
+      logger.error('Tiempo límite de apagado alcanzado (10s). Forzando salida.')
+      process.exit(1)
+    }, 10000)
+    forceTimer.unref()
+
+    try {
+      await closeDb()
+      clearTimeout(forceTimer)
+      logger.info('Workers y pool PostgreSQL cerrados correctamente.')
+      process.exit(0)
+    } catch (err) {
+      logger.error('Error cerrando pool PostgreSQL en worker:', err)
+      clearTimeout(forceTimer)
+      process.exit(1)
+    }
   }
 
-  process.on('SIGINT', shutdown)
-  process.on('SIGTERM', shutdown)
+  process.on('SIGINT', () => shutdown('SIGINT'))
+  process.on('SIGTERM', () => shutdown('SIGTERM'))
 }
 
 main()

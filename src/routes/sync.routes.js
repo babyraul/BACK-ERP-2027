@@ -1,5 +1,7 @@
 'use strict'
 
+const { z } = require('zod')
+
 /**
  * Rutas de Sincronización
  *
@@ -18,26 +20,17 @@ async function syncRoutes(fastify) {
   fastify.post('/push', {
     ...apiKeyAuth,
     schema: {
-      body: {
-        type: 'object',
-        required: ['registros'],
-        properties: {
-          registros: {
-            type: 'array',
-            items: {
-              type: 'object',
-              required: ['tabla', 'registro_id', 'operacion', 'payload', 'updated_at'],
-              properties: {
-                tabla:        { type: 'string' },
-                registro_id:  { type: 'string' },
-                operacion:    { type: 'string', enum: ['insert', 'update', 'delete'] },
-                payload:      { type: 'object' },
-                updated_at:   { type: 'string' },
-              },
-            },
-          },
-        },
-      },
+      body: z.object({
+        registros: z.array(
+          z.object({
+            tabla: z.string(),
+            registro_id: z.string(),
+            operacion: z.enum(['insert', 'update', 'delete']),
+            payload: z.record(z.string(), z.unknown()),
+            updated_at: z.string(),
+          })
+        ),
+      }),
     },
   }, async (request, _reply) => {
     const { registros } = request.body
@@ -66,12 +59,9 @@ async function syncRoutes(fastify) {
   fastify.get('/pull', {
     ...apiKeyAuth,
     schema: {
-      querystring: {
-        type: 'object',
-        properties: {
-          since: { type: 'string', description: 'ISO 8601 timestamp' },
-        },
-      },
+      querystring: z.object({
+        since: z.string().describe('ISO 8601 timestamp').optional(),
+      }),
     },
   }, async (request) => {
     const { since } = request.query

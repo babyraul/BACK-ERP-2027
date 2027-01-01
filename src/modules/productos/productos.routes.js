@@ -1,7 +1,13 @@
 'use strict'
 
+const { z } = require('zod')
 const productosController = require('./controllers/productos.controller')
 const { createIdempotencyHook, registerIdempotencyOnSend } = require('../../core/idempotency.hook')
+
+const cargaMasivaBodySchema = z.object({
+  almacen_id: z.string().nullable().optional(),
+  rows: z.array(z.unknown()).min(1),
+})
 
 /**
  * Rutas CRUD de Productos con Drizzle ORM
@@ -34,14 +40,7 @@ async function productosRoutes(fastify) {
       config: { permission: 'productos.carga_masiva' },
       bodyLimit: 25 * 1024 * 1024,
       schema: {
-        body: {
-          type: 'object',
-          required: ['rows'],
-          properties: {
-            almacen_id: { type: ['string', 'null'] },
-            rows: { type: 'array', minItems: 1 }
-          }
-        }
+        body: cargaMasivaBodySchema,
       }
     },
     productosController.validarCargaMasiva
@@ -54,14 +53,7 @@ async function productosRoutes(fastify) {
       config: { permission: 'productos.carga_masiva' },
       bodyLimit: 25 * 1024 * 1024,
       schema: {
-        body: {
-          type: 'object',
-          required: ['rows'],
-          properties: {
-            almacen_id: { type: ['string', 'null'] },
-            rows: { type: 'array', minItems: 1 }
-          }
-        }
+        body: cargaMasivaBodySchema,
       }
     },
     productosController.ejecutarCargaMasiva

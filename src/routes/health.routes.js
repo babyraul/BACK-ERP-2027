@@ -1,20 +1,19 @@
 'use strict'
 
+const { z } = require('zod')
+
 /** GET /api/health — Estado del servidor */
 async function healthRoutes(fastify) {
   fastify.get('/health', {
     schema: {
       response: {
-        200: {
-          type: 'object',
-          properties: {
-            status:    { type: 'string' },
-            server:    { type: 'string' },
-            timestamp: { type: 'string' },
-            uptime:    { type: 'number' },
-            db:        { type: 'string' },
-          },
-        },
+        200: z.object({
+          status: z.string(),
+          server: z.string(),
+          timestamp: z.string(),
+          uptime: z.number(),
+          db: z.string(),
+        }),
       },
     },
   }, async (_request, _reply) => {

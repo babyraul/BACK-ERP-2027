@@ -1,5 +1,6 @@
 'use strict'
 
+const { z } = require('zod')
 const authService = require('../../services/auth_service')
 
 /**
@@ -15,14 +16,10 @@ async function authRoutes(fastify) {
   // ── POST /login ────────────────────────────────────────────────────────────
   fastify.post('/login', {
     schema: {
-      body: {
-        type: 'object',
-        required: ['usuario', 'password'],
-        properties: {
-          usuario:  { type: 'string' },
-          password: { type: 'string', minLength: 6 },
-        },
-      },
+      body: z.object({
+        usuario: z.string(),
+        password: z.string().min(6),
+      }),
     },
   }, async (request, reply) => {
     const { usuario, password } = request.body
@@ -33,13 +30,9 @@ async function authRoutes(fastify) {
   // ── POST /refresh ──────────────────────────────────────────────────────────
   fastify.post('/refresh', {
     schema: {
-      body: {
-        type: 'object',
-        required: ['refresh_token'],
-        properties: {
-          refresh_token: { type: 'string' },
-        },
-      },
+      body: z.object({
+        refresh_token: z.string(),
+      }),
     },
   }, async (request, reply) => {
     const { refresh_token } = request.body
@@ -67,14 +60,10 @@ async function authRoutes(fastify) {
   fastify.post('/switch-branch', {
     preHandler: [fastify.authenticate],
     schema: {
-      body: {
-        type: 'object',
-        required: ['branch_id'],
-        properties: {
-          branch_id: { type: 'string', format: 'uuid' }
-        }
-      }
-    }
+      body: z.object({
+        branch_id: z.uuid(),
+      }),
+    },
   }, async (request, reply) => {
     const { branch_id } = request.body
     const result = await authService.switchBranch(fastify, request.user.id, branch_id)

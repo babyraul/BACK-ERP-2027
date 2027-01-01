@@ -3,16 +3,13 @@
 /**
  * Plugin: Base de datos
  *
- * Crea la conexión a PostgreSQL 18 usando el driver 'postgres'.
- * Decora fastify.db con la instancia de Drizzle ORM.
- *
- * NOTA: El schema de Drizzle (src/db/schema.js) se completará cuando
- *       se defina la base de datos. Por ahora expone el cliente sql
- *       y un objeto db vacío listo para recibir el schema.
+ * Reutiliza el pool único de PostgreSQL 18 e instancia Drizzle ORM
+ * exportados por src/db/index.js (evita pools duplicados por proceso).
+ * Decora fastify.sql y fastify.db.
  */
 
-const fp       = require('fastify-plugin')
-const postgres = require('postgres')
+const fp = require('fastify-plugin')
+const { db, queryClient, closeDb } = require('../db')
 
 async function dbPlugin(fastify) {
   const connectionString = process.env.DATABASE_URL
@@ -20,36 +17,27 @@ async function dbPlugin(fastify) {
   if (!connectionString) {
     fastify.log.warn('⚠️ DATABASE_URL no está definida en el archivo .env. Modo sin DB activo.')
     fastify.decorate('sql', null)
-    fastify.decorate('db', null)
+    fastify.decorate('db', db)
     return
   }
 
-  // ── Conexión PostgreSQL 18 ────────────────────────────────────────────────
-  const sql = postgres(connectionString, {
-    max:         10,          // pool máximo de conexiones
-    idle_timeout: 30,         // segundos inactivo antes de cerrar
-    connect_timeout: 10,      // timeout de conexión
-    onnotice: (notice) => fastify.log.debug({ notice }, 'PG notice'),
-  })
-
   // ── Verificar conexión al arrancar ────────────────────────────────────────
   try {
-    await sql`SELECT 1`
+    await queryClient`SELECT 1`
     fastify.log.info('✅ Conectado a PostgreSQL 18')
   } catch (err) {
     fastify.log.warn({ err: err.message }, '⚠️ No se pudo conectar con PostgreSQL 18 al iniciar (verificar credenciales o servicio)')
   }
 
-  // ── Decorar instancia Fastify ─────────────────────────────────────────────
-  // fastify.sql → cliente raw (para queries directas)
-  // fastify.db  → se completará con Drizzle cuando el schema esté listo
-  fastify.decorate('sql', sql)
-  fastify.decorate('db', null) // TODO: inicializar con drizzle(sql, { schema })
+  // ── Decorar instancia Fastify con el singleton compartido ─────────────────
+  fastify.decorate('sql', queryClient)
+  fastify.decorate('db', db)
 
-  // ── Cerrar conexión al apagar el servidor ─────────────────────────────────
+  // ── Cerrar pool al apagar el servidor (fuera de suites Vitest) ────────────
   fastify.addHook('onClose', async () => {
-    await sql.end()
-    fastify.log.info('🔌 Conexión PostgreSQL cerrada')
+    if (process.env.VITEST) return
+    await closeDb()
+    fastify.log.info('🔌 Pool PostgreSQL cerrado')
   })
 }
 

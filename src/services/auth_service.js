@@ -135,11 +135,14 @@ async function login(fastify, usuario, password) {
   const access_token = fastify.jwt.sign(payload)
 
   const refresh_token = fastify.jwt.sign(
-    { id: user.id, type: 'refresh' },
+    { id: user.id, type: 'refresh', branch_id: active_acceso?.branch_id || null },
     { expiresIn: process.env.REFRESH_TOKEN_EXPIRES_IN || '7d' }
   )
 
-  refreshTokenStore.set(user.id, refresh_token)
+  refreshTokenStore.set(user.id, {
+    token: refresh_token,
+    branch_id: active_acceso?.branch_id || null,
+  })
 
   return {
     access_token,
@@ -157,6 +160,72 @@ async function login(fastify, usuario, password) {
   }
 }
 
+async function resolveSessionContext(fastify, user, targetBranchId = null) {
+  let active_acceso
+  let accesosList = []
+
+  if (!user.es_super_admin) {
+    accesosList = await db.select({
+      id: usuario_accesos.id,
+      empresa_id: usuario_accesos.empresa_id,
+      branch_id: usuario_accesos.branch_id,
+      rol_id: usuario_accesos.rol_id,
+      es_predeterminado: usuario_accesos.es_predeterminado,
+      empresa_nombre: empresas.razon_social,
+      sucursal_nombre: sucursales.sucursal_nombre,
+      rol_nombre: roles.nombre,
+      rol_nivel: roles.nivel
+    })
+    .from(usuario_accesos)
+    .innerJoin(empresas, eq(usuario_accesos.empresa_id, empresas.id))
+    .innerJoin(sucursales, eq(usuario_accesos.branch_id, sucursales.id))
+    .innerJoin(roles, eq(usuario_accesos.rol_id, roles.id))
+    .where(and(eq(usuario_accesos.usuario_id, user.id), eq(usuario_accesos.activo, true)))
+
+    if (accesosList.length === 0) {
+      throw fastify.httpErrors.unauthorized('El usuario no tiene ninguna sucursal asignada.')
+    }
+
+    active_acceso = (targetBranchId && accesosList.find(a => String(a.branch_id) === String(targetBranchId)))
+      || accesosList.find(a => a.es_predeterminado)
+      || accesosList[0]
+  } else if (targetBranchId) {
+    const [sucursal] = await db.select().from(sucursales).where(eq(sucursales.id, targetBranchId))
+    if (sucursal) {
+      active_acceso = {
+        empresa_id: sucursal.empresa_id,
+        branch_id: sucursal.id,
+        rol_id: null,
+        rol_nivel: null,
+      }
+    }
+  }
+
+  const permisos = await getUserPermissions(user.es_super_admin, active_acceso?.rol_id, active_acceso?.id)
+  permissionsCache.set(`${user.id}:${active_acceso?.branch_id || 'default'}`, {
+    permisos,
+    expiresAt: Date.now() + PERMISSIONS_CACHE_TTL_MS,
+  })
+
+  const configuraciones = active_acceso?.empresa_id
+    ? await empresasRepository.getConfiguracionesCodigosByEmpresaId(active_acceso.empresa_id)
+    : []
+
+  const payload = {
+    id: user.id,
+    usuario: user.usuario,
+    es_super_admin: user.es_super_admin,
+    empresa_id: active_acceso?.empresa_id,
+    branch_id: active_acceso?.branch_id,
+    rol_id: active_acceso?.rol_id,
+    rol_nivel: active_acceso?.rol_nivel,
+    permisos,
+    configuraciones
+  }
+
+  return { active_acceso, accesosList, permisos, configuraciones, payload }
+}
+
 async function refresh(fastify, refreshToken) {
   let payload
   try {
@@ -170,19 +239,24 @@ async function refresh(fastify, refreshToken) {
   }
 
   const stored = refreshTokenStore.get(payload.id)
-  if (stored !== refreshToken) {
+  if (!stored || stored.token !== refreshToken) {
     throw fastify.httpErrors.unauthorized('Refresh token no reconocido.')
   }
 
   const [user] = await db.select().from(usuarios).where(eq(usuarios.id, payload.id));
 
   if (!user || !user.activo || user.bloqueado) {
+    refreshTokenStore.delete(payload.id)
     throw fastify.httpErrors.unauthorized('Usuario inactivo o bloqueado.')
   }
 
-  const access_token = fastify.jwt.sign({
-    id: user.id, usuario: user.usuario, es_super_admin: user.es_super_admin,
-  })
+  const targetBranchId = stored.branch_id ?? payload.branch_id ?? null
+  const { active_acceso, payload: sessionPayload } = await resolveSessionContext(fastify, user, targetBranchId)
+
+  // Mantener sincronizada la sucursal activa si hubo fallback
+  stored.branch_id = active_acceso?.branch_id || null
+
+  const access_token = fastify.jwt.sign(sessionPayload)
 
   return { access_token }
 }
@@ -366,6 +440,16 @@ async function switchBranch(fastify, userId, branchId) {
 
   // 3. Extraer permisos exactos para esa sucursal
   const permisos = await getUserPermissions(user.es_super_admin, active_acceso?.rol_id, active_acceso?.id)
+  permissionsCache.set(`${user.id}:${active_acceso?.branch_id || 'default'}`, {
+    permisos,
+    expiresAt: Date.now() + PERMISSIONS_CACHE_TTL_MS,
+  })
+
+  const storedRefresh = refreshTokenStore.get(user.id)
+  if (storedRefresh) {
+    storedRefresh.branch_id = active_acceso?.branch_id || null
+  }
+
   const configuraciones = active_acceso?.empresa_id
     ? await empresasRepository.getConfiguracionesCodigosByEmpresaId(active_acceso.empresa_id)
     : []
@@ -405,66 +489,11 @@ async function syncSession(fastify, userId, currentBranchId) {
     throw fastify.httpErrors.unauthorized('Usuario inactivo o bloqueado.')
   }
 
-  let active_acceso
-  let accesosList = []
-
-  if (!user.es_super_admin) {
-    accesosList = await db.select({
-      id: usuario_accesos.id,
-      empresa_id: usuario_accesos.empresa_id,
-      branch_id: usuario_accesos.branch_id,
-      rol_id: usuario_accesos.rol_id,
-      es_predeterminado: usuario_accesos.es_predeterminado,
-      empresa_nombre: empresas.razon_social,
-      sucursal_nombre: sucursales.sucursal_nombre,
-      rol_nombre: roles.nombre,
-      rol_nivel: roles.nivel
-    })
-    .from(usuario_accesos)
-    .innerJoin(empresas, eq(usuario_accesos.empresa_id, empresas.id))
-    .innerJoin(sucursales, eq(usuario_accesos.branch_id, sucursales.id))
-    .innerJoin(roles, eq(usuario_accesos.rol_id, roles.id))
-    .where(and(eq(usuario_accesos.usuario_id, user.id), eq(usuario_accesos.activo, true)))
-
-    if (accesosList.length === 0) {
-      throw fastify.httpErrors.unauthorized('El usuario no tiene ninguna sucursal asignada.')
-    }
-
-    active_acceso = (currentBranchId && accesosList.find(a => String(a.branch_id) === String(currentBranchId)))
-      || accesosList.find(a => a.es_predeterminado)
-      || accesosList[0]
-  } else if (currentBranchId) {
-    const [sucursal] = await db.select().from(sucursales).where(eq(sucursales.id, currentBranchId))
-    if (sucursal) {
-      active_acceso = {
-        empresa_id: sucursal.empresa_id,
-        branch_id: sucursal.id,
-        rol_id: null
-      }
-    }
-  }
-
-  const permisos = await getUserPermissions(user.es_super_admin, active_acceso?.rol_id, active_acceso?.id)
-  permissionsCache.set(`${user.id}:${active_acceso?.branch_id || 'default'}`, {
-    permisos,
-    expiresAt: Date.now() + PERMISSIONS_CACHE_TTL_MS,
-  })
-
-  const configuraciones = active_acceso?.empresa_id
-    ? await empresasRepository.getConfiguracionesCodigosByEmpresaId(active_acceso.empresa_id)
-    : []
-
-  const payload = {
-    id: user.id,
-    usuario: user.usuario,
-    es_super_admin: user.es_super_admin,
-    empresa_id: active_acceso?.empresa_id,
-    branch_id: active_acceso?.branch_id,
-    rol_id: active_acceso?.rol_id,
-    rol_nivel: active_acceso?.rol_nivel,
-    permisos,
-    configuraciones
-  }
+  const { active_acceso, accesosList, permisos, configuraciones, payload } = await resolveSessionContext(
+    fastify,
+    user,
+    currentBranchId
+  )
 
   const access_token = fastify.jwt.sign(payload)
 

@@ -3,9 +3,12 @@
 const fp = require('fastify-plugin')
 const swagger = require('@fastify/swagger')
 const swaggerUi = require('@fastify/swagger-ui')
+const { createJsonSchemaTransform, jsonSchemaTransformObject } = require('fastify-type-provider-zod')
 
 async function swaggerPlugin(fastify) {
   await fastify.register(swagger, {
+    transform: createJsonSchemaTransform({ skipList: ['/docs', '/docs/*'] }),
+    transformObject: jsonSchemaTransformObject,
     openapi: {
       openapi: '3.0.3',
       info: {

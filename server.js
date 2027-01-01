@@ -3,6 +3,7 @@
 require('dotenv').config()
 
 const buildApp = require('./src/app')
+const { closeDb } = require('./src/db')
 const PreventasExpirationWorker = require('./src/workers/preventasExpirationWorker')
 const InventarioAlertasWorker = require('./src/workers/inventarioAlertasWorker')
 const KardexTributarioWorker = require('./src/workers/kardexTributarioWorker')
@@ -33,13 +34,35 @@ async function main() {
       app.log.info('⚙️ Workers desactivados en proceso HTTP (RUN_WORKERS_IN_API=false)')
     }
 
-    const stopWorkers = () => {
+    let isShuttingDown = false
+    const shutdown = async (signal) => {
+      if (isShuttingDown) return
+      isShuttingDown = true
+
+      app.log.info(`🛑 Señal ${signal} recibida. Iniciando apagado ordenado...`)
       workers.forEach((w) => w.stop())
-      process.exit(0)
+
+      const forceTimer = setTimeout(() => {
+        app.log.error('⏱️ Tiempo límite de apagado alcanzado (10s). Forzando salida.')
+        process.exit(1)
+      }, 10000)
+      forceTimer.unref()
+
+      try {
+        await app.close()
+        await closeDb()
+        clearTimeout(forceTimer)
+        app.log.info('✅ Servidor y pool PostgreSQL cerrados correctamente.')
+        process.exit(0)
+      } catch (err) {
+        app.log.error({ err }, '❌ Error durante el apagado ordenado del servidor.')
+        clearTimeout(forceTimer)
+        process.exit(1)
+      }
     }
 
-    process.on('SIGINT', stopWorkers)
-    process.on('SIGTERM', stopWorkers)
+    process.on('SIGINT', () => shutdown('SIGINT'))
+    process.on('SIGTERM', () => shutdown('SIGTERM'))
   } catch (err) {
     app.log.error(err)
     process.exit(1)

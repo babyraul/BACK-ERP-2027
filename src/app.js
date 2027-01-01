@@ -2,6 +2,7 @@
 
 require('dotenv').config()
 const Fastify = require('fastify')
+const { validatorCompiler, serializerCompiler } = require('fastify-type-provider-zod')
 
 const authPlugin = require('./plugins/auth')
 const dbPlugin = require('./plugins/db')
@@ -47,6 +48,9 @@ async function buildApp(opts = {}) {
     },
     ...opts,
   })
+
+  app.setValidatorCompiler(validatorCompiler)
+  app.setSerializerCompiler(serializerCompiler)
 
   await app.register(sensiblePlugin)
   await app.register(corsPlugin)
