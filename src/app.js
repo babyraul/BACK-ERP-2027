@@ -37,6 +37,7 @@ const emailRoutes = require('./routes/email.routes')
 const kardexTributarioRoutes = require('./modules/kardexTributario/kardexTributario.routes')
 const productosProveedoresRoutes = require('./modules/productosProveedores/productosProveedores.routes')
 const tokensAutorizacionRoutes = require('./modules/manager/tokensAutorizacion.routes')
+const mediaRoutes = require('./routes/media.routes')
 
 async function buildApp(opts = {}) {
   const app = Fastify({
@@ -92,6 +93,7 @@ async function buildApp(opts = {}) {
   await app.register(kardexTributarioRoutes, { prefix: '/api/kardex-tributario' })
   await app.register(productosProveedoresRoutes, { prefix: '/api/productos-proveedores' })
   await app.register(tokensAutorizacionRoutes, { prefix: '/api/tokens-autorizacion' })
+  await app.register(mediaRoutes, { prefix: '/api/media' })
 
   return app
 }

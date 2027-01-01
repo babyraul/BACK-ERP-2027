@@ -276,6 +276,64 @@ const productosController = {
         message: error.message
       })
     }
+  },
+
+  // POST /api/productos/:id/presentaciones/:presentacionId/imagen
+  async subirImagenPresentacion(request, reply) {
+    try {
+      const { id, presentacionId } = request.params
+      const { imageBase64, mimeType } = request.body || {}
+      const empresaId = request.user?.empresa_id || request.user?.branch_id || null
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
+
+      const data = await productosService.subirImagenPresentacion(
+        id,
+        presentacionId,
+        { imageBase64, mimeType },
+        { empresaId, esSuperAdmin }
+      )
+
+      return reply.code(200).send({
+        success: true,
+        message: 'Imagen de presentación actualizada correctamente.',
+        data
+      })
+    } catch (error) {
+      request.log.error(error)
+      const statusCode = error.statusCode || 500
+      return reply.code(statusCode).send({
+        success: false,
+        message: error.message
+      })
+    }
+  },
+
+  // DELETE /api/productos/:id/presentaciones/:presentacionId/imagen
+  async eliminarImagenPresentacion(request, reply) {
+    try {
+      const { id, presentacionId } = request.params
+      const empresaId = request.user?.empresa_id || request.user?.branch_id || null
+      const esSuperAdmin = Boolean(request.user?.es_super_admin)
+
+      const data = await productosService.eliminarImagenPresentacion(
+        id,
+        presentacionId,
+        { empresaId, esSuperAdmin }
+      )
+
+      return reply.code(200).send({
+        success: true,
+        message: 'Imagen de presentación eliminada correctamente.',
+        data
+      })
+    } catch (error) {
+      request.log.error(error)
+      const statusCode = error.statusCode || 500
+      return reply.code(statusCode).send({
+        success: false,
+        message: error.message
+      })
+    }
   }
 }
 

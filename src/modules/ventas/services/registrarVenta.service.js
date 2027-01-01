@@ -274,10 +274,9 @@ const registrarVentaService = {
             }
 
             const tokRes = await tx.execute(sql`
-              SELECT id, token, tipo_uso, usuario_autorizador_id, es_fijo, max_usos, usos_actuales, estado, fecha_expiracion, activo
+              SELECT id, token, tipo_uso, usuario_autorizador_id, usuario_solicitante_id, es_fijo, max_usos, usos_actuales, estado, fecha_expiracion, activo
               FROM tokens_autorizacion
-              WHERE activo = true
-                AND (${empresaIdResuelta || null}::uuid IS NULL OR empresa_id IS NULL OR empresa_id = ${empresaIdResuelta || null})
+              WHERE (${empresaIdResuelta || null}::uuid IS NULL OR empresa_id IS NULL OR empresa_id = ${empresaIdResuelta || null})
                 AND (
                   (${tokenIdRaw}::uuid IS NOT NULL AND id = ${tokenIdRaw})
                   OR (${tokenRaw} <> '' AND UPPER(token) = ${tokenRaw})
@@ -289,20 +288,29 @@ const registrarVentaService = {
             const tokRows = Array.isArray(tokRes) ? tokRes : (tokRes?.rows || [])
             const tok = tokRows[0]
             const tokTipo = String(tok?.tipo_uso || '').toUpperCase()
+            const yaConsumidoPorEsteUsuario = Boolean(
+              tok &&
+              String(tok.estado || '').toUpperCase() === 'USADO' &&
+              tok.usuario_solicitante_id === usuarioId
+            )
 
-            if (
+            const tokenInvalido =
               !tok ||
-              (String(tok.estado || '').toUpperCase() === 'USADO' && !tok.es_fijo) ||
-              (tok.fecha_expiracion && new Date(tok.fecha_expiracion) < new Date()) ||
-              (tok.max_usos !== null && tok.max_usos !== undefined && Number(tok.usos_actuales || 0) >= Number(tok.max_usos)) ||
-              (tokTipo !== 'TODOS' && tokTipo !== 'DESCUENTO')
-            ) {
+              (tokTipo !== 'TODOS' && tokTipo !== 'DESCUENTO') ||
+              (tok.fecha_expiracion && new Date(tok.fecha_expiracion) < new Date() && !yaConsumidoPorEsteUsuario) ||
+              (!yaConsumidoPorEsteUsuario && (
+                !tok.activo ||
+                (String(tok.estado || '').toUpperCase() === 'USADO' && !tok.es_fijo) ||
+                (tok.max_usos !== null && tok.max_usos !== undefined && Number(tok.usos_actuales || 0) >= Number(tok.max_usos))
+              ))
+
+            if (tokenInvalido) {
               const error = new Error('El código de autorización de descuento es inválido, expiró o alcanzó su límite de usos.')
               error.statusCode = 403
               throw error
             }
 
-            tokensAutorizacionPorItem.set(itemProc, tok)
+            tokensAutorizacionPorItem.set(itemProc, { ...tok, yaConsumidoPorEsteUsuario })
           }
         }
       }
@@ -595,7 +603,7 @@ const registrarVentaService = {
           const motivoDescuento = item.descuento_motivo ? String(item.descuento_motivo).trim().slice(0, 300) : null
           const tokAutorizado = tokensAutorizacionPorItem.get(item) || null
 
-          if (tokAutorizado) {
+          if (tokAutorizado && !tokAutorizado.yaConsumidoPorEsteUsuario) {
             const nuevosUsos = Number(tokAutorizado.usos_actuales || 0) + 1
             const agotarToken = !tokAutorizado.es_fijo || (tokAutorizado.max_usos !== null && tokAutorizado.max_usos !== undefined && nuevosUsos >= Number(tokAutorizado.max_usos))
             await tx.execute(sql`

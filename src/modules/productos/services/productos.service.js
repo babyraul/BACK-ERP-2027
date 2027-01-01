@@ -5,6 +5,7 @@ const { db } = require('../../../db')
 const schema = require('../../../db/schema')
 const productosRepository = require('../repositories/productos.repository')
 const { validarMatrizFlagsProducto } = require('./productos.domain')
+const mediaStorage = require('../../../services/mediaStorage.service')
 const {
   getFactores,
   toPrecioInt,
@@ -320,6 +321,10 @@ const productosService = {
         precio_especial: Number(pres.precio_especial || 0) / factorPrecio,
         cantidad_minima_especial: Number(pres.cantidad_minima_especial || 0),
         precio_otros: Number(pres.precio_otros || 0) / factorPrecio,
+        imagen_url: pres.imagen_url || null,
+        imagen_backup_url: pres.imagen_url
+          ? `/api/media/productos/${prodPadre?.empresa_id || 'default'}/by-presentacion/${pres.id}`
+          : null,
         activo: pres.activo,
         stock_actual: stockPres,
         stock: stockPres,
@@ -467,6 +472,10 @@ const productosService = {
         precio_especial: Number(pres.precio_especial || 0) / factorPrecio,
         cantidad_minima_especial: Number(pres.cantidad_minima_especial || 0),
         precio_otros: Number(pres.precio_otros || 0) / factorPrecio,
+        imagen_url: pres.imagen_url || null,
+        imagen_backup_url: pres.imagen_url
+          ? `/api/media/productos/${producto?.empresa_id || 'default'}/by-presentacion/${pres.id}`
+          : null,
         activo: pres.activo,
         stock_actual: stockPres,
         stock: stockPres,
@@ -870,6 +879,89 @@ const productosService = {
       descuento_predefinido: toPrecioVisual(row.descuento_predefinido, factorPrecio),
       updated_at: row.updated_at
     }))
+  },
+
+  // 8. Subir imagen de una presentación (dual: externo por defecto + respaldo local)
+  async subirImagenPresentacion(productoId, presentacionId, { imageBase64, mimeType }, { empresaId, esSuperAdmin = false }) {
+    if (!UUID_REGEX.test(String(productoId || ''))) {
+      throw createHttpError('ID de producto inválido.', 400)
+    }
+    if (!UUID_REGEX.test(String(presentacionId || ''))) {
+      throw createHttpError('ID de presentación inválido.', 400)
+    }
+
+    const producto = await productosRepository.getProductoById(productoId)
+    if (!producto) {
+      throw createHttpError('Producto no encontrado.', 404)
+    }
+    if (!esSuperAdmin && empresaId && producto.empresa_id && producto.empresa_id !== empresaId) {
+      throw createHttpError('No tiene permiso para modificar este producto.', 403)
+    }
+
+    const presentacion = await productosRepository.getPresentacionById(presentacionId, productoId)
+    if (!presentacion) {
+      throw createHttpError('Presentación no encontrada para este producto.', 404)
+    }
+
+    const resolvedEmpresaId = producto.empresa_id || empresaId || 'default'
+    const empresaRuc = await productosRepository.getEmpresaRucById(producto.empresa_id || empresaId)
+
+    const saved = await mediaStorage.savePresentacionImage({
+      empresaId: resolvedEmpresaId,
+      empresaRuc,
+      codigoProducto: producto.codigo || producto.id,
+      presentacionId: presentacion.id,
+      imageBase64,
+      mimeType,
+    })
+
+    await productosRepository.updatePresentacionImagen(presentacion.id, saved.url)
+
+    return {
+      presentacion_id: presentacion.id,
+      imagen_url: saved.url,
+      local_backup_url: saved.local_backup_url,
+      storage: saved.storage,
+    }
+  },
+
+  // 9. Eliminar imagen de una presentación
+  async eliminarImagenPresentacion(productoId, presentacionId, { empresaId, esSuperAdmin = false }) {
+    if (!UUID_REGEX.test(String(productoId || ''))) {
+      throw createHttpError('ID de producto inválido.', 400)
+    }
+    if (!UUID_REGEX.test(String(presentacionId || ''))) {
+      throw createHttpError('ID de presentación inválido.', 400)
+    }
+
+    const producto = await productosRepository.getProductoById(productoId)
+    if (!producto) {
+      throw createHttpError('Producto no encontrado.', 404)
+    }
+    if (!esSuperAdmin && empresaId && producto.empresa_id && producto.empresa_id !== empresaId) {
+      throw createHttpError('No tiene permiso para modificar este producto.', 403)
+    }
+
+    const presentacion = await productosRepository.getPresentacionById(presentacionId, productoId)
+    if (!presentacion) {
+      throw createHttpError('Presentación no encontrada para este producto.', 404)
+    }
+
+    const resolvedEmpresaId = producto.empresa_id || empresaId || 'default'
+    const empresaRuc = await productosRepository.getEmpresaRucById(producto.empresa_id || empresaId)
+    await mediaStorage.deletePresentacionImage({
+      empresaId: resolvedEmpresaId,
+      empresaRuc,
+      codigoProducto: producto.codigo || producto.id,
+      presentacionId: presentacion.id,
+    })
+
+    await productosRepository.updatePresentacionImagen(presentacion.id, null)
+
+    return {
+      presentacion_id: presentacion.id,
+      imagen_url: null,
+    }
   },
 
   normalizarYValidarPresentaciones

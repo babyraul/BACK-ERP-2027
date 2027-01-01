@@ -81,6 +81,33 @@ async function productosRoutes(fastify) {
 
   // 6. DELETE /api/productos/:id - Inactivación visual (Soft delete: activo = false)
   fastify.delete('/:id', productosController.eliminar)
+
+  // 7. POST /api/productos/:id/presentaciones/:presentacionId/imagen - Subir imagen de presentación
+  fastify.post(
+    '/:id/presentaciones/:presentacionId/imagen',
+    {
+      config: { permission: 'productos.editar' },
+      bodyLimit: 10 * 1024 * 1024,
+      schema: {
+        body: {
+          type: 'object',
+          required: ['imageBase64'],
+          properties: {
+            imageBase64: { type: 'string' },
+            mimeType: { type: 'string' }
+          }
+        }
+      }
+    },
+    productosController.subirImagenPresentacion
+  )
+
+  // 8. DELETE /api/productos/:id/presentaciones/:presentacionId/imagen - Eliminar imagen de presentación
+  fastify.delete(
+    '/:id/presentaciones/:presentacionId/imagen',
+    { config: { permission: 'productos.editar' } },
+    productosController.eliminarImagenPresentacion
+  )
 }
 
 module.exports = productosRoutes
