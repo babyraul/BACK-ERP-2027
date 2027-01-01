@@ -671,13 +671,13 @@ const productosService = {
       })
 
       // R141: Inmutabilidad de flags de control si el producto ya tiene historial o stock > 0
-      const cambioControl =
-        nextUnidad !== existing.unidad_medida_id ||
-        nextEsCombo !== Boolean(existing.es_combo) ||
-        nextManejaLotes !== Boolean(existing.maneja_lotes) ||
-        nextManejaSeries !== Boolean(existing.maneja_series)
+      const camposCambiados = []
+      if (nextUnidad !== existing.unidad_medida_id) camposCambiados.push('la unidad de medida')
+      if (nextEsCombo !== Boolean(existing.es_combo)) camposCambiados.push('el tipo combo')
+      if (nextManejaLotes !== Boolean(existing.maneja_lotes)) camposCambiados.push('el control de lotes')
+      if (nextManejaSeries !== Boolean(existing.maneja_series)) camposCambiados.push('el control de series')
 
-      if (cambioControl) {
+      if (camposCambiados.length > 0) {
         const [tieneStock] = await tx
           .select({ id: schema.stock_actual.id })
           .from(schema.stock_actual)
@@ -690,8 +690,15 @@ const productosService = {
           .limit(1)
 
         if (tieneStock || tieneKardex) {
+          const motivo =
+            tieneStock && tieneKardex
+              ? 'ya tiene stock vigente e historial de movimientos'
+              : tieneStock
+                ? 'tiene stock vigente'
+                : 'ya tiene historial de movimientos (kárdex)'
+
           throw createHttpError(
-            'No se puede modificar unidad_medida_id, es_combo, maneja_lotes ni maneja_series en un producto con historial o stock vigente (R141).',
+            `No se puede modificar ${camposCambiados.join(', ')} porque el producto ${motivo} (R141).`,
             409
           )
         }

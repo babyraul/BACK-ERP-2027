@@ -40,6 +40,7 @@ const stockController = {
         almacenes: result.almacenes,
         resumen: result.resumen,
         total: result.filteredItems.length,
+        totalProductos: result.totalProductos,
         limit: safeLimit,
         offset: safeOffset
       })

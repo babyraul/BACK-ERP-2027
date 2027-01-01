@@ -1,11 +1,45 @@
 'use strict'
 
 const ventasService = require('../services/ventas.service')
+const { db } = require('../../../db')
+const { sql } = require('drizzle-orm')
 
 /**
  * Controlador HTTP para Ventas
  */
 const ventasController = {
+  // GET /api/ventas/descuentos-predefinidos/:presentacionId
+  async obtenerDescuentoPredefinido(request, reply) {
+    try {
+      const { presentacionId } = request.params
+      if (!presentacionId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(presentacionId)) {
+        return reply.code(200).send({ success: true, data: null })
+      }
+      const empresaId = request.user?.empresa_id || null
+      const branchId = request.user?.branch_id || null
+
+      const result = await db.execute(sql`
+        SELECT id, presentacion_id, tipo_calculo, valor, motivo, fecha_inicio, fecha_fin
+        FROM presentaciones_descuentos
+        WHERE presentacion_id = ${presentacionId}
+          AND activo = true
+          AND valor > 0
+          AND (fecha_inicio IS NULL OR fecha_inicio <= NOW())
+          AND (fecha_fin IS NULL OR fecha_fin >= NOW())
+          AND (empresa_id IS NULL OR empresa_id = ${empresaId})
+          AND (branch_id IS NULL OR branch_id = ${branchId})
+        ORDER BY updated_at DESC, created_at DESC
+        LIMIT 1
+      `)
+
+      const rows = Array.isArray(result) ? result : (result?.rows || [])
+      return reply.code(200).send({ success: true, data: rows[0] || null })
+    } catch (error) {
+      request.log.error(error)
+      return reply.code(200).send({ success: true, data: null })
+    }
+  },
+
   // GET /api/ventas
   async listar(request, reply) {
     try {

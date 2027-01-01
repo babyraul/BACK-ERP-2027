@@ -23,15 +23,15 @@ const stockService = {
     const almacenPrincipal = almacenesRows[0] || null
     const almacenFiltroId = almacenId || null
 
-    const productosRows = await stockRepository.getProductosFiltrados({
-      empresaId,
-      categoriaId,
-      q,
-      activo,
-      esSuperAdmin,
-      limit,
-      offset
-    })
+    const filterParams = { empresaId, categoriaId, q, activo, esSuperAdmin }
+    const [productosRows, totalProductos] = await Promise.all([
+      stockRepository.getProductosFiltrados({
+        ...filterParams,
+        limit,
+        offset
+      }),
+      stockRepository.countProductosFiltrados(filterParams)
+    ])
 
     const { factorPrecio, factorVolumen } = await getFactores()
     const prodIds = productosRows.map((p) => p.id)
@@ -177,7 +177,8 @@ const stockService = {
     return {
       filteredItems,
       almacenes: almacenesRows,
-      resumen
+      resumen,
+      totalProductos
     }
   },
 

@@ -38,6 +38,9 @@ const registrarVentaService = {
     const puedeSaltarMinimo = Boolean(
       esSuperAdmin || (Array.isArray(permisos) && permisos.includes('ventas.aplicar_tarifa_sin_minimo'))
     )
+    const puedeAplicarDescuento = Boolean(
+      esSuperAdmin || (Array.isArray(permisos) && permisos.includes('vender.aplicar_descuento'))
+    )
     const {
       preventa_id,
       tipo_documento, // 'factura', 'boleta', 'vale'
@@ -242,6 +245,67 @@ const registrarVentaService = {
 
       const totalesCalc = calcularTotalesVenta(itemsConAfectacion)
       const itemsProcesados = totalesCalc.itemsProcesados
+
+      // R242 / R243 / R244: Validación estricta de descuentos (RBAC o token de supervisor, gratuidad y tope bruto)
+      const tokensAutorizacionPorItem = new Map()
+      for (const itemProc of itemsProcesados) {
+        if (itemProc.descVisual > 0) {
+          if (itemProc.isGratuito) {
+            const error = new Error('Un producto gratuito no puede tener descuento.')
+            error.statusCode = 422
+            throw error
+          }
+          const importeBruto = Number(itemProc.cantVisual || 0) * Number(itemProc.precioVisual || 0)
+          if (itemProc.descVisual >= importeBruto && importeBruto > 0) {
+            const error = new Error('El descuento debe ser menor al importe bruto del producto.')
+            error.statusCode = 400
+            throw error
+          }
+
+          const origen = String(itemProc.descuento_origen || 'MANUAL').toUpperCase()
+          const esAutomatico = origen === 'PREDEFINIDO' || origen === 'CLIENTE'
+          if (!esAutomatico && !puedeAplicarDescuento) {
+            const tokenRaw = String(itemProc.token_autorizacion || '').trim().toUpperCase()
+            const tokenIdRaw = isUUID(itemProc.token_autorizacion_id) ? itemProc.token_autorizacion_id : null
+            if (!tokenRaw && !tokenIdRaw) {
+              const error = new Error('No cuenta con el permiso vender.aplicar_descuento ni con un código de autorización válido para aplicar descuentos.')
+              error.statusCode = 403
+              throw error
+            }
+
+            const tokRes = await tx.execute(sql`
+              SELECT id, token, tipo_uso, usuario_autorizador_id, es_fijo, max_usos, usos_actuales, estado, fecha_expiracion, activo
+              FROM tokens_autorizacion
+              WHERE activo = true
+                AND (${empresaIdResuelta || null}::uuid IS NULL OR empresa_id IS NULL OR empresa_id = ${empresaIdResuelta || null})
+                AND (
+                  (${tokenIdRaw}::uuid IS NOT NULL AND id = ${tokenIdRaw})
+                  OR (${tokenRaw} <> '' AND UPPER(token) = ${tokenRaw})
+                )
+              ORDER BY created_at DESC
+              LIMIT 1
+              FOR UPDATE
+            `)
+            const tokRows = Array.isArray(tokRes) ? tokRes : (tokRes?.rows || [])
+            const tok = tokRows[0]
+            const tokTipo = String(tok?.tipo_uso || '').toUpperCase()
+
+            if (
+              !tok ||
+              (String(tok.estado || '').toUpperCase() === 'USADO' && !tok.es_fijo) ||
+              (tok.fecha_expiracion && new Date(tok.fecha_expiracion) < new Date()) ||
+              (tok.max_usos !== null && tok.max_usos !== undefined && Number(tok.usos_actuales || 0) >= Number(tok.max_usos)) ||
+              (tokTipo !== 'TODOS' && tokTipo !== 'DESCUENTO')
+            ) {
+              const error = new Error('El código de autorización de descuento es inválido, expiró o alcanzó su límite de usos.')
+              error.statusCode = 403
+              throw error
+            }
+
+            tokensAutorizacionPorItem.set(itemProc, tok)
+          }
+        }
+      }
 
       const gravadasTotalCalc = totalesCalc.gravado
       const igvTotalCalc = totalesCalc.igv
@@ -519,6 +583,74 @@ const registrarVentaService = {
             tipo_afectacion_igv: item.afectacionNum
           })
           .returning()
+
+        // R242 / R244: Registrar auditoría de descuento cuando descInt > 0
+        if (descInt > 0) {
+          const importeBruto = Number(cantVisual || 0) * Number(item.precioVisual || 0)
+          const porcentajeEfectivo = importeBruto > 0
+            ? Number(((item.descVisual / importeBruto) * 100).toFixed(2))
+            : 0
+          const origenDescuento = String(item.descuento_origen || 'MANUAL').toUpperCase().slice(0, 30)
+          const tipoCalculoDescuento = String(item.descuento_tipo || 'MONTO').toUpperCase().slice(0, 20)
+          const motivoDescuento = item.descuento_motivo ? String(item.descuento_motivo).trim().slice(0, 300) : null
+          const tokAutorizado = tokensAutorizacionPorItem.get(item) || null
+
+          if (tokAutorizado) {
+            const nuevosUsos = Number(tokAutorizado.usos_actuales || 0) + 1
+            const agotarToken = !tokAutorizado.es_fijo || (tokAutorizado.max_usos !== null && tokAutorizado.max_usos !== undefined && nuevosUsos >= Number(tokAutorizado.max_usos))
+            await tx.execute(sql`
+              UPDATE tokens_autorizacion
+              SET usos_actuales = ${nuevosUsos},
+                  usuario_solicitante_id = ${usuarioId},
+                  estado = ${agotarToken ? 'USADO' : tokAutorizado.estado},
+                  activo = ${agotarToken ? false : true},
+                  used_at = NOW(),
+                  updated_at = NOW()
+              WHERE id = ${tokAutorizado.id}
+            `)
+            tokAutorizado.usos_actuales = nuevosUsos
+          }
+
+          await tx.execute(sql`
+            INSERT INTO auditoria_ventas_descuentos (
+              empresa_id,
+              branch_id,
+              venta_id,
+              preventa_id,
+              detalle_venta_id,
+              producto_id,
+              presentacion_id,
+              usuario_id,
+              origen,
+              tipo_calculo,
+              cantidad,
+              precio_unitario,
+              descuento_total,
+              porcentaje_efectivo,
+              motivo,
+              token_autorizacion_id,
+              usuario_autorizador_id
+            ) VALUES (
+              ${empresaIdResuelta || null},
+              ${branchId},
+              ${nuevaVenta.id},
+              ${preventa_id || null},
+              ${nuevoDetalleVenta.id},
+              ${item.producto_id},
+              ${presId || null},
+              ${usuarioId},
+              ${origenDescuento},
+              ${tipoCalculoDescuento},
+              ${cantInt},
+              ${precioInt},
+              ${descInt},
+              ${porcentajeEfectivo},
+              ${motivoDescuento},
+              ${tokAutorizado?.id || null},
+              ${tokAutorizado?.usuario_autorizador_id || null}
+            )
+          `)
+        }
 
         // D. Descontar stock de combos o productos individuales
         const esCombo = Boolean(prodsMap[item.producto_id]?.es_combo || item.es_combo)

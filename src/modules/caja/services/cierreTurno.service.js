@@ -39,134 +39,6 @@ const cierreTurnoService = {
     }
 
     const { factorPrecio } = await factores.getFactores()
-    const resumenActual = await cajasRepository.getResumenTurno(cajaTurnoId)
-    const montoAperturaTurno = Number(resumenActual?.monto_apertura || 0)
-
-    const ventasTurno = await cajasRepository.getVentasTurno(cajaTurnoId)
-    const pagosVentas = await cajasRepository.getTotalesPagosVentasTurno(cajaTurnoId)
-
-    const mapaVentas = {}
-    pagosVentas.forEach((v) => {
-      mapaVentas[String(v.metodo_pago_id)] = Number(v.total || 0)
-    })
-
-    const movimientos = await cajasRepository.getTotalesMovimientosCaja(cajaTurnoId)
-    let totalIngresos = 0
-    let totalEgresos = 0
-    movimientos.forEach((m) => {
-      if (m.tipo === 'INGRESO') totalIngresos += Number(m.total || 0)
-      if (m.tipo === 'EGRESO') totalEgresos += Number(m.total || 0)
-    })
-    const netMovimientosEfectivo = totalIngresos - totalEgresos
-
-    // Regla de Negocio VAL-DUR-02:
-    const ventasEf = (mapaVentas['1'] || 0) + (mapaVentas['01'] || 0)
-    const efectivoEsperado = montoAperturaTurno + ventasEf + netMovimientosEfectivo
-    const tieneMovimientosEfectivo = ventasEf > 0 || totalIngresos > 0 || totalEgresos > 0
-    const requiereDeclaracionEfectivo = montoAperturaTurno > 0 || tieneMovimientosEfectivo
-
-    if (requiereDeclaracionEfectivo && Array.isArray(totales_cierre)) {
-      const efectivoItem = totales_cierre.find(
-        (tc) => String(tc.metodo_pago_id) === '1' || String(tc.metodo_pago_id) === '01'
-      )
-      const declaradoEfectivo = Number(efectivoItem?.monto_declarado || 0)
-      if (declaradoEfectivo <= 0 && efectivoEsperado > 0) {
-        const error = new Error('El monto físico no puede ser cero, por favor ingresar la cantidad solicitada')
-        error.statusCode = 400
-        throw error
-      }
-    }
-
-    // Métricas analíticas
-    let totalVentasBrutas = 0
-    let totalVentasNetas = 0
-    let totalVentasCredito = 0
-    let totalVentasContado = 0
-    let totalFacturas = 0
-    let cantFacturas = 0
-    let totalBoletas = 0
-    let cantBoletas = 0
-    let totalVales = 0
-    let cantVales = 0
-    let totalNC = 0
-    let totalND = 0
-    let totalAceptados = 0
-    let totalObservados = 0
-    let totalRechazados = 0
-    let totalPendientesEnvio = 0
-    let cantPendientesEnvio = 0
-    let totalAnulaciones = 0
-    let cantAnulaciones = 0
-    let totalDescuentos = 0
-    let cantDescuentos = 0
-    let totalImpuestos = 0
-    let totalGravado = 0
-    let totalExonerado = 0
-    let totalInafecto = 0
-    let cantidadTransacciones = 0
-    let cantidadDocumentosEmitidos = 0
-    const anulacionesList = []
-
-    ventasTurno.forEach((v) => {
-      const totalDoc = Number(v.total_venta || 0)
-      const estadoVenta = String(v.estado || '').toUpperCase()
-
-      if (estadoVenta === 'ANULADO') {
-        totalAnulaciones += totalDoc
-        cantAnulaciones += 1
-        anulacionesList.push({
-          id: v.id,
-          tipo_comprobante_id: v.tipo_comprobante_id,
-          total: totalDoc
-        })
-        return
-      }
-
-      cantidadTransacciones += 1
-      cantidadDocumentosEmitidos += 1
-      totalVentasBrutas += totalDoc
-      totalVentasNetas += totalDoc - Number(v.descuento || 0)
-
-      if (v.tipo_pago_id === '2' || String(v.tipo_pago_id).toUpperCase() === 'CREDITO') {
-        totalVentasCredito += totalDoc
-      } else {
-        totalVentasContado += totalDoc
-      }
-
-      const tipoComp = String(v.tipo_comprobante_id || '')
-      if (tipoComp === '01') {
-        totalFacturas += totalDoc
-        cantFacturas += 1
-      } else if (tipoComp === '03') {
-        totalBoletas += totalDoc
-        cantBoletas += 1
-      } else if (tipoComp === 'VL' || tipoComp === '00' || tipoComp === '99') {
-        totalVales += totalDoc
-        cantVales += 1
-      } else if (tipoComp === '07') {
-        totalNC += totalDoc
-      } else if (tipoComp === '08') {
-        totalND += totalDoc
-      }
-
-      if (v.descuento && Number(v.descuento) > 0) {
-        totalDescuentos += Number(v.descuento)
-        cantDescuentos += 1
-      }
-      totalImpuestos += Number(v.igv || 0)
-      totalGravado += Number(v.gravadas || 0)
-      totalExonerado += Number(v.exoneradas || 0)
-      totalInafecto += Number(v.inafectas || 0)
-
-      const factStr = String(v.facturado ?? '').toUpperCase()
-      if (v.facturado === true || factStr === 'ACEPTADO') totalAceptados += totalDoc
-      else if (factStr === 'OBSERVADO') totalObservados += totalDoc
-      else if (factStr === 'RECHAZADO') totalRechazados += totalDoc
-      else {
-        totalPendientesEnvio += totalDoc
-        cantPendientesEnvio += 1
-      }
-    })
 
     // Normalizar denominaciones de arqueo de cierre
     let billete_200 = 0
@@ -228,6 +100,136 @@ const cierreTurnoService = {
         error.statusCode = 409
         throw error
       }
+
+      // 1b. Leer resumen, ventas, pagos y movimientos dentro de la transacción tras bloquear el turno
+      const resumenActual = await cajasRepository.getResumenTurno(cajaTurnoId, tx)
+      const montoAperturaTurno = Number(resumenActual?.monto_apertura || 0)
+
+      const ventasTurno = await cajasRepository.getVentasTurno(cajaTurnoId, tx)
+      const pagosVentas = await cajasRepository.getTotalesPagosVentasTurno(cajaTurnoId, tx)
+
+      const mapaVentas = {}
+      pagosVentas.forEach((v) => {
+        mapaVentas[String(v.metodo_pago_id)] = Number(v.total || 0)
+      })
+
+      const movimientos = await cajasRepository.getTotalesMovimientosCaja(cajaTurnoId, tx)
+      let totalIngresos = 0
+      let totalEgresos = 0
+      movimientos.forEach((m) => {
+        if (m.tipo === 'INGRESO') totalIngresos += Number(m.total || 0)
+        if (m.tipo === 'EGRESO') totalEgresos += Number(m.total || 0)
+      })
+      const netMovimientosEfectivo = totalIngresos - totalEgresos
+
+      // Regla de Negocio VAL-DUR-02:
+      const ventasEf = (mapaVentas['1'] || 0) + (mapaVentas['01'] || 0)
+      const efectivoEsperado = montoAperturaTurno + ventasEf + netMovimientosEfectivo
+      const tieneMovimientosEfectivo = ventasEf > 0 || totalIngresos > 0 || totalEgresos > 0
+      const requiereDeclaracionEfectivo = montoAperturaTurno > 0 || tieneMovimientosEfectivo
+
+      if (requiereDeclaracionEfectivo && Array.isArray(totales_cierre)) {
+        const efectivoItem = totales_cierre.find(
+          (tc) => String(tc.metodo_pago_id) === '1' || String(tc.metodo_pago_id) === '01'
+        )
+        const declaradoEfectivo = Number(efectivoItem?.monto_declarado || 0)
+        if (declaradoEfectivo <= 0 && efectivoEsperado > 0) {
+          const error = new Error('El monto físico no puede ser cero, por favor ingresar la cantidad solicitada')
+          error.statusCode = 400
+          throw error
+        }
+      }
+
+      // Métricas analíticas
+      let totalVentasBrutas = 0
+      let totalVentasNetas = 0
+      let totalVentasCredito = 0
+      let totalVentasContado = 0
+      let totalFacturas = 0
+      let cantFacturas = 0
+      let totalBoletas = 0
+      let cantBoletas = 0
+      let totalVales = 0
+      let cantVales = 0
+      let totalNC = 0
+      let totalND = 0
+      let totalAceptados = 0
+      let totalObservados = 0
+      let totalRechazados = 0
+      let totalPendientesEnvio = 0
+      let cantPendientesEnvio = 0
+      let totalAnulaciones = 0
+      let cantAnulaciones = 0
+      let totalDescuentos = 0
+      let cantDescuentos = 0
+      let totalImpuestos = 0
+      let totalGravado = 0
+      let totalExonerado = 0
+      let totalInafecto = 0
+      let cantidadTransacciones = 0
+      let cantidadDocumentosEmitidos = 0
+      const anulacionesList = []
+
+      ventasTurno.forEach((v) => {
+        const totalDoc = Number(v.total_venta || 0)
+        const estadoVenta = String(v.estado || '').toUpperCase()
+
+        if (estadoVenta === 'ANULADO') {
+          totalAnulaciones += totalDoc
+          cantAnulaciones += 1
+          anulacionesList.push({
+            id: v.id,
+            tipo_comprobante_id: v.tipo_comprobante_id,
+            total: totalDoc
+          })
+          return
+        }
+
+        cantidadTransacciones += 1
+        cantidadDocumentosEmitidos += 1
+        totalVentasBrutas += totalDoc
+        totalVentasNetas += totalDoc - Number(v.descuento || 0)
+
+        if (v.tipo_pago_id === '2' || String(v.tipo_pago_id).toUpperCase() === 'CREDITO') {
+          totalVentasCredito += totalDoc
+        } else {
+          totalVentasContado += totalDoc
+        }
+
+        const tipoComp = String(v.tipo_comprobante_id || '')
+        if (tipoComp === '01') {
+          totalFacturas += totalDoc
+          cantFacturas += 1
+        } else if (tipoComp === '03') {
+          totalBoletas += totalDoc
+          cantBoletas += 1
+        } else if (tipoComp === 'VL' || tipoComp === '00' || tipoComp === '99') {
+          totalVales += totalDoc
+          cantVales += 1
+        } else if (tipoComp === '07') {
+          totalNC += totalDoc
+        } else if (tipoComp === '08') {
+          totalND += totalDoc
+        }
+
+        if (v.descuento && Number(v.descuento) > 0) {
+          totalDescuentos += Number(v.descuento)
+          cantDescuentos += 1
+        }
+        totalImpuestos += Number(v.igv || 0)
+        totalGravado += Number(v.gravadas || 0)
+        totalExonerado += Number(v.exoneradas || 0)
+        totalInafecto += Number(v.inafectas || 0)
+
+        const factStr = String(v.facturado ?? '').toUpperCase()
+        if (v.facturado === true || factStr === 'ACEPTADO') totalAceptados += totalDoc
+        else if (factStr === 'OBSERVADO') totalObservados += totalDoc
+        else if (factStr === 'RECHAZADO') totalRechazados += totalDoc
+        else {
+          totalPendientesEnvio += totalDoc
+          cantPendientesEnvio += 1
+        }
+      })
 
       // 2. Procesar caja_turno_pagos por cada método
       const listaMetodosCierre = Array.isArray(totales_cierre) ? totales_cierre : []
