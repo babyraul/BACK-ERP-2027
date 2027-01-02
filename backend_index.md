@@ -2,7 +2,7 @@
 
 > **Documento:** Mapa conceptual, catálogo de endpoints, arquitectura modular DDD y variables de entorno.  
 > **Proyecto:** pERP-2027 · Backend (`BACK`)  
-> **Stack Principal:** Node.js (CommonJS) · Fastify v4 · Drizzle ORM · PostgreSQL 18 (`postgres.js`) · Zod · Vitest · PM2 · node-cron · Puppeteer · adm-zip  
+> **Stack Principal:** Node.js (CommonJS) · Fastify v5 · Drizzle ORM · PostgreSQL 18 (`postgres.js`) · Zod v4 · fastify-type-provider-zod · @fastify/swagger · Vitest v5 · PM2 · node-cron · Nodemailer · Puppeteer · adm-zip  
 > **Arquitectura:** Vertical Slice Architecture / Domain-Driven Design (DDD)
 
 ---
@@ -24,7 +24,7 @@
    - [2.12 Clientes (`/api/clientes`)](#212-clientes-apiclientes)
    - [2.13 Productos y Catálogo Comercial (`/api/productos`)](#213-productos-y-catálogo-comercial-apiproductos)
    - [2.14 Proveedores (`/api/proveedores`)](#214-proveedores-apiproveedores)
-   - [2.15 Control de Stock, Kárdex Físico y Kárdex Tributario 13.1 (`/api/stock`)](#215-control-de-stock-kárdex-físico-y-kárdex-tributario-131-apistock)
+   - [2.15 Control de Stock y Kárdex Físico (`/api/stock`)](#215-control-de-stock-y-kárdex-físico-apistock)
    - [2.16 Combos Promocionales (`/api/combos`)](#216-combos-promocionales-apicombos)
    - [2.17 Pre-Ventas (`/api/preventas`)](#217-pre-ventas-apipreventas-alias-apigespreventas)
    - [2.18 Ventas y Facturación (`/api/ventas`)](#218-ventas-y-facturación-apiventas-alias-apilistventas-apivender)
@@ -40,6 +40,14 @@
    - [2.28 Facturación Electrónica SUNAT / OSE (`/api/facturacion`)](#228-facturación-electrónica-sunat--ose-apifacturacion-alias-apilistfacturacion)
    - [2.29 Bancos y Cuentas Bancarias (`/api/bancos`)](#229-bancos-y-cuentas-bancarias-apibancos)
    - [2.30 Compras SIRE RCE SUNAT (`/api/compras-sire`)](#230-compras-sire-rce-sunat-apicompras-sire)
+   - [2.31 Kárdex Tributario Valorizado 13.1 (`/api/kardex-tributario`)](#231-kárdex-tributario-valorizado-131-apikardex-tributario)
+   - [2.32 Catálogo Proveedor – Producto (`/api/productos-proveedores`)](#232-catálogo-proveedor--producto-apiproductos-proveedores)
+   - [2.33 Promociones y Descuentos (`/api/promociones`)](#233-promociones-y-descuentos-apipromociones)
+   - [2.34 Tokens de Autorización (`/api/tokens-autorizacion`)](#234-tokens-de-autorización-apitokens-autorizacion)
+   - [2.35 Dashboard y Reportes (`/api/reportes`)](#235-dashboard-y-reportes-apireportes)
+   - [2.36 Correo Electrónico Integrado (`/api/email`)](#236-correo-electrónico-integrado-apiemail)
+   - [2.37 Archivos Media y OpenAPI (`/api/media`, `/docs`)](#237-archivos-media-y-openapi-apimedia-docs)
+   - [2.38 Cotizaciones Comerciales (`/api/cotizaciones`)](#238-cotizaciones-comerciales-apicotizaciones)
 3. [Ubicación de Módulos, Controladores, Servicios y Repositorios](#3-ubicación-de-módulos-controladores-servicios-y-repositorios)
    - [3.1 Capa de Módulos de Dominio (`src/modules/`)](#31-capa-de-módulos-de-dominio-srcmodules)
    - [3.2 Regla de Negocio Crítica: Inactivación Visual (No Physical Delete)](#32-regla-de-negocio-crítica-inactivación-visual-no-physical-delete)
@@ -80,16 +88,24 @@ BACK/
 │   └── unit/
 │       ├── auth_service.test.js              # Pruebas del servicio de autenticación y árbol de menú (buildTree)
 │       ├── cajaChica.test.js                 # Pruebas de Caja Chica Enterprise (R89–R96)
+│       ├── clientes.flow.test.js             # Pruebas de flujo CRUD, unicidad, baja lógica y reactivación de clientes (R17)
 │       ├── compras.test.js                   # Pruebas de Compras Enterprise y SIRE (R40–R41, R65–R75, R86–R88)
 │       ├── conciliacion.almacen_productos.test.js # Pruebas de conciliación de productos/presentaciones (R117, R122, R127, R135) e Idempotencia HTTP (R30/R113)
+│       ├── cotizaciones.flow.test.js         # Pruebas de cotizaciones comerciales, vigencia, duplicación y conversión (R248–R251)
+│       ├── crud.factory.test.js              # Pruebas del generador CRUD genérico con RBAC y RLS
 │       ├── cuentasPorPagar.test.js           # Pruebas de Cuentas por Pagar Centralizadas (R64, R76–R86)
+│       ├── db.pool.test.js                   # Pruebas de configuración y pool de conexión PostgreSQL
 │       ├── guias.test.js                     # Pruebas de Guías de Remisión Electrónica (R181–R188)
 │       ├── kardex.tributario.test.js         # Pruebas de Kárdex Tributario Valorizado PEPS/FIFO, Promedio Ponderado y PLE 13.1 (R97–R112)
+│       ├── lineasCredito.flow.test.js        # Pruebas de líneas de crédito y auditoría en clientes/CxC (R173)
 │       ├── notificaciones.engine.test.js     # Pruebas del motor de notificaciones In-App (R142–R148)
+│       ├── promociones.flow.test.js          # Pruebas de promociones por presentación, descuentos y política libre (R243)
 │       ├── rbac.permissions.test.js          # Pruebas de autorización RBAC dinámica por módulo
 │       ├── rls.isolation.test.js             # Pruebas de aislamiento multi-tenant (RLS)
 │       ├── usuarios.security.test.js         # Pruebas de jerarquía de niveles y seguridad en usuarios
-│       └── whatsapp.evolution.test.js        # Pruebas del cliente Evolution API y reglas WhatsApp (R149–R156)
+│       ├── ventas.vender.flow.test.js        # Pruebas end-to-end del flujo de ventas, pagos mixtos, tokens y descuentos
+│       ├── whatsapp.evolution.test.js        # Pruebas del cliente Evolution API y reglas WhatsApp (R149–R156)
+│       └── zod.swagger.test.js               # Pruebas de validación Zod v4 y generación OpenAPI/Swagger
 │
 └── src/                              # Código fuente del servidor
     ├── app.js                        # Factoría Fastify y registro central de plugins/rutas
@@ -104,17 +120,20 @@ BACK/
     │   ├── index.js                  # Inicialización de Drizzle con cliente Postgres y esquemas
     │   ├── schema.js                 # Definición completa de tablas Drizzle (PostgreSQL 18)
     │   ├── relations.js              # Relaciones entre tablas Drizzle
-    │   └── migrations/               # Migraciones SQL (0000_initial_schema.sql, 0001_constraints_and_indexes.sql, 0002_sire_rce_sync.sql) y meta/
+    │   └── migrations/               # Migración consolidada (0000_initial_schema.sql) y meta/ (0000_snapshot.json, _journal.json)
     │
     ├── plugins/                      # Plugins modulares de Fastify
     │   ├── auth.js                   # Plugin JWT, decorators: authenticate, authenticateApiKey, authorize
     │   ├── cors.js                   # Configuración de CORS dinámico por orígenes permitidos
     │   ├── db.js                     # Conexión pool a PostgreSQL 18 con verificación al arranque
-    │   └── sensible.js               # Integración de @fastify/sensible (HTTP status helpers)
+    │   ├── sensible.js               # Integración de @fastify/sensible (HTTP status helpers)
+    │   └── swagger.js                # Documentación OpenAPI 3.0.3 / Swagger UI en /docs (Zod v4)
     │
     ├── routes/                       # Rutas transversales, hubs y catálogos fijos
+    │   ├── email.routes.js           # Envío autenticado de correo electrónico (/api/email)
     │   ├── gestion.routes.js         # Hub agrupador administrativo (/api)
     │   ├── health.routes.js          # Diagnóstico de salud (/api/health)
+    │   ├── media.routes.js           # Servicio público de imágenes respaldadas (/api/media)
     │   ├── sync.routes.js            # Sincronización servidor-a-servidor (/api/sync)
     │   └── tablasFijas.routes.js     # Catálogos SUNAT y maestros fijos (/api/tipos-*)
     │
@@ -127,7 +146,8 @@ BACK/
     │
     ├── services/                     # Servicios transversales de infraestructura
     │   ├── api_peru_service.js       # Consumo de API externa de RUC/DNI con fallback resiliente
-    │   └── auth_service.js           # Lógica de login, refresh, permisos O(1), conmutación de sede y árbol
+    │   ├── auth_service.js           # Lógica de login, refresh, permisos O(1), conmutación de sede y árbol
+    │   └── mediaStorage.service.js   # Almacenamiento dual local/remoto de imágenes de presentaciones (R245)
     │
     ├── workers/                      # Procesos en segundo plano iniciados por server.js
     │   ├── inventarioAlertasWorker.js   # Alertas de vencimientos de lotes, stock mínimo y purga (>90d)
@@ -181,6 +201,15 @@ BACK/
         │   │   └── combos.service.js
         │   └── repositories/
         │       └── combos.repository.js
+        │
+        ├── cotizaciones/             # Dominio de Cotizaciones Comerciales y Conversión a Venta (R248–R251)
+        │   ├── cotizaciones.routes.js
+        │   ├── controllers/
+        │   │   └── cotizaciones.controller.js
+        │   ├── services/
+        │   │   └── cotizaciones.service.js
+        │   └── repositories/
+        │       └── cotizaciones.repository.js
         │
         ├── compras/                  # Dominio de Compras Enterprise y Conciliación SIRE SUNAT
         │   ├── compras.routes.js
@@ -239,8 +268,17 @@ BACK/
         │   └── repositories/
         │       └── guias.repository.js
         │
+        ├── kardexTributario/         # Dominio Independiente Kárdex Tributario Valorizado 13.1 SUNAT (R97–R112, R247)
+        │   ├── kardexTributario.routes.js
+        │   ├── controllers/
+        │   │   └── kardexTributario.controller.js
+        │   ├── services/
+        │   │   └── kardexTributario.service.js    # Valorización PEPS / Promedio y PLE 13.1
+        │   └── repositories/
+        │       └── kardexTributario.repository.js
+        │
         ├── manager/                  # Dominio de Gestión y Administración Enterprise
-        │   ├── bancos.routes.js, empresas.routes.js, sucursales.routes.js, roles.routes.js, permisos.routes.js, modulos.routes.js, usuarios.routes.js, utils.routes.js
+        │   ├── bancos.routes.js, empresas.routes.js, sucursales.routes.js, roles.routes.js, permisos.routes.js, modulos.routes.js, usuarios.routes.js, tokensAutorizacion.routes.js, utils.routes.js
         │   ├── controllers/
         │   │   ├── bancos.controller.js, empresas.controller.js, sucursales.controller.js, roles.controller.js, permisos.controller.js
         │   │   ├── modulos.controller.js, usuarios.controller.js
@@ -261,15 +299,16 @@ BACK/
         │   └── repositories/
         │       └── movimientosAlmacen.repository.js
         │
-        ├── notificaciones/           # Dominio de Notificaciones In-App + WhatsApp Evolution API
+        ├── notificaciones/           # Dominio de Notificaciones In-App + WhatsApp Evolution API + Email
         │   ├── notificaciones.routes.js
         │   ├── controllers/
         │   │   ├── notificaciones.controller.js
         │   │   └── whatsapp.controller.js
         │   ├── services/
+        │   │   ├── email.service.js             # Envío de correos transaccionales vía Nodemailer
         │   │   ├── notificaciones.service.js
         │   │   ├── whatsapp.service.js
-        │   │   └── evolutionClient.service.js # Cliente HTTP resiliente para Evolution API v1/v2
+        │   │   └── evolutionClient.service.js   # Cliente HTTP resiliente para Evolution API v1/v2
         │   └── repositories/
         │       ├── notificaciones.repository.js
         │       └── whatsapp.repository.js
@@ -285,6 +324,24 @@ BACK/
         │   └── repositories/
         │       └── productos.repository.js
         │
+        ├── productosProveedores/     # Dominio Catálogo y Análisis Proveedor – Producto (R235–R239)
+        │   ├── productosProveedores.routes.js
+        │   ├── controllers/
+        │   │   └── productosProveedores.controller.js
+        │   ├── services/
+        │   │   └── productosProveedores.service.js
+        │   └── repositories/
+        │       └── productosProveedores.repository.js
+        │
+        ├── promociones/              # Dominio Promociones, Descuentos y Política Libre (R243)
+        │   ├── promociones.routes.js
+        │   ├── controllers/
+        │   │   └── promociones.controller.js
+        │   ├── services/
+        │   │   └── promociones.service.js
+        │   └── repositories/
+        │       └── promociones.repository.js
+        │
         ├── proveedores/              # Dominio de Proveedores
         │   ├── proveedores.routes.js
         │   ├── controllers/
@@ -294,20 +351,22 @@ BACK/
         │   └── repositories/
         │       └── proveedores.repository.js
         │
-        ├── stock/                    # Dominio de Stock Operativo, Kárdex Físico y Kárdex Tributario 13.1
+        ├── reportes/                 # Dominio de Dashboard y Reportes Agregados en Servidor (R246)
+        │   ├── reportes.routes.js
+        │   └── services/
+        │       └── reportes.service.js
+        │
+        ├── stock/                    # Dominio de Stock Operativo y Kárdex Físico
         │   ├── stock.routes.js
         │   ├── controllers/
-        │   │   ├── stock.controller.js
-        │   │   └── kardexTributario.controller.js
+        │   │   └── stock.controller.js
         │   ├── services/
         │   │   ├── stock.service.js
         │   │   ├── reinicioStock.service.js       # Caso de uso: Reinicio masivo a cero
-        │   │   ├── cargaMasiva.service.js         # Caso de uso: Inventario inicial por lotes
-        │   │   └── kardexTributario.service.js    # Caso de uso: Valorización PEPS / Promedio y PLE 13.1
+        │   │   └── cargaMasiva.service.js         # Caso de uso: Inventario inicial por lotes
         │   └── repositories/
         │       ├── stock.repository.js
-        │       ├── kardex.repository.js
-        │       └── kardexTributario.repository.js
+        │       └── kardex.repository.js
         │
         └── ventas/                   # Dominio de Ventas y Pre-Ventas
             ├── ventas.routes.js
@@ -347,6 +406,7 @@ BACK/
 | `POST` | `/api/auth/refresh` | Pública | Ninguno | Emisión de nuevo token de acceso a partir de un refresh token válido. |
 | `GET` | `/api/auth/me` | Bearer JWT | Autenticado | Devuelve perfil del usuario activo, acceso actual, empresa y branch. |
 | `POST` | `/api/auth/switch-branch` | Bearer JWT | Autenticado | Conmuta la sede activa del usuario, regenera el JWT con los nuevos permisos asignados. |
+| `POST` | `/api/auth/sync-session` | Bearer JWT | Autenticado | Sincroniza en caliente permisos y configuraciones del JWT de la sesión activa sin re-login (`R246`). |
 | `GET` | `/api/auth/menu` | Bearer JWT | Autenticado | Retorna el árbol recursivo de módulos y menús autorizados para la sesión actual. |
 | `POST` | `/api/auth/logout` | Bearer JWT | Autenticado | Cierre de sesión e invalidación de token activo. |
 
@@ -506,7 +566,8 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 | `GET` | `/api/clientes/:id` | Bearer JWT | `clientes.ver` | Obtiene cliente específico con desglose de saldo utilizado y disponible. |
 | `POST` | `/api/clientes` | Bearer JWT | `clientes.crear` | Registra cliente validando unicidad de documento y convirtiendo montos a céntimos. |
 | `PUT` | `/api/clientes/:id` | Bearer JWT | `clientes.editar` | Actualiza datos de contacto y condiciones comerciales de crédito. |
-| `DELETE` | `/api/clientes/:id` | Bearer JWT | `clientes.eliminar` | **Inactivación visual:** Asigna `estado_credito = 'INACTIVO'` sin borrado físico. |
+| `PATCH` | `/api/clientes/:id/reactivar` | Bearer JWT | `clientes.editar` | Reactiva un cliente suspendido (`activo = true`) preservando su `estado_credito` (`R17`). |
+| `DELETE` | `/api/clientes/:id` | Bearer JWT | `clientes.eliminar` | **Inactivación visual:** Asigna `activo = false` preservando `estado_credito`; bloquea (`HTTP 409`) si `saldo_utilizado_int > 0` y protege al cliente genérico `VARIOS` (`HTTP 403`, `R17`). |
 
 ---
 
@@ -525,6 +586,8 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 | `POST` | `/api/productos` | Bearer JWT | `productos.crear` | Crea producto y presentaciones en transacción atómica con validación de código de barras. |
 | `PUT` | `/api/productos/:id` | Bearer JWT | `productos.editar` | Actualiza cabecera de producto y sincroniza presentaciones. |
 | `DELETE` | `/api/productos/:id` | Bearer JWT | `productos.eliminar` | **Inactivación visual:** Cambia `activo = false` en `productos` y `presentaciones`. |
+| `POST` | `/api/productos/:id/presentaciones/:presentacionId/imagen` | Bearer JWT | `productos.editar` | Sube imagen de presentación en base64 (máx. 5 MB, valida MIME y magic bytes) con respaldo local y replicación externa opcional (`R245`). |
+| `DELETE` | `/api/productos/:id/presentaciones/:presentacionId/imagen` | Bearer JWT | `productos.editar` | Elimina respaldo local y copia externa (si aplica) de la imagen de la presentación (`R245`). |
 
 ---
 
@@ -541,7 +604,7 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 
 ---
 
-### 2.15 Control de Stock, Kárdex Físico y Kárdex Tributario 13.1 (`/api/stock`)
+### 2.15 Control de Stock y Kárdex Físico (`/api/stock`)
 *Módulo: `src/modules/stock/stock.routes.js`*
 
 | Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
@@ -551,15 +614,8 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 | `POST` | `/api/stock/ajuste` | Bearer JWT | `stock.crear` / `stock.editar` / `kardexprod.*` | Registra movimiento manual de ajuste de stock (Entrada/Salida). Soporta `Idempotency-Key`. |
 | `POST` | `/api/stock/reiniciar-masivo` | Bearer JWT | `stock.editar` / `kardexprod.editar` | **Reinicio de Stock:** Asienta en cero el stock actual y registra compensación en Kárdex. Soporta `Idempotency-Key`. |
 | `POST` | `/api/stock/carga-masiva` | Bearer JWT | `stock.crear` / `stock.editar` / `kardexprod.*` | **Carga Masiva:** Importación por lotes de saldos iniciales en presentación principal. Soporta `Idempotency-Key`. |
-| `GET` | `/api/stock/tributario` | Bearer JWT | `kardex.ver_valorizado` | Lista movimientos valorizados del Kárdex Tributario (Formato 13.1 SUNAT) con filtros por almacén, producto y fechas. |
-| `GET` | `/api/stock/tributario/conciliacion` | Bearer JWT | `kardex.conciliar` / `kardex.ver_valorizado` | Concilia saldos físicos (`stock_actual`) frente a saldos valorizados (`kardex_tributario_saldo`). |
-| `GET` | `/api/stock/tributario/excepciones` | Bearer JWT | `kardex.recalcular` / `kardex.ver_valorizado` | Lista eventos del `kardex_tributario_outbox` detenidos por excepción contable/costo. |
-| `POST` | `/api/stock/tributario/excepciones/:outboxId/reprocesar` | Bearer JWT | `kardex.recalcular` | Reencola y reprocesa una excepción del Outbox Tributario tras corrección. |
-| `POST` | `/api/stock/tributario/procesar-outbox` | Bearer JWT | `kardex.recalcular` | Dispara manualmente el procesamiento por lotes de eventos pendientes en el Outbox Tributario. |
-| `GET` | `/api/stock/tributario/periodos` | Bearer JWT | `kardex.ver_valorizado` | Lista periodos contables de valorización y su estado (abierto/cerrado, método PEPS o Promedio). |
-| `POST` | `/api/stock/tributario/periodos/metodo` | Bearer JWT | `kardex.configurar_metodo` | Configura el método de valuación del ejercicio (`PEPS` / `PROMEDIO_PONDERADO`). |
-| `POST` | `/api/stock/tributario/periodos/cerrar` | Bearer JWT | `kardex.cerrar_periodo` | Ejecuta el cierre inmutable de un periodo mensual de Kárdex Tributario. |
-| `GET` | `/api/stock/tributario/exportar-ple` | Bearer JWT | `kardex.exportar_sunat` | Genera y exporta el archivo plano oficial PLE SUNAT Formato 13.1. |
+
+*Nota: Las rutas del Kárdex Tributario Valorizado Formato 13.1 SUNAT se movieron al módulo independiente `/api/kardex-tributario` (ver sección 2.31).*
 
 ---
 
@@ -596,6 +652,7 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 | Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
 | :--- | :--- | :--- | :--- | :--- |
 | `GET` | `/api/ventas` | Bearer JWT | `fastify.authorize` | Listado histórico de ventas con filtros de fecha, tipo de comprobante, cliente, búsqueda y `excluir_vales` (`listventas.incluir_vales`, `R220`). |
+| `GET` | `/api/ventas/descuentos-predefinidos/:presentacionId` | Bearer JWT | `vender.ver` / `ventas.ver` / `facturacion.ver` / `listventas.ver` | Consulta la promoción/descuento predefinido vigente aplicable a la presentación (acepta `?cliente_id=<uuid>`, priorizando Cliente+Presentación sobre General y sede sobre regla global, `R243`). |
 | `GET` | `/api/ventas/:id` | Bearer JWT | `fastify.authorize` | Consulta detallada de venta con desglose tributario, métodos de pago y combo detalle. |
 | `POST` | `/api/ventas` | Bearer JWT | `fastify.authorize` | **Emisión y Cobro Atómico:** Bloqueo `FOR UPDATE` de serie/correlativo, matriz de flags (`R206`–`R209`), tarifas escalonadas (`ventas.aplicar_tarifa_sin_minimo`, `R208`), validaciones fiscales SUNAT ($\ge 700$), configuraciones de empresa (`VENDER_CON_STOCK_NEGATIVO`, `VENTAS_OCULTAR_BOTON_VALE`, `R222`, `R234`), turno de caja activo, descuento de stock, encolado en `kardex_tributario_outbox`, pagos y cierre de preventa. Soporta `Idempotency-Key`. |
 | `POST` | `/api/ventas/:id/anular` | Bearer JWT | `ventas.anular` / `facturacion.eliminar` / `listventas.eliminar` / `vender.eliminar` | **Anulación y Reversión:** Marca `estado = 'ANULADO'`, restituye atómicamente el stock en `stock_actual` y `stock` (Kárdex `tipo_mov: 1 = Entrada`) y encola reversión tributaria. Soporta `Idempotency-Key`. |
@@ -756,6 +813,9 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 | `GET` | `/api/cuecobrar/antiguedad` | Bearer JWT | `cuecobrar.ver` | Reporte de aging / antigüedad de saldos pendientes por cliente y tramos vencidos. |
 | `GET` | `/api/cuecobrar/reporte-detallado` | Bearer JWT | `cuecobrar.ver` | Reporte analítico detallado de cuentas por cobrar, cuotas cobradas y saldos. |
 | `GET` | `/api/cuecobrar/bancos` | Bearer JWT | `cuecobrar.ver` | Lista cuentas bancarias y catálogo de bancos disponibles para recaudación. |
+| `GET` | `/api/cuecobrar/lineas-credito` | Bearer JWT | `cuecobrar.ver` | Lista clientes con sus límites, saldos utilizados, plazos máximos y estado crediticio (`R173`). |
+| `GET` | `/api/cuecobrar/lineas-credito/:clienteId/auditoria` | Bearer JWT | `cuecobrar.ver` | Consulta el historial inmutable `auditoria_clientes_credito` de un cliente (`R173`). |
+| `PUT` | `/api/cuecobrar/lineas-credito/:clienteId` | Bearer JWT | `cuecobrar.gestionar_lineas_credito` | Actualiza línea de crédito, plazos, mora y estado crediticio registrando motivo obligatorio en auditoría (`R173`). |
 | `GET` | `/api/cuecobrar/:id` | Bearer JWT | `cuecobrar.ver` | Detalle completo de una cuenta por cobrar y su cronograma de cuotas (`cuentas_por_cobrar_detalle`). |
 | `GET` | `/api/cuecobrar/:id/auditoria` | Bearer JWT | `cuecobrar.ver` | Historial inmutable de eventos y cambios (`auditoria_cuentas_por_cobrar`). |
 | `POST` | `/api/cuecobrar/:id/cuotas/:detalleId/cobrar` | Bearer JWT | `cuecobrar.cobrar` | **Cobro de Cuota:** Cobro total o abono parcial con soporte de banco, caja POS o caja chica. Soporta `Idempotency-Key`. |
@@ -824,6 +884,117 @@ Todos usan `buildCrudRoutes(..., { publicRead: true })` (lectura autenticada sin
 
 ---
 
+### 2.31 Kárdex Tributario Valorizado 13.1 (`/api/kardex-tributario`)
+*Módulo: `src/modules/kardexTributario/kardexTributario.routes.js` (`R97`–`R112`, `R247`)*
+
+| Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/kardex-tributario` | Bearer JWT | `kardex.ver_valorizado` | Lista movimientos valorizados del Kárdex Tributario (Formato 13.1 SUNAT) con filtros por almacén, producto y fechas. |
+| `GET` | `/api/kardex-tributario/conciliacion` | Bearer JWT | `kardex.conciliar` / `kardex.ver_valorizado` | Concilia saldos físicos (`stock_actual`) frente a saldos valorizados (`kardex_tributario_saldo`). |
+| `GET` | `/api/kardex-tributario/excepciones` | Bearer JWT | `kardex.recalcular` / `kardex.ver_valorizado` | Lista eventos del `kardex_tributario_outbox` detenidos por excepción contable/costo. |
+| `POST` | `/api/kardex-tributario/excepciones/:outboxId/reprocesar` | Bearer JWT | `kardex.recalcular` | Reencola y reprocesa una excepción del Outbox Tributario tras corrección. |
+| `POST` | `/api/kardex-tributario/procesar-outbox` | Bearer JWT | `kardex.recalcular` | Dispara manualmente el procesamiento por lotes de eventos pendientes en el Outbox Tributario. |
+| `GET` | `/api/kardex-tributario/periodos` | Bearer JWT | `kardex.ver_valorizado` | Lista periodos contables de valorización y su estado (abierto/cerrado, método PEPS o Promedio). |
+| `POST` | `/api/kardex-tributario/periodos/metodo` | Bearer JWT | `kardex.configurar_metodo` | Configura el método de valuación del ejercicio (`PEPS` / `PROMEDIO_PONDERADO`). |
+| `POST` | `/api/kardex-tributario/periodos/cerrar` | Bearer JWT | `kardex.cerrar_periodo` | Ejecuta el cierre inmutable de un periodo mensual de Kárdex Tributario. |
+| `GET` | `/api/kardex-tributario/exportar-ple` | Bearer JWT | `kardex.exportar_sunat` | Genera y exporta el archivo plano oficial PLE SUNAT Formato 13.1. |
+
+---
+
+### 2.32 Catálogo Proveedor – Producto (`/api/productos-proveedores`)
+*Módulo: `src/modules/productosProveedores/productosProveedores.routes.js` (`R235`–`R239`)*
+
+| Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/productos-proveedores` | Bearer JWT | `productos_proveedores.ver` | Listado general consolidado de vínculos proveedor–producto con filtros y métricas analíticas. |
+| `GET` | `/api/productos-proveedores/detalle` | Bearer JWT | `productos_proveedores.ver` | Obtiene el detalle histórico de compras e indicadores para un vínculo específico. |
+| `GET` | `/api/productos-proveedores/por-proveedor/:proveedorId` | Bearer JWT | `productos_proveedores.ver` | Lista productos/presentaciones afiliados a un proveedor con métricas de costo. |
+| `GET` | `/api/productos-proveedores/por-producto/:productoId` | Bearer JWT | `productos_proveedores.ver` | Comparativo de proveedores afiliados a un producto resaltando mejor costo vigente. |
+| `POST` | `/api/productos-proveedores` | Bearer JWT | `productos_proveedores.crear` | Crea vínculo manual proveedor–producto validando unicidad y exclusión de combos. |
+| `PUT` | `/api/productos-proveedores/:id` | Bearer JWT | `productos_proveedores.editar` | Actualiza SKU, descripción del proveedor o presentación asociada. |
+| `DELETE` | `/api/productos-proveedores/:id` | Bearer JWT | `productos_proveedores.eliminar` | Desvincula la relación sin afectar compras ni kárdex históricos. |
+
+---
+
+### 2.33 Promociones y Descuentos (`/api/promociones`)
+*Módulo: `src/modules/promociones/promociones.routes.js` (`R243`)*
+
+| Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/promociones` | Bearer JWT | `promociones.ver` | Lista promociones/descuentos predefinidos por presentación (`presentaciones_descuentos`). |
+| `GET` | `/api/promociones/presentaciones-buscar` | Bearer JWT | `promociones.ver` | Busca presentaciones activas para configurar nuevas reglas promocionales. |
+| `GET` | `/api/promociones/clientes` | Bearer JWT | `promociones.ver` | Lista clientes y su porcentaje de descuento automático (`clientes.descuento_porcentaje`). |
+| `PUT` | `/api/promociones/clientes/:clienteId` | Bearer JWT | `promociones.editar` / `promociones.configurar_politica` | Actualiza el descuento porcentual automático de un cliente. |
+| `GET` | `/api/promociones/politica` | Bearer JWT | `promociones.ver` / `vender.ver` | Consulta el tope `%` de descuento libre de la empresa (`empresas.descuento_libre_max_porcentaje`). |
+| `PUT` | `/api/promociones/politica` | Bearer JWT | `promociones.configurar_politica` | Modifica el tope `%` de descuento libre sin token de supervisor para la empresa. |
+| `GET` | `/api/promociones/auditoria` | Bearer JWT | `promociones.ver` | Consulta la bitácora inmutable `auditoria_ventas_descuentos`. |
+| `POST` | `/api/promociones` | Bearer JWT | `promociones.crear` | Crea una promoción por presentación validando no traslape activo por ámbito. |
+| `PUT` | `/api/promociones/:id` | Bearer JWT | `promociones.editar` | Edita valores, vigencia o condiciones de una promoción. |
+| `PATCH` | `/api/promociones/:id/estado` | Bearer JWT | `promociones.editar` / `promociones.eliminar` | Activa o desactiva lógicamente una promoción. |
+
+---
+
+### 2.34 Tokens de Autorización (`/api/tokens-autorizacion`)
+*Módulo: `src/modules/manager/tokensAutorizacion.routes.js` (`R244`)*
+
+| Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
+| :--- | :--- | :--- | :--- | :--- |
+| `POST` | `/api/tokens-autorizacion/validar` | Bearer JWT | Autenticado | Verifica validez, vigencia, destinatario y usos disponibles de un token de supervisor **sin consumirlo**. |
+| `GET` | `/api/tokens-autorizacion` | Bearer JWT | `tokens_autorizacion.ver` | Lista tokens hexadecimales de autorización de la empresa (fijos y temporales). |
+| `POST` | `/api/tokens-autorizacion` | Bearer JWT | `tokens_autorizacion.crear` | Crea token de supervisor (`tipo_uso`: `DESCUENTO` o `TODOS`), fijo o de un solo uso con expiración obligatoria. |
+| `PATCH` | `/api/tokens-autorizacion/:id/toggle` | Bearer JWT | `tokens_autorizacion.editar` / `tokens_autorizacion.eliminar` | Activa o suspende un token de autorización existente. |
+| `POST` | `/api/tokens-autorizacion/:id/regenerar` | Bearer JWT | `tokens_autorizacion.editar` | Regenera el código hexadecimal de un token existente manteniendo su configuración. |
+
+---
+
+### 2.35 Dashboard y Reportes (`/api/reportes`)
+*Módulo: `src/modules/reportes/reportes.routes.js` (`R246`)*
+
+| Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/reportes/dashboard` | Bearer JWT | Autenticado | Retorna KPIs agregados y series temporales para `<Dashboard />` filtrados por RLS. |
+| `GET` | `/api/reportes/ventas` | Bearer JWT | Autenticado | Reporte tabular de ventas en servidor (`?desde=&hasta=`). |
+| `GET` | `/api/reportes/inventario` | Bearer JWT | Autenticado | Reporte consolidado de saldos y estado de inventario por sede/almacén. |
+| `GET` | `/api/reportes/clientes` | Bearer JWT | Autenticado | Reporte consolidado de clientes, compras y exposición crediticia. |
+
+---
+
+### 2.36 Correo Electrónico Integrado (`/api/email`)
+*Archivo: `src/routes/email.routes.js` · Servicio: `src/modules/notificaciones/services/email.service.js` (`R247`)*
+
+| Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
+| :--- | :--- | :--- | :--- | :--- |
+| `POST` | `/api/email/send` | Bearer JWT | Autenticado | Envía correo electrónico autenticado vía Nodemailer (`destinatario`, `asunto`, `mensaje`). |
+
+---
+
+### 2.37 Archivos Media y OpenAPI (`/api/media`, `/docs`)
+*Archivo: `src/routes/media.routes.js` · Plugin: `src/plugins/swagger.js` (`R245`, `R247`)*
+
+| Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/media/productos/:empresaId/by-presentacion/:presentacionId` | Pública | Ninguno | Resuelve y sirve la imagen local de una presentación por ID desde `MEDIA_STORAGE_DIR`. |
+| `GET` | `/api/media/productos/:empresaId/:filename` | Pública | Ninguno | Sirve una imagen respaldada localmente validando anti-path-traversal y MIME permitido. |
+| `GET` | `/docs` | Pública | Ninguno | Interfaz interactiva Swagger UI / OpenAPI 3.0.3 autogenerada desde esquemas Zod v4. |
+
+---
+
+### 2.38 Cotizaciones Comerciales (`/api/cotizaciones`)
+*Módulo: `src/modules/cotizaciones/cotizaciones.routes.js` (`R248`–`R251`)*
+
+| Método | Endpoint | Autenticación | Permiso RBAC | Descripción |
+| :--- | :--- | :--- | :--- | :--- |
+| `GET` | `/api/cotizaciones` | Bearer JWT | `cotizaciones.ver` | Lista cotizaciones de la sucursal filtrables por `desde`, `hasta`, `estado`, `cliente_id` y `q`. |
+| `GET` | `/api/cotizaciones/:id` | Bearer JWT | `cotizaciones.ver` | Obtiene cabecera, ítems con stock/precios actuales y `analisis_conversion`. |
+| `POST` | `/api/cotizaciones` | Bearer JWT | `cotizaciones.crear` | Crea cotización con correlativo atómico (`COT1-00000001`) sin afectar stock ni caja. |
+| `PUT` | `/api/cotizaciones/:id` | Bearer JWT | `cotizaciones.editar` | Actualiza cotización en estado `PENDIENTE` o `APROBADA`. |
+| `PATCH` | `/api/cotizaciones/:id/estado` | Bearer JWT | `cotizaciones.editar` / `cotizaciones.eliminar` | Cambia estado (`PENDIENTE`, `APROBADA`, `RECHAZADA`, `ANULADA`; motivo obligatorio `>= 5` chars al rechazar/anular). |
+| `POST` | `/api/cotizaciones/:id/duplicar` | Bearer JWT | `cotizaciones.crear` | Clona una cotización con nueva vigencia y opción `recalcular_precios`. |
+| `POST` | `/api/cotizaciones/:id/enviar-correo` | Bearer JWT | `cotizaciones.ver` | Envía resumen estructurado por correo electrónico vía `email.service.js`. |
+| `POST` | `/api/cotizaciones/:id/enviar-whatsapp` | Bearer JWT | `cotizaciones.ver` | Envía resumen estructurado por WhatsApp vía `whatsapp.service.js`. |
+
+---
+
 ## 3. Ubicación de Módulos, Controladores, Servicios y Repositorios
 
 El backend implementa el patrón **Vertical Slice Architecture** por dominios delimitados:
@@ -843,8 +1014,7 @@ Cada módulo encapsula sus responsabilidades sin acoplamientos horizontales ríg
 > [!IMPORTANT]
 > **En todo el ERP está terminantemente prohibido el borrado físico (`DELETE FROM`) en tablas maestras o transaccionales.**
 > Todas las operaciones de eliminación operan como **Soft Delete / Inactivación Visual**:
-> - En entidades con columna `activo`: `UPDATE ... SET activo = false, updated_at = NOW()` (incluye `bancos`, `productos`, `presentaciones`, `proveedores`, `sucursales`, `empresas`, `usuarios`, `roles`, etc.).
-> - En `clientes`: `UPDATE ... SET estado_credito = 'INACTIVO', updated_at = NOW()`.
+> - En entidades con columna `activo`: `UPDATE ... SET activo = false, updated_at = NOW()` (incluye `bancos`, `clientes` —manteniendo `estado_credito` independiente—, `productos`, `presentaciones`, `proveedores`, `sucursales`, `empresas`, `usuarios`, `roles`, `tokens_autorizacion`, etc.).
 > - En `ventas`, `pre_ventas`, `compra`, `cuentas_por_pagar`, `cuentas_por_cobrar`, `guias_remision`, `caja_movimientos`, `caja_chica_movimientos` y `caja_chica_vales`: `UPDATE ... SET estado = 'ANULADO', updated_at = NOW()`.
 > - En `movimiento_almacen`: `UPDATE ... SET estado = 'Anulado', updated_at = NOW()`.
 >
@@ -852,15 +1022,16 @@ Cada módulo encapsula sus responsabilidades sin acoplamientos horizontales ríg
 
 ### 3.3 Capa de Modelos y Base de Datos (`src/db/`)
 - **`index.js`**: Inicializa el pool de conexión `postgres.js` (`max: 10`) y la instancia `db` de Drizzle ORM con `schema` y `relations`.
-- **`schema.js`**: Definición declarativa de las **112 tablas** PostgreSQL 18 del ERP (110 documentadas en `FRONT/ERPEstructuraDB.txt` más `auditoria_guias_remision` y `caja_totales` definidas en `schema.js`; incluye dominios transaccionales, catálogos SUNAT, `bancos`, `sire_sync_jobs`, `auditoria_caja_turnos`, Kárdex Tributario PEPS/Promedio, Cuentas por Pagar/Cobrar, Caja Chica operativa, Guías de Remisión Electrónica, WhatsApp Evolution API y bitácoras de auditoría).
+- **`schema.js`**: Definición declarativa de las **113 tablas** PostgreSQL 18 del ERP (100% sincronizadas con `FRONT/ERPEstructuraDB.txt`; en `schema.js`, `caja_totales` es únicamente un alias JS exportado que apunta a `caja_turno_pagos`; incluye dominios transaccionales, catálogos SUNAT, `bancos`, `sire_sync_jobs`, `auditoria_caja_turnos`, `auditoria_clientes_credito`, `auditoria_guias_remision`, `auditoria_ventas_descuentos`, `presentaciones_descuentos`, `tokens_autorizacion`, Kárdex Tributario PEPS/Promedio, Cuentas por Pagar/Cobrar, Caja Chica operativa, Guías de Remisión Electrónica y WhatsApp Evolution API).
 - **`relations.js`**: Relaciones Drizzle ORM para consultas relacionales y joins tipados.
-- **`migrations/`**: Migraciones SQL gestionadas con `drizzle-kit` (`0000_initial_schema.sql`, `0001_constraints_and_indexes.sql` y `0002_sire_rce_sync.sql`).
+- **`migrations/`**: Migración SQL consolidada gestionada con `drizzle-kit` (`0000_initial_schema.sql` y `meta/0000_snapshot.json`, `meta/_journal.json`).
 
 ### 3.4 Capa de Plugins Fastify (`src/plugins/`)
 - **`auth.js`**: Registra `@fastify/jwt` y decora `fastify.authenticate`, `fastify.authenticateApiKey` (para `/api/sync`) y `fastify.authorize` (validación RBAC $O(1)$ e inyección de `empresa_id`, `branch_id` y `rol_nivel`).
 - **`cors.js`**: Configura `@fastify/cors` con orígenes dinámicos desde `CORS_ORIGINS`.
 - **`db.js`**: Registra el pool de conexión a PostgreSQL 18 y verifica disponibilidad en el arranque.
 - **`sensible.js`**: Integra `@fastify/sensible` para helpers estándar de respuestas y errores HTTP.
+- **`swagger.js`**: Registra `@fastify/swagger` y `@fastify/swagger-ui` en `/docs` con transformadores `fastify-type-provider-zod`.
 
 ### 3.5 Capa de Workers en Segundo Plano (`src/workers/`)
 Iniciados automáticamente en `server.js` con apagado limpio ante señales `SIGINT` / `SIGTERM`:
@@ -927,6 +1098,18 @@ Iniciados automáticamente en `server.js` con apagado limpio ante señales `SIGI
 | `SUNAT_SCRAPER_HEADLESS` | Booleano | No | `true` | Ejecuta Chromium de Puppeteer en modo headless (`false` solo para depuración local). |
 | `GEMINI_API_KEY` | String | No | *API Key Google AI* | Llave para extracción inteligente de comprobantes PDF en `POST /api/compras/parsear-pdf`. |
 | `GEMINI_MODEL` | String | No | `gemini-2.5-flash` | Modelo Gemini utilizado por `pdfGeminiParser.service.js`. |
+| `DB_POOL_MAX` | Numérico | No | `10` | Tamaño máximo del pool de conexiones PostgreSQL (`src/db/index.js`). |
+| `DB_IDLE_TIMEOUT` | Numérico | No | `30` | Tiempo máximo (segundos) de conexión inactiva en el pool PostgreSQL. |
+| `DB_CONNECT_TIMEOUT` | Numérico | No | `10` | Timeout (segundos) al establecer nuevas conexiones PostgreSQL. |
+| `RUN_WORKERS_IN_API` | Booleano | No | `true` | Habilita o desactiva el arranque de workers en el proceso HTTP (`server.js`). |
+| `EMAIL_HOST` | String | No | `smtp.gmail.com` | Host SMTP utilizado por `email.service.js` (`POST /api/email/send`). |
+| `EMAIL_PORT` | Numérico | No | `587` | Puerto SMTP para Nodemailer en `BACK`. |
+| `EMAIL_USER` | String | No | — | Usuario de autenticación SMTP en `BACK`. |
+| `EMAIL_PASS` | String | No | — | Contraseña de autenticación SMTP en `BACK`. |
+| `EMAIL_FROM` | String | No | `EMAIL_USER` | Remitente por defecto en correos enviados por `BACK`. |
+| `MEDIA_STORAGE_DIR` | String | No | `BACK/storage/productos` | Directorio base de almacenamiento local de imágenes de presentaciones (`R245`). |
+| `ENDPOINT_IMAGENES` | String | No | — | URL opcional de servicio externo para replicación de imágenes de presentaciones (`R245`). |
+| `ENDPOINT_IMAGENES_DELETE_PATH` | String | No | `/api/delete` | Ruta relativa de eliminación en el servicio externo de imágenes (`R245`). |
 | `TZ` | String | No | `America/Lima` | Variable de entorno de sistema para zona horaria. |
 
 *Nota: `.env.example` documenta las variables núcleo (`PORT`, `NODE_ENV`, `LOG_LEVEL`, `DATABASE_URL`, `JWT_SECRET`, `JWT_EXPIRES_IN`, `REFRESH_TOKEN_EXPIRES_IN`, `CORS_ORIGINS`, `SYNC_API_KEY`) junto con las variables de Facturación Electrónica SUNAT / OSE (`PERFIL_API_*`, `SUNAT_*`, `FERNET_KEY`, `ENDPOINT_*`); las demás variables de integraciones opcionales cuentan con valores por defecto o fallback en el código.*
@@ -971,6 +1154,6 @@ Iniciados automáticamente en `server.js` con apagado limpio ante señales `SIGI
 ## 6. Referencias Técnicas Complementarias
 
 - 👉 **[ERPEstructuraDB.txt](../FRONT/ERPEstructuraDB.txt)** — Esquema DBML de referencia de tablas, índices y escalas del ERP.
-- 👉 **[ReglasERP.txt](../FRONT/ReglasERP.txt)** — Catálogo completo de reglas de negocio y arquitectura (`R01`–`R234`).
+- 👉 **[ReglasERP.txt](../FRONT/ReglasERP.txt)** — Catálogo completo de reglas de negocio y arquitectura (`R01`–`R252`).
 - 👉 **[ARQUITECTURA_ESCALABILIDAD.md](ARQUITECTURA_ESCALABILIDAD.md)** — Especificaciones técnicas de arquitectura DDD vertical, escalabilidad y evolución modular.
 - 👉 **[HISTORIAL_MODULOS_PERMISOS.md](HISTORIAL_MODULOS_PERMISOS.md)** — Registro vivo de módulos desarrollados, historial de migraciones y matriz real de permisos RBAC en PostgreSQL 18.

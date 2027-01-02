@@ -2,6 +2,7 @@
 
 const facturacionRepository = require('../repositories/facturacion.repository')
 const sunatService = require('../services/sunat.service')
+const { getFactores } = require('../../../utils/factores')
 const {
   getSunatConfig,
   estaEnvioHabilitado,
@@ -47,15 +48,74 @@ const facturacionController = {
     })
   },
 
+  async listarComprobantes(request, reply) {
+    const { branch_id: branchId, es_super_admin: esSuperAdmin } = request.user || {}
+    const {
+      fecha_inicio: fechaInicio,
+      fecha_fin: fechaFin,
+      estado,
+      estado_sunat: estadoSunat,
+      tipo_comprobante_id: tipoComprobante,
+      comprobante,
+      fecha,
+      cliente,
+      total,
+      metodo_pago: metodoPago,
+      monto_pago: montoPago,
+      respuesta,
+      page,
+      limit,
+      export: exportFlag
+    } = request.query || {}
+
+    const { factorPrecio } = await getFactores()
+    const exportMode = exportFlag === 'true' || exportFlag === true
+    const result = await facturacionRepository.listarComprobantes({
+      branchId,
+      esSuperAdmin: Boolean(esSuperAdmin),
+      fechaInicio,
+      fechaFin,
+      estado,
+      estadoSunat,
+      tipoComprobante,
+      comprobante,
+      fecha,
+      cliente,
+      total,
+      metodoPago,
+      montoPago,
+      respuesta,
+      page,
+      limit,
+      exportMode,
+      factorPrecio
+    })
+
+    return reply.send({
+      success: true,
+      data: result.rows,
+      total: result.total,
+      page: result.page,
+      limit: result.limit,
+      total_pages: result.total_pages
+    })
+  },
+
   async resumenSunat(request, reply) {
     const { branch_id: branchId, es_super_admin: esSuperAdmin } = request.user || {}
-    const { fecha_inicio: fechaInicio, fecha_fin: fechaFin, tipo_comprobante_id: tipoComprobante } = request.query || {}
+    const {
+      fecha_inicio: fechaInicio,
+      fecha_fin: fechaFin,
+      estado,
+      tipo_comprobante_id: tipoComprobante
+    } = request.query || {}
 
     const resumen = await facturacionRepository.getResumenSunat({
       branchId,
       esSuperAdmin: Boolean(esSuperAdmin),
       fechaInicio,
       fechaFin,
+      estado,
       tipoComprobante
     })
 

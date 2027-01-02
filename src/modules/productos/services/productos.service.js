@@ -321,6 +321,7 @@ const productosService = {
         precio_especial: Number(pres.precio_especial || 0) / factorPrecio,
         cantidad_minima_especial: Number(pres.cantidad_minima_especial || 0),
         precio_otros: Number(pres.precio_otros || 0) / factorPrecio,
+        margen_minimo_porcentaje: Number(pres.margen_minimo_porcentaje || 0),
         imagen_url: pres.imagen_url || null,
         imagen_backup_url: pres.imagen_url
           ? `/api/media/productos/${prodPadre?.empresa_id || 'default'}/by-presentacion/${pres.id}`
@@ -352,6 +353,7 @@ const productosService = {
         precio_mayor: presPrincipal ? presPrincipal.precio_mayor : 0,
         precio_especial: presPrincipal ? presPrincipal.precio_especial : 0,
         precio_otros: presPrincipal ? presPrincipal.precio_otros : 0,
+        margen_minimo_porcentaje: presPrincipal ? presPrincipal.margen_minimo_porcentaje : 0,
         presentacion_id: presPrincipal ? presPrincipal.id : null,
         presentacion_nombre: presPrincipal ? presPrincipal.nombre : 'PRINCIPAL',
         multiplica_por: presPrincipal ? presPrincipal.multiplica_por : 1,
@@ -472,6 +474,7 @@ const productosService = {
         precio_especial: Number(pres.precio_especial || 0) / factorPrecio,
         cantidad_minima_especial: Number(pres.cantidad_minima_especial || 0),
         precio_otros: Number(pres.precio_otros || 0) / factorPrecio,
+        margen_minimo_porcentaje: Number(pres.margen_minimo_porcentaje || 0),
         imagen_url: pres.imagen_url || null,
         imagen_backup_url: pres.imagen_url
           ? `/api/media/productos/${producto?.empresa_id || 'default'}/by-presentacion/${pres.id}`
@@ -499,6 +502,7 @@ const productosService = {
       precio_mayor: presPrincipal ? presPrincipal.precio_mayor : 0,
       precio_especial: presPrincipal ? presPrincipal.precio_especial : 0,
       precio_otros: presPrincipal ? presPrincipal.precio_otros : 0,
+      margen_minimo_porcentaje: presPrincipal ? presPrincipal.margen_minimo_porcentaje : 0,
       presentacion_id: presPrincipal ? presPrincipal.id : null,
       presentacion_nombre: presPrincipal ? presPrincipal.nombre : 'PRINCIPAL',
       multiplica_por: presPrincipal ? presPrincipal.multiplica_por : 1,

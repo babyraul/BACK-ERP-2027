@@ -475,7 +475,12 @@ CREATE TABLE IF NOT EXISTS "clientes" (
 	"dias_credito_pactado" integer DEFAULT 30,
 	"cantidad_cuotas" integer DEFAULT 1,
 	"estado_credito" varchar(20) DEFAULT 'NORMAL',
-	"descuento_porcentaje" numeric(5, 2) DEFAULT 0 NOT NULL
+	"descuento_porcentaje" numeric(5, 2) DEFAULT 0 NOT NULL,
+	"activo" boolean DEFAULT true NOT NULL,
+	"dias_credito_max" integer DEFAULT 0 NOT NULL,
+	"cuotas_max" integer DEFAULT 0 NOT NULL,
+	"bloquear_con_vencidos" boolean DEFAULT false NOT NULL,
+	"dias_gracia_mora" integer DEFAULT 0 NOT NULL
 );
 --> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "combo_detalle_pre_ventas" (
@@ -807,6 +812,14 @@ CREATE TABLE IF NOT EXISTS "cotizaciones" (
 	"descuento" bigint DEFAULT 0,
 	"estado" varchar(30) DEFAULT 'PENDIENTE',
 	"observacion" text,
+	"condicion_pago" varchar(30) DEFAULT 'CONTADO' NOT NULL,
+	"dias_validez" integer DEFAULT 7 NOT NULL,
+	"tiempo_entrega" varchar(120),
+	"atencion" varchar(150),
+	"terminos" text,
+	"venta_id" uuid,
+	"preventa_id" uuid,
+	"motivo_anulacion" text,
 	"sincronizado" boolean DEFAULT false,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL
@@ -930,6 +943,13 @@ CREATE TABLE IF NOT EXISTS "detalle_cotizaciones" (
 	"igv" bigint DEFAULT 0 NOT NULL,
 	"total" bigint DEFAULT 0 NOT NULL,
 	"descuento" bigint DEFAULT 0,
+	"tarifa_aplicada" varchar(20) DEFAULT 'MENOR' NOT NULL,
+	"descuento_origen" varchar(30) DEFAULT 'MANUAL',
+	"descuento_tipo" varchar(20) DEFAULT 'MONTO',
+	"descuento_motivo" text,
+	"tipo_afectacion_igv" smallint DEFAULT 10 NOT NULL,
+	"gratuito" boolean DEFAULT false NOT NULL,
+	"descripcion_adicional" text,
 	"sincronizado" boolean DEFAULT false,
 	"created_at" timestamp DEFAULT now() NOT NULL,
 	"updated_at" timestamp DEFAULT now() NOT NULL
@@ -1034,6 +1054,7 @@ CREATE TABLE IF NOT EXISTS "empresas" (
 	"sunat_api_email" varchar(150),
 	"sunat_api_password_enc" varchar(500),
 	"envio_sunat_activo" boolean DEFAULT false NOT NULL,
+	"descuento_libre_max_porcentaje" numeric(5, 2) DEFAULT 10 NOT NULL,
 	"activo" boolean DEFAULT true,
 	"sincronizado" boolean DEFAULT false,
 	"created_at" timestamp with time zone DEFAULT now(),
@@ -1983,9 +2004,12 @@ CREATE TABLE IF NOT EXISTS "presentaciones_descuentos" (
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"empresa_id" uuid,
 	"branch_id" uuid,
+	"cliente_id" uuid,
 	"presentacion_id" uuid NOT NULL,
 	"tipo_calculo" varchar(20) DEFAULT 'MONTO' NOT NULL,
 	"valor" numeric(12, 4) DEFAULT 0 NOT NULL,
+	"cantidad_minima" numeric(12, 4) DEFAULT 1 NOT NULL,
+	"aplica_en_tarifa_mayor" boolean DEFAULT false NOT NULL,
 	"fecha_inicio" timestamp with time zone,
 	"fecha_fin" timestamp with time zone,
 	"motivo" text,
@@ -2543,6 +2567,9 @@ ALTER TABLE "presentaciones"
 CREATE INDEX IF NOT EXISTS "idx_ventas_estado_sunat"
   ON "ventas" ("branch_id", "estado_sunat");
 --> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_ventas_facturacion_listado"
+  ON "ventas" ("branch_id", "tipo_comprobante_id", "fecha_emision" DESC);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_notas_credito_estado_sunat"
   ON "notas_credito" ("branch_id", "estado_sunat");
 --> statement-breakpoint
@@ -2591,11 +2618,19 @@ ALTER TABLE "presentaciones_descuentos"
   ADD CONSTRAINT "fk_pres_desc_presentacion"
   FOREIGN KEY ("presentacion_id") REFERENCES "public"."presentaciones"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
 --> statement-breakpoint
+ALTER TABLE "presentaciones_descuentos"
+  ADD CONSTRAINT "fk_pres_desc_cliente"
+  FOREIGN KEY ("cliente_id") REFERENCES "public"."clientes"("id") ON DELETE SET NULL ON UPDATE NO ACTION;
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_pres_desc_presentacion_activo"
   ON "presentaciones_descuentos" ("presentacion_id", "activo");
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_pres_desc_empresa_branch_activo"
   ON "presentaciones_descuentos" ("empresa_id", "branch_id", "activo");
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_pres_desc_cliente_activo"
+  ON "presentaciones_descuentos" ("cliente_id", "presentacion_id", "activo")
+  WHERE "cliente_id" IS NOT NULL;
 --> statement-breakpoint
 
 -- 18. Tokens de Autorización (0012, 0014)
@@ -2608,3 +2643,71 @@ CREATE INDEX IF NOT EXISTS "idx_tokens_auth_empresa_activo"
 --> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "idx_tokens_auth_token_upper"
   ON "tokens_autorizacion" (UPPER("token"), "activo");
+--> statement-breakpoint
+
+-- 19. Gobierno de Líneas de Crédito de Clientes (Fase 1)
+CREATE INDEX IF NOT EXISTS "idx_clientes_activo"
+  ON "clientes" ("activo");
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "auditoria_clientes_credito" (
+	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
+	"empresa_id" uuid NOT NULL,
+	"cliente_id" uuid NOT NULL,
+	"usuario_id" uuid NOT NULL,
+	"accion" varchar(40) NOT NULL,
+	"limite_anterior_int" bigint DEFAULT 0 NOT NULL,
+	"limite_nuevo_int" bigint DEFAULT 0 NOT NULL,
+	"estado_anterior" varchar(20),
+	"estado_nuevo" varchar(20),
+	"dias_max_anterior" integer DEFAULT 0 NOT NULL,
+	"dias_max_nuevo" integer DEFAULT 0 NOT NULL,
+	"cuotas_max_anterior" integer DEFAULT 0 NOT NULL,
+	"cuotas_max_nuevo" integer DEFAULT 0 NOT NULL,
+	"bloquear_vencidos_anterior" boolean DEFAULT false NOT NULL,
+	"bloquear_vencidos_nuevo" boolean DEFAULT false NOT NULL,
+	"dias_gracia_anterior" integer DEFAULT 0 NOT NULL,
+	"dias_gracia_nuevo" integer DEFAULT 0 NOT NULL,
+	"motivo" text NOT NULL,
+	"metadata" jsonb,
+	"ip_origen" varchar(45),
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
+--> statement-breakpoint
+ALTER TABLE "auditoria_clientes_credito"
+  ADD CONSTRAINT "fk_aud_cli_cred_empresa"
+  FOREIGN KEY ("empresa_id") REFERENCES "public"."empresas"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+--> statement-breakpoint
+ALTER TABLE "auditoria_clientes_credito"
+  ADD CONSTRAINT "fk_aud_cli_cred_cliente"
+  FOREIGN KEY ("cliente_id") REFERENCES "public"."clientes"("id") ON DELETE CASCADE ON UPDATE NO ACTION;
+--> statement-breakpoint
+ALTER TABLE "auditoria_clientes_credito"
+  ADD CONSTRAINT "fk_aud_cli_cred_usuario"
+  FOREIGN KEY ("usuario_id") REFERENCES "public"."usuarios"("id") ON DELETE RESTRICT ON UPDATE NO ACTION;
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_aud_cli_cred_cliente_fecha"
+  ON "auditoria_clientes_credito" ("cliente_id", "created_at");
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_aud_cli_cred_empresa"
+  ON "auditoria_clientes_credito" ("empresa_id");
+--> statement-breakpoint
+
+-- 20. Módulo de Cotizaciones Comerciales
+CREATE INDEX IF NOT EXISTS "idx_cotizaciones_branch_fecha"
+  ON "cotizaciones" ("branch_id", "fecha_emision");
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_cotizaciones_cliente"
+  ON "cotizaciones" ("cliente_id");
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_cotizaciones_estado"
+  ON "cotizaciones" ("estado");
+--> statement-breakpoint
+CREATE UNIQUE INDEX IF NOT EXISTS "uq_cotizaciones_branch_serie_corr"
+  ON "cotizaciones" ("branch_id", "serie", "correlativo");
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "idx_detalle_cotizaciones_cotizacion"
+  ON "detalle_cotizaciones" ("cotizacion_id");
+--> statement-breakpoint
+ALTER TABLE "detalle_cotizaciones"
+  ADD CONSTRAINT "fk_det_cot_cotizacion"
+  FOREIGN KEY ("cotizacion_id") REFERENCES "public"."cotizaciones"("id") ON DELETE CASCADE ON UPDATE NO ACTION;

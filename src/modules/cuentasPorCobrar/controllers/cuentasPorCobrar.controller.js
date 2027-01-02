@@ -190,6 +190,59 @@ const cuentasPorCobrarController = {
     } catch (error) {
       return handleErr(request, reply, error)
     }
+  },
+
+  async listarLineasCredito(request, reply) {
+    try {
+      const ctx = getCtx(request)
+      const { q, estado_credito, solo_con_tope, solo_con_vencidos, limit, offset } = request.query || {}
+      const data = await service.listarLineasCredito({
+        empresaId: ctx.empresaId,
+        branchId: ctx.branchId,
+        esSuperAdmin: ctx.esSuperAdmin,
+        q: q || null,
+        estadoCredito: estado_credito || null,
+        soloConTope: solo_con_tope === 'true' || solo_con_tope === true,
+        soloConVencidos: solo_con_vencidos === 'true' || solo_con_vencidos === true,
+        limit: limit ? Math.min(500, Math.max(1, Number(limit))) : 300,
+        offset: offset ? Math.max(0, Number(offset)) : 0
+      })
+      return reply.code(200).send({ success: true, data, total: data.length })
+    } catch (error) {
+      return handleErr(request, reply, error)
+    }
+  },
+
+  async actualizarLineaCredito(request, reply) {
+    try {
+      const ctx = getCtx(request)
+      const data = await service.actualizarLineaCredito({
+        clienteId: request.params.clienteId,
+        payload: request.body || {},
+        userId: ctx.userId,
+        empresaId: ctx.empresaId,
+        branchId: ctx.branchId,
+        esSuperAdmin: ctx.esSuperAdmin,
+        ipOrigen: ctx.ipOrigen
+      })
+      return reply.code(200).send({ success: true, data, message: 'Línea de crédito actualizada correctamente.' })
+    } catch (error) {
+      return handleErr(request, reply, error)
+    }
+  },
+
+  async listarAuditoriaLineaCredito(request, reply) {
+    try {
+      const ctx = getCtx(request)
+      const data = await service.listarAuditoriaLineaCredito(request.params.clienteId, {
+        empresaId: ctx.empresaId,
+        branchId: ctx.branchId,
+        esSuperAdmin: ctx.esSuperAdmin
+      })
+      return reply.code(200).send({ success: true, data })
+    } catch (error) {
+      return handleErr(request, reply, error)
+    }
   }
 }
 

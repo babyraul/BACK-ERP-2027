@@ -165,6 +165,7 @@ const preventasRepository = {
         cantidad_minima_mayor: sql`COALESCE(${schema.presentaciones.cantidad_minima_mayor}, 0)`,
         precio_especial: sql`ROUND(CAST(COALESCE(${schema.presentaciones.precio_especial}, 0) AS numeric) / ${factorPrecio}, 2)`,
         cantidad_minima_especial: sql`COALESCE(${schema.presentaciones.cantidad_minima_especial}, 0)`,
+        margen_minimo_porcentaje: sql`COALESCE(${schema.presentaciones.margen_minimo_porcentaje}, 0)`,
         cantidad: schema.detalle_pre_ventas.cantidad,
         precio_unitario: sql`ROUND(CAST(${schema.detalle_pre_ventas.precio_unitario} AS numeric) / ${factorPrecio}, 2)`,
         tarifa_aplicada: sql`COALESCE(${schema.detalle_pre_ventas.tarifa_aplicada}, 'MENOR')`,

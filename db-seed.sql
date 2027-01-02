@@ -2311,7 +2311,9 @@ FROM (
     ('GESVENTAS', 'FACTURACION', 'FACTURACION ELECTRONICA', 'Envío, consulta y gestión de comprobantes electrónicos SUNAT/OSE', '/facturacion', 4, 'fa-solid fa-file-export'),
     ('GESVENTAS', 'GUIAS', 'GUIAS REMISION', 'Emisión y gestión de guías de remisión', '/guias', 5, 'fa-solid fa-truck-fast'),
     ('GESVENTAS', 'PRECIOS', 'LISTA DE PRECIOS', 'Consulta de listas de precios por presentación', '/consultar-precios', 6, 'fa-solid fa-boxes-stacked'),
-    ('GESVENTAS', 'CUECOBRAR', 'CUENTAS POR COBRAR', 'Gestión operativa de cobranzas y créditos de clientes', '/cuecobrar', 7, 'fa-solid fa-hand-holding-dollar')
+    ('GESVENTAS', 'CUECOBRAR', 'CUENTAS POR COBRAR', 'Gestión operativa de cobranzas y créditos de clientes', '/cuecobrar', 7, 'fa-solid fa-hand-holding-dollar'),
+    ('GESVENTAS', 'PROMOCIONES', 'PROMOCIONES Y DESCUENTOS', 'Gestión de promociones por presentación, descuentos por cliente, política libre y auditoría de descuentos', '/promociones', 8, 'fa-solid fa-tags'),
+    ('GESVENTAS', 'COTIZACIONES', 'COTIZACIONES', 'Emisión, envío, aprobación y conversión de cotizaciones comerciales a venta', '/cotizaciones', 9, 'fa-solid fa-file-signature')
 ) AS v(padre_codigo, codigo, nombre, descripcion, ruta, orden, icon)
 INNER JOIN modulos p ON p.codigo = v.padre_codigo
 ON CONFLICT (codigo) DO NOTHING;
@@ -2420,6 +2422,9 @@ FROM (
     ('CUECOBRAR', 'cuecobrar.reprogramar', 'REPROGRAMAR CUOTAS CXC', 'Permite ajustar fechas y montos de cuotas pendientes de cobro'),
     ('CUECOBRAR', 'cuecobrar.extornar', 'EXTORNAR COBROS CXC', 'Permite anular/extornar cobros registrados con trazabilidad contable'),
     ('CUECOBRAR', 'cuecobrar.cobrar_en_caja_turno', 'COBRAR CXC EN CAJA POS', 'Permite usar destino_fondo = CAJA_TURNO para ingresar cobros de crédito en Caja POS'),
+    ('CUECOBRAR', 'cuecobrar.gestionar_lineas_credito', 'GESTIONAR LÍNEAS DE CRÉDITO DE CLIENTES', 'Permite configurar tope de crédito, plazos máximos, bloqueo por vencidos y estado crediticio de clientes'),
+    ('PROMOCIONES', 'promociones.configurar_politica', 'CONFIGURAR POLÍTICA DE DESCUENTOS', 'Permite configurar el tope % de descuento libre por empresa y el % general de descuento por cliente'),
+    ('COTIZACIONES', 'cotizaciones.convertir', 'CONVERTIR COTIZACIONES A VENTA', 'Permite convertir cotizaciones vigentes o aprobadas en ventas desde el POS'),
 
     ('COMUNICACIONES', 'comunicaciones.enviar', 'ENVIAR MENSAJES WHATSAPP', 'Permite enviar y reintentar mensajes vía Evolution API'),
     ('COMUNICACIONES', 'comunicaciones.configurar', 'CONFIGURAR INSTANCIAS EVOLUTION API', 'Permite administrar instancias y plantillas de mensajería WhatsApp'),
@@ -2460,6 +2465,6 @@ ON CONFLICT (codigo) DO NOTHING;
 -- ============================================================================
 -- Cliente Genérico por Defecto (VARIOS)
 -- ============================================================================
-INSERT INTO clientes (id, tipo_documento_id, numero_documento, nombre_razon_social, empresa_id, estado_credito, descuento_porcentaje)
-VALUES ('00000000-0000-0000-0000-000000000000', '1', '99999999', 'VARIOS', NULL, 'NORMAL', 0)
+INSERT INTO clientes (id, tipo_documento_id, numero_documento, nombre_razon_social, empresa_id, estado_credito, descuento_porcentaje, activo)
+VALUES ('00000000-0000-0000-0000-000000000000', '1', '99999999', 'VARIOS', NULL, 'NORMAL', 0, true)
 ON CONFLICT (id) DO NOTHING;

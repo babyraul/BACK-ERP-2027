@@ -91,6 +91,11 @@ const ventasRepository = {
         redondeo: sql`0.00`,
         estado: schema.ventas.estado,
         estado_pago: schema.ventas.estado_pago,
+        estado_sunat: schema.ventas.estado_sunat,
+        codigo_respuesta_sunat: schema.ventas.codigo_respuesta_sunat,
+        baja_ticket: schema.ventas.baja_ticket,
+        baja_xml_url: schema.ventas.baja_xml_url,
+        baja_cdr_url: schema.ventas.baja_cdr_url,
         tipo_pago_id: schema.ventas.tipo_pago_id,
         modalidad_pago: sql`CASE WHEN ${schema.ventas.tipo_pago_id} = '2' THEN 'Crédito' ELSE 'Contado' END`,
         monto_cobrado: sql`ROUND(CAST(CASE WHEN ${schema.ventas.tipo_pago_id} = '2' THEN COALESCE(${schema.cuentas_por_cobrar.monto_cobrado}, 0) ELSE COALESCE(${schema.ventas.total_venta}, 0) END AS numeric) / ${factorPrecio}, 2)`,
@@ -194,6 +199,11 @@ const ventasRepository = {
         guia_remision: schema.ventas.guia_remision,
         observacion_sunat: schema.ventas.observacion_sunat,
         intentos_envio: schema.ventas.intentos_envio,
+        estado_sunat: schema.ventas.estado_sunat,
+        codigo_respuesta_sunat: schema.ventas.codigo_respuesta_sunat,
+        baja_ticket: schema.ventas.baja_ticket,
+        baja_xml_url: schema.ventas.baja_xml_url,
+        baja_cdr_url: schema.ventas.baja_cdr_url,
         facturado: schema.ventas.facturado,
         xml_url: schema.ventas.xml_url,
         cdr_url: schema.ventas.cdr_url,
@@ -387,6 +397,7 @@ const ventasRepository = {
         tipo_documento_id: schema.clientes.tipo_documento_id,
         numero_documento: schema.clientes.numero_documento,
         descuento_porcentaje: schema.clientes.descuento_porcentaje,
+        activo: schema.clientes.activo,
         estado_credito: schema.clientes.estado_credito
       })
       .from(schema.clientes)

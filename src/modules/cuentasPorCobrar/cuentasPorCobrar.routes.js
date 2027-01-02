@@ -17,6 +17,9 @@ async function cuentasPorCobrarRoutes(fastify) {
   fastify.get('/antiguedad', { config: { permission: 'cuecobrar.ver' } }, controller.antiguedad)
   fastify.get('/reporte-detallado', { config: { permission: 'cuecobrar.ver' } }, controller.reporteDetallado)
   fastify.get('/bancos', { config: { permission: 'cuecobrar.ver' } }, controller.listarBancos)
+  fastify.get('/lineas-credito', { config: { permission: 'cuecobrar.ver' } }, controller.listarLineasCredito)
+  fastify.get('/lineas-credito/:clienteId/auditoria', { config: { permission: 'cuecobrar.ver' } }, controller.listarAuditoriaLineaCredito)
+  fastify.put('/lineas-credito/:clienteId', { config: { permission: 'cuecobrar.gestionar_lineas_credito' } }, controller.actualizarLineaCredito)
   fastify.get('/:id', { config: { permission: 'cuecobrar.ver' } }, controller.obtenerPorId)
   fastify.get('/:id/auditoria', { config: { permission: 'cuecobrar.ver' } }, controller.listarAuditoria)
 

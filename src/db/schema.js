@@ -20,6 +20,7 @@ __export(schema_exports, {
   almacenes: () => almacenes,
   auditoria_caja_chica: () => auditoria_caja_chica,
   auditoria_caja_turnos: () => auditoria_caja_turnos,
+  auditoria_clientes_credito: () => auditoria_clientes_credito,
   auditoria_compras: () => auditoria_compras,
   auditoria_cuentas_por_cobrar: () => auditoria_cuentas_por_cobrar,
   auditoria_cuentas_por_pagar: () => auditoria_cuentas_por_pagar,
@@ -212,10 +213,16 @@ const clientes = (0, import_pg_core.pgTable)(
     dias_credito_pactado: (0, import_pg_core.integer)("dias_credito_pactado").default(30),
     cantidad_cuotas: (0, import_pg_core.integer)("cantidad_cuotas").default(1),
     estado_credito: (0, import_pg_core.varchar)("estado_credito", { length: 20 }).default("NORMAL"),
-    descuento_porcentaje: (0, import_pg_core.numeric)("descuento_porcentaje", { precision: 5, scale: 2 }).default("0").notNull()
+    descuento_porcentaje: (0, import_pg_core.numeric)("descuento_porcentaje", { precision: 5, scale: 2 }).default("0").notNull(),
+    activo: (0, import_pg_core.boolean)("activo").default(true).notNull(),
+    dias_credito_max: (0, import_pg_core.integer)("dias_credito_max").default(0).notNull(),
+    cuotas_max: (0, import_pg_core.integer)("cuotas_max").default(0).notNull(),
+    bloquear_con_vencidos: (0, import_pg_core.boolean)("bloquear_con_vencidos").default(false).notNull(),
+    dias_gracia_mora: (0, import_pg_core.integer)("dias_gracia_mora").default(0).notNull()
   },
   (table) => {
     return {
+      idx_clientes_activo: (0, import_pg_core.index)("idx_clientes_activo").using("btree", table.activo),
       idx_clientes_empresa: (0, import_pg_core.index)("idx_clientes_empresa").using("btree", table.empresa_id),
       idx_clientes_email1: (0, import_pg_core.index)("idx_clientes_email1").using("btree", table.email_1),
       idx_clientes_email2: (0, import_pg_core.index)("idx_clientes_email2").using("btree", table.email_2),
@@ -482,6 +489,7 @@ const empresas = (0, import_pg_core.pgTable)(
     sunat_api_email: (0, import_pg_core.varchar)("sunat_api_email", { length: 150 }),
     sunat_api_password_enc: (0, import_pg_core.varchar)("sunat_api_password_enc", { length: 500 }),
     envio_sunat_activo: (0, import_pg_core.boolean)("envio_sunat_activo").default(false).notNull(),
+    descuento_libre_max_porcentaje: (0, import_pg_core.numeric)("descuento_libre_max_porcentaje", { precision: 5, scale: 2 }).default("10").notNull(),
     activo: (0, import_pg_core.boolean)("activo").default(true),
     sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
     created_at: (0, import_pg_core.timestamp)("created_at", { withTimezone: true, mode: "string" }).defaultNow(),
@@ -1669,58 +1677,92 @@ const detalle_notas_credito = (0, import_pg_core.pgTable)("detalle_notas_credito
   created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow().notNull(),
   updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow().notNull()
 });
-const cotizaciones = (0, import_pg_core.pgTable)("cotizaciones", {
-  id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
-  branch_id: (0, import_pg_core.uuid)("branch_id").notNull(),
-  usuario_id: (0, import_pg_core.uuid)("usuario_id").notNull(),
-  cliente_id: (0, import_pg_core.uuid)("cliente_id").notNull(),
-  almacen_id: (0, import_pg_core.uuid)("almacen_id"),
-  serie: (0, import_pg_core.varchar)("serie", { length: 10 }).default("COT1"),
-  correlativo: (0, import_pg_core.integer)("correlativo").notNull(),
-  fecha_emision: (0, import_pg_core.timestamp)("fecha_emision", { mode: "string" }).defaultNow().notNull(),
-  fecha_vencimiento: (0, import_pg_core.date)("fecha_vencimiento").notNull(),
-  moneda: (0, import_pg_core.varchar)("moneda", { length: 3 }).default("PEN"),
-  // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-  tipo_cambio: (0, import_pg_core.bigint)("tipo_cambio", { mode: "number" }).default(1),
-  // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-  gravadas: (0, import_pg_core.bigint)("gravadas", { mode: "number" }).default(0).notNull(),
-  // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-  exoneradas: (0, import_pg_core.bigint)("exoneradas", { mode: "number" }).default(0).notNull(),
-  // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-  inafectas: (0, import_pg_core.bigint)("inafectas", { mode: "number" }).default(0).notNull(),
-  // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-  igv: (0, import_pg_core.bigint)("igv", { mode: "number" }).default(0).notNull(),
-  // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-  total: (0, import_pg_core.bigint)("total", { mode: "number" }).default(0).notNull(),
-  // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-  descuento: (0, import_pg_core.bigint)("descuento", { mode: "number" }).default(0),
-  estado: (0, import_pg_core.varchar)("estado", { length: 30 }).default("PENDIENTE"),
-  observacion: (0, import_pg_core.text)("observacion"),
-  sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
-  created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow().notNull(),
-  updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow().notNull()
-});
-const detalle_cotizaciones = (0, import_pg_core.pgTable)("detalle_cotizaciones", {
-  id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
-  cotizacion_id: (0, import_pg_core.uuid)("cotizacion_id").notNull(),
-  producto_id: (0, import_pg_core.uuid)("producto_id").notNull(),
-  presentacion_id: (0, import_pg_core.uuid)("presentacion_id"),
-  // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-  cantidad: (0, import_pg_core.bigint)("cantidad", { mode: "number" }).default(0).notNull(),
-  // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-  precio_unitario: (0, import_pg_core.bigint)("precio_unitario", { mode: "number" }).default(0).notNull(),
-  // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-  subtotal: (0, import_pg_core.bigint)("subtotal", { mode: "number" }).default(0).notNull(),
-  // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-  igv: (0, import_pg_core.bigint)("igv", { mode: "number" }).default(0).notNull(),
-  // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-  total: (0, import_pg_core.bigint)("total", { mode: "number" }).default(0).notNull(),
-  // You can use { mode: "bigint" } if numbers are exceeding js number limitations
-  descuento: (0, import_pg_core.bigint)("descuento", { mode: "number" }).default(0),
-  sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
-  created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow().notNull(),
-  updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow().notNull()
-});
+const cotizaciones = (0, import_pg_core.pgTable)(
+  "cotizaciones",
+  {
+    id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
+    branch_id: (0, import_pg_core.uuid)("branch_id").notNull(),
+    usuario_id: (0, import_pg_core.uuid)("usuario_id").notNull(),
+    cliente_id: (0, import_pg_core.uuid)("cliente_id").notNull(),
+    almacen_id: (0, import_pg_core.uuid)("almacen_id"),
+    serie: (0, import_pg_core.varchar)("serie", { length: 10 }).default("COT1"),
+    correlativo: (0, import_pg_core.integer)("correlativo").notNull(),
+    fecha_emision: (0, import_pg_core.timestamp)("fecha_emision", { mode: "string" }).defaultNow().notNull(),
+    fecha_vencimiento: (0, import_pg_core.date)("fecha_vencimiento").notNull(),
+    moneda: (0, import_pg_core.varchar)("moneda", { length: 3 }).default("PEN"),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    tipo_cambio: (0, import_pg_core.bigint)("tipo_cambio", { mode: "number" }).default(1),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    gravadas: (0, import_pg_core.bigint)("gravadas", { mode: "number" }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    exoneradas: (0, import_pg_core.bigint)("exoneradas", { mode: "number" }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    inafectas: (0, import_pg_core.bigint)("inafectas", { mode: "number" }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    igv: (0, import_pg_core.bigint)("igv", { mode: "number" }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    total: (0, import_pg_core.bigint)("total", { mode: "number" }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    descuento: (0, import_pg_core.bigint)("descuento", { mode: "number" }).default(0),
+    estado: (0, import_pg_core.varchar)("estado", { length: 30 }).default("PENDIENTE"),
+    observacion: (0, import_pg_core.text)("observacion"),
+    condicion_pago: (0, import_pg_core.varchar)("condicion_pago", { length: 30 }).default("CONTADO").notNull(),
+    dias_validez: (0, import_pg_core.integer)("dias_validez").default(7).notNull(),
+    tiempo_entrega: (0, import_pg_core.varchar)("tiempo_entrega", { length: 120 }),
+    atencion: (0, import_pg_core.varchar)("atencion", { length: 150 }),
+    terminos: (0, import_pg_core.text)("terminos"),
+    venta_id: (0, import_pg_core.uuid)("venta_id"),
+    preventa_id: (0, import_pg_core.uuid)("preventa_id"),
+    motivo_anulacion: (0, import_pg_core.text)("motivo_anulacion"),
+    sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
+    created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow().notNull(),
+    updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow().notNull()
+  },
+  (table) => {
+    return {
+      idx_cotizaciones_branch_fecha: (0, import_pg_core.index)("idx_cotizaciones_branch_fecha").using("btree", table.branch_id, table.fecha_emision),
+      idx_cotizaciones_cliente: (0, import_pg_core.index)("idx_cotizaciones_cliente").using("btree", table.cliente_id),
+      idx_cotizaciones_estado: (0, import_pg_core.index)("idx_cotizaciones_estado").using("btree", table.estado),
+      uq_cotizaciones_branch_serie_corr: (0, import_pg_core.uniqueIndex)("uq_cotizaciones_branch_serie_corr").using("btree", table.branch_id, table.serie, table.correlativo)
+    };
+  }
+);
+const detalle_cotizaciones = (0, import_pg_core.pgTable)(
+  "detalle_cotizaciones",
+  {
+    id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
+    cotizacion_id: (0, import_pg_core.uuid)("cotizacion_id").notNull(),
+    producto_id: (0, import_pg_core.uuid)("producto_id").notNull(),
+    presentacion_id: (0, import_pg_core.uuid)("presentacion_id"),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    cantidad: (0, import_pg_core.bigint)("cantidad", { mode: "number" }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    precio_unitario: (0, import_pg_core.bigint)("precio_unitario", { mode: "number" }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    subtotal: (0, import_pg_core.bigint)("subtotal", { mode: "number" }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    igv: (0, import_pg_core.bigint)("igv", { mode: "number" }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    total: (0, import_pg_core.bigint)("total", { mode: "number" }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    descuento: (0, import_pg_core.bigint)("descuento", { mode: "number" }).default(0),
+    tarifa_aplicada: (0, import_pg_core.varchar)("tarifa_aplicada", { length: 20 }).default("MENOR").notNull(),
+    descuento_origen: (0, import_pg_core.varchar)("descuento_origen", { length: 30 }).default("MANUAL"),
+    descuento_tipo: (0, import_pg_core.varchar)("descuento_tipo", { length: 20 }).default("MONTO"),
+    descuento_motivo: (0, import_pg_core.text)("descuento_motivo"),
+    tipo_afectacion_igv: (0, import_pg_core.smallint)("tipo_afectacion_igv").default(10).notNull(),
+    gratuito: (0, import_pg_core.boolean)("gratuito").default(false).notNull(),
+    descripcion_adicional: (0, import_pg_core.text)("descripcion_adicional"),
+    sincronizado: (0, import_pg_core.boolean)("sincronizado").default(false),
+    created_at: (0, import_pg_core.timestamp)("created_at", { mode: "string" }).defaultNow().notNull(),
+    updated_at: (0, import_pg_core.timestamp)("updated_at", { mode: "string" }).defaultNow().notNull()
+  },
+  (table) => {
+    return {
+      idx_detalle_cotizaciones_cotizacion: (0, import_pg_core.index)("idx_detalle_cotizaciones_cotizacion").using("btree", table.cotizacion_id)
+    };
+  }
+);
 const caja_chica = (0, import_pg_core.pgTable)("caja_chica", {
   id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
   branch_id: (0, import_pg_core.uuid)("branch_id").notNull(),
@@ -2295,6 +2337,40 @@ const auditoria_cuentas_por_cobrar = (0, import_pg_core.pgTable)("auditoria_cuen
   ip_origen: (0, import_pg_core.varchar)("ip_origen", { length: 45 }),
   created_at: (0, import_pg_core.timestamp)("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull()
 });
+const auditoria_clientes_credito = (0, import_pg_core.pgTable)(
+  "auditoria_clientes_credito",
+  {
+    id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
+    empresa_id: (0, import_pg_core.uuid)("empresa_id").notNull(),
+    cliente_id: (0, import_pg_core.uuid)("cliente_id").notNull(),
+    usuario_id: (0, import_pg_core.uuid)("usuario_id").notNull(),
+    accion: (0, import_pg_core.varchar)("accion", { length: 40 }).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    limite_anterior_int: (0, import_pg_core.bigint)("limite_anterior_int", { mode: "number" }).default(0).notNull(),
+    // You can use { mode: "bigint" } if numbers are exceeding js number limitations
+    limite_nuevo_int: (0, import_pg_core.bigint)("limite_nuevo_int", { mode: "number" }).default(0).notNull(),
+    estado_anterior: (0, import_pg_core.varchar)("estado_anterior", { length: 20 }),
+    estado_nuevo: (0, import_pg_core.varchar)("estado_nuevo", { length: 20 }),
+    dias_max_anterior: (0, import_pg_core.integer)("dias_max_anterior").default(0).notNull(),
+    dias_max_nuevo: (0, import_pg_core.integer)("dias_max_nuevo").default(0).notNull(),
+    cuotas_max_anterior: (0, import_pg_core.integer)("cuotas_max_anterior").default(0).notNull(),
+    cuotas_max_nuevo: (0, import_pg_core.integer)("cuotas_max_nuevo").default(0).notNull(),
+    bloquear_vencidos_anterior: (0, import_pg_core.boolean)("bloquear_vencidos_anterior").default(false).notNull(),
+    bloquear_vencidos_nuevo: (0, import_pg_core.boolean)("bloquear_vencidos_nuevo").default(false).notNull(),
+    dias_gracia_anterior: (0, import_pg_core.integer)("dias_gracia_anterior").default(0).notNull(),
+    dias_gracia_nuevo: (0, import_pg_core.integer)("dias_gracia_nuevo").default(0).notNull(),
+    motivo: (0, import_pg_core.text)("motivo").notNull(),
+    metadata: (0, import_pg_core.jsonb)("metadata"),
+    ip_origen: (0, import_pg_core.varchar)("ip_origen", { length: 45 }),
+    created_at: (0, import_pg_core.timestamp)("created_at", { withTimezone: true, mode: "string" }).defaultNow().notNull()
+  },
+  (table) => {
+    return {
+      idx_aud_cli_cred_cliente_fecha: (0, import_pg_core.index)("idx_aud_cli_cred_cliente_fecha").using("btree", table.cliente_id, table.created_at),
+      idx_aud_cli_cred_empresa: (0, import_pg_core.index)("idx_aud_cli_cred_empresa").using("btree", table.empresa_id)
+    };
+  }
+);
 const auditoria_caja_chica = (0, import_pg_core.pgTable)("auditoria_caja_chica", {
   id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
   branch_id: (0, import_pg_core.uuid)("branch_id").notNull(),
@@ -2399,9 +2475,12 @@ const presentaciones_descuentos = (0, import_pg_core.pgTable)("presentaciones_de
   id: (0, import_pg_core.uuid)("id").defaultRandom().primaryKey().notNull(),
   empresa_id: (0, import_pg_core.uuid)("empresa_id"),
   branch_id: (0, import_pg_core.uuid)("branch_id"),
+  cliente_id: (0, import_pg_core.uuid)("cliente_id"),
   presentacion_id: (0, import_pg_core.uuid)("presentacion_id").notNull(),
   tipo_calculo: (0, import_pg_core.varchar)("tipo_calculo", { length: 20 }).default("MONTO").notNull(),
   valor: (0, import_pg_core.numeric)("valor", { precision: 12, scale: 4 }).default("0").notNull(),
+  cantidad_minima: (0, import_pg_core.numeric)("cantidad_minima", { precision: 12, scale: 4 }).default("1").notNull(),
+  aplica_en_tarifa_mayor: (0, import_pg_core.boolean)("aplica_en_tarifa_mayor").default(false).notNull(),
   fecha_inicio: (0, import_pg_core.timestamp)("fecha_inicio", { withTimezone: true, mode: "string" }),
   fecha_fin: (0, import_pg_core.timestamp)("fecha_fin", { withTimezone: true, mode: "string" }),
   motivo: (0, import_pg_core.text)("motivo"),

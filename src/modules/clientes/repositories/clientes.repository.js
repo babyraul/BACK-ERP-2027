@@ -28,9 +28,9 @@ const clientesRepository = {
       conditions.push(or(eq(schema.clientes.empresa_id, empresaId), sql`${schema.clientes.empresa_id} IS NULL`))
     }
 
-    // Inactivación visual: por defecto excluir los marcados como INACTIVO salvo que se indique expresamente
-    if (soloActivos && (!estadoCredito || estadoCredito.trim() === '')) {
-      conditions.push(sql`COALESCE(${schema.clientes.estado_credito}, 'NORMAL') != 'INACTIVO'`)
+    // Inactivación operativa: por defecto excluir clientes suspendidos (activo = false)
+    if (soloActivos) {
+      conditions.push(eq(schema.clientes.activo, true))
     }
 
     if (tipoDocumentoId && tipoDocumentoId.trim() !== '') {
@@ -78,6 +78,11 @@ const clientesRepository = {
         cantidad_cuotas: schema.clientes.cantidad_cuotas,
         estado_credito: schema.clientes.estado_credito,
         descuento_porcentaje: schema.clientes.descuento_porcentaje,
+        activo: schema.clientes.activo,
+        dias_credito_max: schema.clientes.dias_credito_max,
+        cuotas_max: schema.clientes.cuotas_max,
+        bloquear_con_vencidos: schema.clientes.bloquear_con_vencidos,
+        dias_gracia_mora: schema.clientes.dias_gracia_mora,
         sincronizado: schema.clientes.sincronizado,
         created_at: schema.clientes.created_at,
         updated_at: schema.clientes.updated_at
@@ -132,6 +137,11 @@ const clientesRepository = {
         cantidad_cuotas: schema.clientes.cantidad_cuotas,
         estado_credito: schema.clientes.estado_credito,
         descuento_porcentaje: schema.clientes.descuento_porcentaje,
+        activo: schema.clientes.activo,
+        dias_credito_max: schema.clientes.dias_credito_max,
+        cuotas_max: schema.clientes.cuotas_max,
+        bloquear_con_vencidos: schema.clientes.bloquear_con_vencidos,
+        dias_gracia_mora: schema.clientes.dias_gracia_mora,
         sincronizado: schema.clientes.sincronizado,
         created_at: schema.clientes.created_at,
         updated_at: schema.clientes.updated_at
@@ -163,7 +173,11 @@ const clientesRepository = {
     }
 
     const [cliente] = await db
-      .select({ id: schema.clientes.id, estado_credito: schema.clientes.estado_credito })
+      .select({
+        id: schema.clientes.id,
+        activo: schema.clientes.activo,
+        estado_credito: schema.clientes.estado_credito
+      })
       .from(schema.clientes)
       .where(and(...conditions))
       .limit(1)
@@ -191,12 +205,12 @@ const clientesRepository = {
     return updated || null
   },
 
-  // Inactivación visual (Soft Delete) - Regla de negocio del ERP: NO DELETE físico
+  // Inactivación operativa (Soft Delete) - preserva estado_credito independiente
   async inactivateCliente(id) {
     const [inactivado] = await db
       .update(schema.clientes)
       .set({
-        estado_credito: 'INACTIVO',
+        activo: false,
         updated_at: sql`NOW()`
       })
       .where(eq(schema.clientes.id, id))
@@ -205,12 +219,12 @@ const clientesRepository = {
     return inactivado || null
   },
 
-  // Reactivar cliente previamente suspendido
+  // Reactivar cliente previamente suspendido - preserva estado_credito independiente
   async reactivateCliente(id) {
     const [reactivado] = await db
       .update(schema.clientes)
       .set({
-        estado_credito: 'NORMAL',
+        activo: true,
         updated_at: sql`NOW()`
       })
       .where(eq(schema.clientes.id, id))

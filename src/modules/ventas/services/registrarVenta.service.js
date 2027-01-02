@@ -188,15 +188,21 @@ async function validarYReservarTokenSupervisorTx(tx, {
   return tok
 }
 
-function calcularMaxDescuentoPromo(promo, cantVisual, precioVisual) {
+function calcularMaxDescuentoPromo(promo, cantVisual, precioVisual, tarifaAplicada = 'MENOR') {
   if (!promo || Number(promo.valor || 0) <= 0) return 0
-  const importeBruto = Math.max(0, Number(cantVisual || 0) * Number(precioVisual || 0))
+  const cantNum = Number(cantVisual || 0)
+  const cantMin = Number(promo.cantidad_minima ?? 1)
+  if (cantNum < cantMin) return 0
+  const tarifaUpper = String(tarifaAplicada || 'MENOR').toUpperCase()
+  if (tarifaUpper !== 'MENOR' && !promo.aplica_en_tarifa_mayor) return 0
+
+  const importeBruto = Math.max(0, cantNum * Number(precioVisual || 0))
   if (importeBruto <= 0) return 0
   const tipo = String(promo.tipo_calculo || 'MONTO').toUpperCase()
   const valor = Number(promo.valor || 0)
   let calc
   if (tipo === 'UNITARIO') {
-    calc = Number((valor * Number(cantVisual || 0)).toFixed(2))
+    calc = Number((valor * cantNum).toFixed(2))
   } else if (tipo === 'PORCENTAJE') {
     calc = Number(((importeBruto * valor) / 100).toFixed(2))
   } else {
@@ -226,6 +232,7 @@ const registrarVentaService = {
     const puedeVenderBajoCosto = Boolean(esSuperAdmin || permsList.includes('productos.vender_bajo_costo'))
     const {
       preventa_id,
+      cotizacion_id,
       tipo_documento, // 'factura', 'boleta', 'vale'
       cliente_id,
       cliente_nuevo,
@@ -326,7 +333,7 @@ const registrarVentaService = {
         if (!clienteFiscal) {
           throw createHttpError('El cliente seleccionado no existe o no pertenece a esta empresa (R01).', 422)
         }
-        if (String(clienteFiscal.estado_credito || '').toUpperCase() === 'INACTIVO') {
+        if (clienteFiscal.activo === false) {
           throw createHttpError('El cliente seleccionado se encuentra suspendido (inactivo). Reactívelo desde el módulo Clientes.', 409)
         }
       }
@@ -366,6 +373,52 @@ const registrarVentaService = {
         }
         if (estadoPv === 'ANULADO' || estadoPv === 'CANCELADA') {
           throw createHttpError('No se puede cobrar una preventa anulada.', 400)
+        }
+      }
+
+      // Validación atómica de cotización dentro de transacción con FOR UPDATE (R40B)
+      let cotizacionVigente = false
+      const cotizacionPreciosMap = new Map()
+      if (cotizacion_id) {
+        if (!isUUID(cotizacion_id)) {
+          throw createHttpError('Identificador de cotización inválido.', 400)
+        }
+        const cotRes = await tx.execute(sql`
+          SELECT id, branch_id, estado, fecha_vencimiento
+          FROM cotizaciones
+          WHERE id = ${cotizacion_id}
+          LIMIT 1
+          FOR UPDATE
+        `)
+        const cotRows = Array.isArray(cotRes) ? cotRes : (cotRes?.rows || [])
+        const cot = cotRows[0]
+        if (!cot) {
+          throw createHttpError('Cotización no encontrada.', 404)
+        }
+        if (!esSuperAdmin && cot.branch_id !== branchId) {
+          throw createHttpError('La cotización no pertenece a su sucursal activa.', 403)
+        }
+        const estadoCot = String(cot.estado || '').toUpperCase()
+        if (estadoCot === 'CONVERTIDA') {
+          throw createHttpError('Esta cotización ya fue convertida a venta previamente.', 409)
+        }
+        if (estadoCot === 'ANULADA' || estadoCot === 'RECHAZADA') {
+          throw createHttpError(`No se puede convertir a venta una cotización en estado ${estadoCot}.`, 409)
+        }
+        const hoyCotizacion = getFechaLimaIso()
+        cotizacionVigente = String(cot.fecha_vencimiento || '').slice(0, 10) >= hoyCotizacion
+        if (cotizacionVigente) {
+          const detCotRes = await tx.execute(sql`
+            SELECT producto_id, presentacion_id, precio_unitario
+            FROM detalle_cotizaciones
+            WHERE cotizacion_id = ${cotizacion_id}
+          `)
+          const detCotRows = Array.isArray(detCotRes) ? detCotRes : (detCotRes?.rows || [])
+          for (const d of detCotRows) {
+            const pInt = Number(d.precio_unitario || 0)
+            if (d.presentacion_id) cotizacionPreciosMap.set(`${d.producto_id}:${d.presentacion_id}`, pInt)
+            cotizacionPreciosMap.set(`${d.producto_id}`, pInt)
+          }
         }
       }
 
@@ -493,6 +546,19 @@ const registrarVentaService = {
       const totalesCalc = calcularTotalesVenta(itemsConAfectacion)
       const itemsProcesados = totalesCalc.itemsProcesados
 
+      // R242 / Fase 3: Política de descuento libre por empresa
+      let descuentoLibreMaxPct = null
+      if (empresaIdResuelta) {
+        const [empPol] = await tx
+          .select({ descuento_libre_max_porcentaje: schema.empresas.descuento_libre_max_porcentaje })
+          .from(schema.empresas)
+          .where(eq(schema.empresas.id, empresaIdResuelta))
+          .limit(1)
+        if (empPol && empPol.descuento_libre_max_porcentaje !== null && empPol.descuento_libre_max_porcentaje !== undefined) {
+          descuentoLibreMaxPct = Number(empPol.descuento_libre_max_porcentaje)
+        }
+      }
+
       // R242 / R243 / R244 / R208 / R209 / R240 / R115:
       // Pre-cargar presentaciones para validar tarifas, precios, bajo costo, descuentos automáticos y tokens en servidor
       const resolvedItemsMeta = []
@@ -517,7 +583,8 @@ const registrarVentaService = {
               precio_mayor: schema.presentaciones.precio_mayor,
               precio_especial: schema.presentaciones.precio_especial,
               cantidad_minima_mayor: schema.presentaciones.cantidad_minima_mayor,
-              cantidad_minima_especial: schema.presentaciones.cantidad_minima_especial
+              cantidad_minima_especial: schema.presentaciones.cantidad_minima_especial,
+              margen_minimo_porcentaje: schema.presentaciones.margen_minimo_porcentaje
             })
             .from(schema.presentaciones)
             .where(
@@ -549,7 +616,8 @@ const registrarVentaService = {
               precio_mayor: schema.presentaciones.precio_mayor,
               precio_especial: schema.presentaciones.precio_especial,
               cantidad_minima_mayor: schema.presentaciones.cantidad_minima_mayor,
-              cantidad_minima_especial: schema.presentaciones.cantidad_minima_especial
+              cantidad_minima_especial: schema.presentaciones.cantidad_minima_especial,
+              margen_minimo_porcentaje: schema.presentaciones.margen_minimo_porcentaje
             })
             .from(schema.presentaciones)
             .where(and(eq(schema.presentaciones.producto_uuid, itemProc.producto_id), eq(schema.presentaciones.activo, true)))
@@ -595,10 +663,20 @@ const registrarVentaService = {
           { puedeSaltarMinimo }
         )
 
-        // R240.1 / R240.2: Bloquear modificación manual de precio sin permiso
+        // R240.1 / R240.2: Bloquear modificación manual de precio sin permiso (excepto precio cotizado vigente R40B)
         if (!isGratuitoItem && precioSugerido > 0) {
           const difPrecio = Math.abs(Number(itemProc.precioVisual || 0) - Number(precioSugerido))
-          if (difPrecio > 0.01 && !puedeModificarPrecioVenta && !puedeModificarPrecioFinal) {
+          const precioCotKey = presId ? `${itemProc.producto_id}:${presId}` : `${itemProc.producto_id}`
+          const precioCotizadoInt = cotizacionVigente
+            ? (cotizacionPreciosMap.get(precioCotKey) ?? cotizacionPreciosMap.get(`${itemProc.producto_id}`))
+            : undefined
+          const precioCotizadoVigente = precioCotizadoInt !== undefined
+            ? Number(precioCotizadoInt) / factorPrecio
+            : undefined
+          const respetaPrecioCotizado = precioCotizadoVigente !== undefined &&
+            Math.abs(Number(itemProc.precioVisual || 0) - Number(precioCotizadoVigente)) <= 0.01
+
+          if (difPrecio > 0.01 && !respetaPrecioCotizado && !puedeModificarPrecioVenta && !puedeModificarPrecioFinal) {
             throw createHttpError(
               `No cuenta con permiso para modificar el precio de venta del producto "${prodsMap[itemProc.producto_id]?.nombre || itemProc.producto_id}" (R240).`,
               403
@@ -626,21 +704,36 @@ const registrarVentaService = {
 
           let esAutomaticoVerificado = false
           if (origenEfectivo === 'PREDEFINIDO') {
+            const promoClienteId = isUUID(resolvedClienteId) &&
+              resolvedClienteId !== '00000000-0000-0000-0000-000000000000'
+              ? resolvedClienteId
+              : null
             const promoRes = await tx.execute(sql`
-              SELECT tipo_calculo, valor
+              SELECT
+                tipo_calculo,
+                valor,
+                COALESCE(cantidad_minima, 1) AS cantidad_minima,
+                COALESCE(aplica_en_tarifa_mayor, false) AS aplica_en_tarifa_mayor
               FROM presentaciones_descuentos
               WHERE presentacion_id = ${presId}
                 AND activo = true
                 AND valor > 0
+                AND COALESCE(cantidad_minima, 1) <= ${itemProc.cantVisual}
+                AND (${tarifaAplicada} = 'MENOR' OR COALESCE(aplica_en_tarifa_mayor, false) = true)
                 AND (fecha_inicio IS NULL OR fecha_inicio <= NOW())
                 AND (fecha_fin IS NULL OR fecha_fin >= NOW())
                 AND (${empresaIdResuelta || null}::uuid IS NULL OR empresa_id IS NULL OR empresa_id = ${empresaIdResuelta || null})
                 AND (branch_id IS NULL OR branch_id = ${branchId})
-              ORDER BY updated_at DESC, created_at DESC
+                AND (cliente_id IS NULL OR (${promoClienteId}::uuid IS NOT NULL AND cliente_id = ${promoClienteId}::uuid))
+              ORDER BY
+                CASE WHEN ${promoClienteId}::uuid IS NOT NULL AND cliente_id = ${promoClienteId}::uuid THEN 0 ELSE 1 END ASC,
+                CASE WHEN branch_id = ${branchId} THEN 0 ELSE 1 END ASC,
+                updated_at DESC,
+                created_at DESC
               LIMIT 1
             `)
             const promoRows = Array.isArray(promoRes) ? promoRes : (promoRes?.rows || [])
-            const maxPromo = calcularMaxDescuentoPromo(promoRows[0], itemProc.cantVisual, itemProc.precioVisual)
+            const maxPromo = calcularMaxDescuentoPromo(promoRows[0], itemProc.cantVisual, itemProc.precioVisual, tarifaAplicada)
             if (maxPromo > 0 && itemProc.descVisual <= maxPromo + 0.02) {
               esAutomaticoVerificado = true
             } else {
@@ -657,14 +750,40 @@ const registrarVentaService = {
             }
           }
 
-          if (!esAutomaticoVerificado && !puedeAplicarDescuento) {
+          const pctEfectivoItem = importeBruto > 0
+            ? Number(((itemProc.descVisual / importeBruto) * 100).toFixed(2))
+            : 0
+          const precioNetoUnit = itemProc.cantVisual > 0
+            ? itemProc.precioVisual - itemProc.descVisual / itemProc.cantVisual
+            : itemProc.precioVisual
+          const margenMinPct = Number(presRow.margen_minimo_porcentaje || 0)
+          const precioPisoMargen = (precioCostoPres > 0 && margenMinPct > 0)
+            ? Number((precioCostoPres * (1 + margenMinPct / 100)).toFixed(4))
+            : 0
+          const excedeTopeLibre = !esAutomaticoVerificado &&
+            descuentoLibreMaxPct !== null &&
+            (descuentoLibreMaxPct <= 0 ? itemProc.descVisual > 0 : pctEfectivoItem > descuentoLibreMaxPct + 0.01)
+          const perforaMargenMinimo = !esAutomaticoVerificado &&
+            precioPisoMargen > 0 &&
+            precioNetoUnit + 0.0001 < precioPisoMargen
+
+          if (!esAutomaticoVerificado && (!puedeAplicarDescuento || excedeTopeLibre || perforaMargenMinimo)) {
+            let motivoError
+            if (perforaMargenMinimo && excedeTopeLibre) {
+              motivoError = `El descuento (${pctEfectivoItem.toFixed(2)}%) supera el tope libre (${descuentoLibreMaxPct}%) y deja el precio neto (S/ ${precioNetoUnit.toFixed(2)}) bajo el margen mínimo (S/ ${precioPisoMargen.toFixed(2)}). Requiere token de supervisor.`
+            } else if (perforaMargenMinimo) {
+              motivoError = `El precio neto unitario (S/ ${precioNetoUnit.toFixed(2)}) perfora el margen mínimo configurado (${margenMinPct}%, piso S/ ${precioPisoMargen.toFixed(2)}). Requiere token de supervisor.`
+            } else if (excedeTopeLibre) {
+              motivoError = `El descuento (${pctEfectivoItem.toFixed(2)}%) supera el tope libre de la empresa (${descuentoLibreMaxPct}%). Requiere token de supervisor.`
+            }
             await validarYReservarTokenSupervisorTx(tx, {
               itemProc,
               empresaIdResuelta,
               usuarioId,
               tokenUsosEnTx,
               tokensAutorizacionPorItem,
-              tiposPermitidos: ['TODOS', 'DESCUENTO']
+              tiposPermitidos: ['TODOS', 'DESCUENTO'],
+              ...(motivoError ? { motivoError } : {})
             })
           }
         }
@@ -753,11 +872,16 @@ const registrarVentaService = {
             id: schema.clientes.id,
             numero_documento: schema.clientes.numero_documento,
             nombre_razon_social: schema.clientes.nombre_razon_social,
+            activo: schema.clientes.activo,
             estado_credito: schema.clientes.estado_credito,
             limite_credito_int: schema.clientes.limite_credito_int,
             saldo_utilizado_int: schema.clientes.saldo_utilizado_int,
             dias_credito_pactado: schema.clientes.dias_credito_pactado,
-            cantidad_cuotas: schema.clientes.cantidad_cuotas
+            dias_credito_max: schema.clientes.dias_credito_max,
+            cantidad_cuotas: schema.clientes.cantidad_cuotas,
+            cuotas_max: schema.clientes.cuotas_max,
+            bloquear_con_vencidos: schema.clientes.bloquear_con_vencidos,
+            dias_gracia_mora: schema.clientes.dias_gracia_mora
           })
           .from(schema.clientes)
           .where(eq(schema.clientes.id, resolvedClienteId))
@@ -767,6 +891,12 @@ const registrarVentaService = {
         if (!clienteRow) {
           const error = new Error('El cliente seleccionado para el crédito no existe (R167).')
           error.statusCode = 422
+          throw error
+        }
+
+        if (clienteRow.activo === false) {
+          const error = new Error('El cliente seleccionado se encuentra suspendido (inactivo) (R167).')
+          error.statusCode = 409
           throw error
         }
 
@@ -798,6 +928,42 @@ const registrarVentaService = {
 
         diasCreditoNum = rawDias !== undefined ? Number(rawDias) : Number(clienteRow.dias_credito_pactado || 30)
         cuotasCreditoNum = rawCuotas !== undefined ? Number(rawCuotas) : Number(clienteRow.cantidad_cuotas || 1)
+
+        const diasMax = Number(clienteRow.dias_credito_max || 0)
+        if (diasMax > 0 && diasCreditoNum > diasMax) {
+          const error = new Error(`El plazo solicitado (${diasCreditoNum} días) supera el máximo autorizado para este cliente (${diasMax} días) (R169).`)
+          error.statusCode = 422
+          throw error
+        }
+
+        const cuotasMax = Number(clienteRow.cuotas_max || 0)
+        if (cuotasMax > 0 && cuotasCreditoNum > cuotasMax) {
+          const error = new Error(`La cantidad de cuotas solicitada (${cuotasCreditoNum}) supera el máximo autorizado para este cliente (${cuotasMax} cuotas) (R169).`)
+          error.statusCode = 422
+          throw error
+        }
+
+        if (clienteRow.bloquear_con_vencidos === true) {
+          const diasGracia = Math.max(0, Number(clienteRow.dias_gracia_mora || 0))
+          const vencRes = await tx.execute(sql`
+            SELECT COUNT(*)::int AS vencidas_count
+            FROM cuentas_por_cobrar_detalle d
+            INNER JOIN cuentas_por_cobrar c ON c.id = d.cuenta_por_cobrar_id
+            WHERE c.cliente_id = ${resolvedClienteId}
+              AND c.estado IN ('PENDIENTE', 'PARCIAL')
+              AND d.estado IN ('PENDIENTE', 'PARCIAL')
+              AND d.fecha_programada < (${hoyLima}::date - (${diasGracia} * INTERVAL '1 day'))::date
+          `)
+          const vencRows = Array.isArray(vencRes) ? vencRes : (vencRes?.rows || [])
+          const vencidasCount = Number(vencRows[0]?.vencidas_count || 0)
+          if (vencidasCount > 0) {
+            const error = new Error(
+              `El cliente tiene ${vencidasCount} cuota(s) vencida(s) fuera del período de gracia (${diasGracia} días). Regularice sus pagos antes de otorgar nuevo crédito (R167).`
+            )
+            error.statusCode = 422
+            throw error
+          }
+        }
 
         cronogramaCredito = construirCronogramaCreditoVenta({
           montoTotalInt: totalVentaInt,
@@ -1256,6 +1422,18 @@ const registrarVentaService = {
             updated_at: sql`NOW()`
           })
           .where(eq(schema.pre_ventas.id, preventa_id))
+      }
+
+      // G. Actualizar cotización a 'CONVERTIDA' si venía de cotización (R40B)
+      if (cotizacion_id) {
+        await tx
+          .update(schema.cotizaciones)
+          .set({
+            estado: 'CONVERTIDA',
+            venta_id: nuevaVenta.id,
+            updated_at: sql`NOW()`
+          })
+          .where(eq(schema.cotizaciones.id, cotizacion_id))
       }
 
       return {

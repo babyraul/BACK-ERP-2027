@@ -17,6 +17,10 @@ async function facturacionRoutes(fastify) {
     config: { permission: readPerms }
   }, facturacionController.estadoConfiguracion)
 
+  fastify.get('/comprobantes', {
+    config: { permission: readPerms }
+  }, facturacionController.listarComprobantes)
+
   fastify.get('/resumen-sunat', {
     config: { permission: readPerms }
   }, facturacionController.resumenSunat)

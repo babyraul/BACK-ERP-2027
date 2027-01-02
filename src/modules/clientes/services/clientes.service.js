@@ -40,6 +40,7 @@ const CLIENTE_SELECT_FIELDS = {
   numero_documento: schema.clientes.numero_documento,
   nombre_razon_social: schema.clientes.nombre_razon_social,
   direccion_1: schema.clientes.direccion_1,
+  activo: schema.clientes.activo,
   estado_credito: schema.clientes.estado_credito
 }
 
@@ -73,7 +74,7 @@ const clientesService = {
       .limit(1)
 
     if (existente) {
-      if (String(existente.estado_credito || '').toUpperCase() === 'INACTIVO') {
+      if (existente.activo === false) {
         throw createHttpError(
           `El cliente con documento ${numDoc} se encuentra suspendido (inactivo). Reactívelo desde el módulo Clientes antes de operar.`,
           409
@@ -92,10 +93,15 @@ const clientesService = {
         nombre_razon_social: nombre,
         direccion_1: direccion,
         empresa_id: empresaId || null,
+        activo: true,
         limite_credito_int: 0,
         saldo_utilizado_int: 0,
         dias_credito_pactado: 30,
+        dias_credito_max: 0,
         cantidad_cuotas: 1,
+        cuotas_max: 0,
+        bloquear_con_vencidos: false,
+        dias_gracia_mora: 0,
         estado_credito: 'NORMAL',
         sincronizado: false
       })
@@ -111,7 +117,7 @@ const clientesService = {
       .limit(1)
 
     if (concurrente) {
-      if (String(concurrente.estado_credito || '').toUpperCase() === 'INACTIVO') {
+      if (concurrente.activo === false) {
         throw createHttpError(
           `El cliente con documento ${numDoc} se encuentra suspendido (inactivo). Reactívelo desde el módulo Clientes antes de operar.`,
           409
@@ -139,7 +145,8 @@ const clientesService = {
       ...c,
       limite_credito: Number(c.limite_credito_int || 0) / 100,
       saldo_utilizado: Number(c.saldo_utilizado_int || 0) / 100,
-      saldo_disponible: (Number(c.limite_credito_int || 0) - Number(c.saldo_utilizado_int || 0)) / 100
+      saldo_disponible: (Number(c.limite_credito_int || 0) - Number(c.saldo_utilizado_int || 0)) / 100,
+      credito_libre: Number(c.limite_credito_int || 0) === 0
     }))
   },
 
@@ -156,7 +163,8 @@ const clientesService = {
       ...cliente,
       limite_credito: Number(cliente.limite_credito_int || 0) / 100,
       saldo_utilizado: Number(cliente.saldo_utilizado_int || 0) / 100,
-      saldo_disponible: (Number(cliente.limite_credito_int || 0) - Number(cliente.saldo_utilizado_int || 0)) / 100
+      saldo_disponible: (Number(cliente.limite_credito_int || 0) - Number(cliente.saldo_utilizado_int || 0)) / 100,
+      credito_libre: Number(cliente.limite_credito_int || 0) === 0
     }
   },
 
@@ -178,7 +186,7 @@ const clientesService = {
     // Validar duplicado dentro de la empresa (R01/R02)
     const existing = await clientesRepository.findByDocumento(tipoDoc, numDoc, { empresaId: targetEmpresaId })
     if (existing) {
-      const msg = String(existing.estado_credito || '').toUpperCase() === 'INACTIVO'
+      const msg = existing.activo === false
         ? `Ya existe un cliente suspendido con el documento ${numDoc}. Puede activarlo usando "Mostrar inactivos".`
         : `Ya existe un cliente registrado con el documento ${numDoc}`
       throw createHttpError(msg, 400)
@@ -228,10 +236,15 @@ const clientesService = {
       telefono_2: payload.telefono_2 ? String(payload.telefono_2).trim() : null,
       telefono_3: payload.telefono_3 ? String(payload.telefono_3).trim() : null,
       empresa_id: targetEmpresaId,
+      activo: true,
       limite_credito_int: limiteCreditoInt,
       saldo_utilizado_int: 0,
       dias_credito_pactado: Math.round(diasCredito),
+      dias_credito_max: 0,
       cantidad_cuotas: Math.round(cuotas),
+      cuotas_max: 0,
+      bloquear_con_vencidos: false,
+      dias_gracia_mora: 0,
       estado_credito: estadoCredito,
       sincronizado: false
     }
@@ -262,7 +275,7 @@ const clientesService = {
       throw createHttpError('No tiene permisos para modificar clientes globales del sistema.', 403)
     }
 
-    if (String(existing.estado_credito || '').toUpperCase() === 'INACTIVO') {
+    if (existing.activo === false) {
       throw createHttpError('No se puede editar un cliente suspendido. Reactívelo primero.', 409)
     }
 
@@ -365,7 +378,7 @@ const clientesService = {
     return clientesRepository.inactivateCliente(id)
   },
 
-  // Reactivar cliente suspendido (INACTIVO -> NORMAL)
+  // Reactivar cliente suspendido (activo: false -> true, preserva estado_credito)
   async reactivarCliente(id, { empresaId, esSuperAdmin }) {
     if (String(id || '').trim() === CLIENTE_VARIOS_ID) {
       throw createHttpError('El cliente genérico del sistema (VARIOS) no puede ser modificado ni reactivado.', 403)
@@ -380,7 +393,7 @@ const clientesService = {
       throw createHttpError('No tiene permisos para reactivar clientes globales del sistema.', 403)
     }
 
-    if (String(existing.estado_credito || '').toUpperCase() !== 'INACTIVO') {
+    if (existing.activo !== false) {
       throw createHttpError('El cliente ya se encuentra activo.', 400)
     }
 

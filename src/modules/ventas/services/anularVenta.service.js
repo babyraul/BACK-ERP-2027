@@ -40,11 +40,26 @@ const anularVentaService = {
     }
 
     const esVale = String(venta.tipo_comprobante_id || '').toUpperCase() === 'VL'
-    if (venta.facturado === true && !esVale && !permitirAnularAceptadoSunat) {
-      throw createHttpError(
-        'El comprobante ya fue aceptado por SUNAT. Debe emitir una Nota de Crédito (07) o Comunicación de Baja (R165).',
-        409
-      )
+    const estSunatActual = String(venta.estado_sunat || '').toUpperCase()
+    if (!esVale && !permitirAnularAceptadoSunat) {
+      if (venta.facturado === true || ['ACEPTADO', 'OBSERVADO'].includes(estSunatActual)) {
+        throw createHttpError(
+          'El comprobante ya fue aceptado por SUNAT. Debe emitir una Nota de Crédito (07) o Comunicación de Baja (R165).',
+          409
+        )
+      }
+      if (['EN_PROCESO', 'ANULACION_PENDIENTE'].includes(estSunatActual)) {
+        throw createHttpError(
+          'El comprobante tiene un envío o baja en proceso con SUNAT/OSE. Espere la respuesta antes de anular.',
+          409
+        )
+      }
+      if (estSunatActual === 'ANULADO' || Boolean(venta.baja_ticket)) {
+        throw createHttpError(
+          'El comprobante ya cuenta con una baja registrada ante SUNAT.',
+          409
+        )
+      }
     }
 
     const numeroComprobante = `${venta.serie || 'S/N'}-${String(venta.correlativo || 0).padStart(8, '0')}`
@@ -53,14 +68,22 @@ const anularVentaService = {
 
     return db.transaction(async (tx) => {
       // 1. Update condicional atómico (R125 anti-race condition)
+      const updateSet = {
+        estado: 'ANULADO',
+        estado_pago: 'ANULADO',
+        observacion_venta: `ANULADO: ${motivoNorm}`,
+        updated_at: sql`NOW()`
+      }
+      if (!esVale && !permitirAnularAceptadoSunat) {
+        updateSet.estado_sunat = 'NO_APLICA'
+        if (!venta.observacion_sunat) {
+          updateSet.observacion_sunat = 'Anulado internamente antes de aceptación SUNAT'
+        }
+      }
+
       const updateQuery = tx
         .update(schema.ventas)
-        .set({
-          estado: 'ANULADO',
-          estado_pago: 'ANULADO',
-          observacion_venta: `ANULADO: ${motivoNorm}`,
-          updated_at: sql`NOW()`
-        })
+        .set(updateSet)
         .where(and(eq(schema.ventas.id, id), eq(schema.ventas.estado, 'EMITIDO')))
 
       const updatedRows = typeof updateQuery.returning === 'function'

@@ -81,14 +81,10 @@ async function productosRoutes(fastify) {
       config: { permission: 'productos.editar' },
       bodyLimit: 10 * 1024 * 1024,
       schema: {
-        body: {
-          type: 'object',
-          required: ['imageBase64'],
-          properties: {
-            imageBase64: { type: 'string' },
-            mimeType: { type: 'string' }
-          }
-        }
+        body: z.object({
+          imageBase64: z.string(),
+          mimeType: z.string().optional(),
+        }),
       }
     },
     productosController.subirImagenPresentacion

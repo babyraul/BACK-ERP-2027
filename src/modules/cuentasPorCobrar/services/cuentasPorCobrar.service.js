@@ -1005,6 +1005,250 @@ const cuentasPorCobrarService = {
       if (cuenta.branch_id !== branchId) throw createHttpError('Sin acceso a esta cuenta por cobrar.', 403)
     }
     return repo.listarAuditoria(cuentaId)
+  },
+
+  async resolverEmpresaId({ empresaId = null, branchId = null } = {}) {
+    if (empresaId) return empresaId
+    if (branchId) return repo.obtenerEmpresaIdPorBranch(branchId)
+    return null
+  },
+
+  async listarLineasCredito({
+    empresaId = null,
+    branchId = null,
+    esSuperAdmin = false,
+    q = null,
+    estadoCredito = null,
+    soloConTope = false,
+    soloConVencidos = false,
+    limit = 300,
+    offset = 0
+  } = {}) {
+    const targetEmpresaId = await this.resolverEmpresaId({ empresaId, branchId })
+    const { factorPrecio } = await getFactores()
+    const rows = await repo.listarLineasCredito({
+      empresaId: targetEmpresaId,
+      esSuperAdmin,
+      q,
+      estadoCredito,
+      soloConTope,
+      soloConVencidos,
+      limit,
+      offset
+    })
+
+    return rows.map((r) => {
+      const limiteInt = Number(r.limite_credito_int || 0)
+      const usadoInt = Number(r.saldo_utilizado_int || 0)
+      const limite = toPrecioVisual(limiteInt, factorPrecio)
+      const usado = toPrecioVisual(usadoInt, factorPrecio)
+      return {
+        ...r,
+        limite_credito_int: limiteInt,
+        saldo_utilizado_int: usadoInt,
+        limite_credito: limite,
+        saldo_utilizado: usado,
+        saldo_disponible: limiteInt > 0 ? toPrecioVisual(limiteInt - usadoInt, factorPrecio) : null,
+        credito_libre: limiteInt === 0,
+        monto_vencido_visual: toPrecioVisual(Number(r.monto_vencido_int || 0), factorPrecio),
+        cuotas_pendientes_count: Number(r.cuotas_pendientes_count || 0),
+        cuotas_vencidas_count: Number(r.cuotas_vencidas_count || 0),
+        cuotas_vencidas_fuera_gracia_count: Number(r.cuotas_vencidas_fuera_gracia_count || 0),
+        dias_credito_pactado: Number(r.dias_credito_pactado || 30),
+        dias_credito_max: Number(r.dias_credito_max || 0),
+        cantidad_cuotas: Number(r.cantidad_cuotas || 1),
+        cuotas_max: Number(r.cuotas_max || 0),
+        bloquear_con_vencidos: Boolean(r.bloquear_con_vencidos),
+        dias_gracia_mora: Number(r.dias_gracia_mora || 0),
+        estado_credito: String(r.estado_credito || 'NORMAL').toUpperCase()
+      }
+    })
+  },
+
+  async actualizarLineaCredito({
+    clienteId,
+    payload = {},
+    userId,
+    empresaId = null,
+    branchId = null,
+    esSuperAdmin = false,
+    ipOrigen = null
+  }) {
+    const CLIENTE_VARIOS_ID = '00000000-0000-0000-0000-000000000000'
+    const ESTADOS_VALIDOS = new Set(['NORMAL', 'OBSERVADO', 'BLOQUEADO'])
+
+    if (String(clienteId || '').trim() === CLIENTE_VARIOS_ID) {
+      throw createHttpError('El cliente genérico del sistema (VARIOS) no tiene línea de crédito configurable.', 403)
+    }
+
+    if (!userId) {
+      throw createHttpError('Usuario autenticado requerido para auditar el cambio de línea de crédito.', 401)
+    }
+
+    const motivo = String(payload.motivo || '').trim()
+    if (motivo.length < 5) {
+      throw createHttpError('Debe ingresar un motivo de al menos 5 caracteres para auditar el cambio de línea de crédito.', 400)
+    }
+
+    const hasLimite = payload.limite_credito !== undefined && payload.limite_credito !== ''
+    let limiteCreditoVal
+    if (hasLimite) {
+      limiteCreditoVal = Number(payload.limite_credito)
+      if (!Number.isFinite(limiteCreditoVal) || limiteCreditoVal < 0) {
+        throw createHttpError('El límite de crédito debe ser un monto mayor o igual a 0 (0 = crédito libre).', 400)
+      }
+    }
+
+    const estadoNuevo = payload.estado_credito !== undefined && payload.estado_credito !== ''
+      ? String(payload.estado_credito).trim().toUpperCase()
+      : undefined
+    if (estadoNuevo !== undefined && !ESTADOS_VALIDOS.has(estadoNuevo)) {
+      throw createHttpError('Estado de crédito inválido. Valores permitidos: NORMAL, OBSERVADO, BLOQUEADO.', 400)
+    }
+
+    const parseEntero = (raw, label, min) => {
+      if (raw === undefined || raw === '' || raw === null) return undefined
+      const num = Number(raw)
+      if (!Number.isFinite(num) || !Number.isInteger(num) || num < min) {
+        throw createHttpError(`${label} debe ser un número entero mayor o igual a ${min}.`, 400)
+      }
+      return num
+    }
+
+    const diasPactadoInput = parseEntero(payload.dias_credito_pactado, 'Los días de crédito por defecto', 1)
+    const diasMaxInput = parseEntero(payload.dias_credito_max, 'El máximo de días de crédito', 0)
+    const cuotasDefaultInput = parseEntero(payload.cantidad_cuotas, 'Las cuotas por defecto', 1)
+    const cuotasMaxInput = parseEntero(payload.cuotas_max, 'El máximo de cuotas', 0)
+    const diasGraciaInput = parseEntero(payload.dias_gracia_mora, 'Los días de gracia por mora', 0)
+    const bloquearVencidosInput = payload.bloquear_con_vencidos !== undefined
+      ? Boolean(payload.bloquear_con_vencidos)
+      : undefined
+
+    const targetEmpresaId = await this.resolverEmpresaId({ empresaId, branchId })
+    const { factorPrecio } = await getFactores()
+
+    return db.transaction(async (tx) => {
+      const cli = await repo.obtenerClienteCreditoForUpdateTx(tx, clienteId)
+      if (!cli) {
+        throw createHttpError('Cliente no encontrado.', 404)
+      }
+
+      if (!esSuperAdmin && cli.empresa_id === null) {
+        throw createHttpError('No tiene permisos para modificar clientes globales del sistema.', 403)
+      }
+      if (!esSuperAdmin && targetEmpresaId && cli.empresa_id !== targetEmpresaId) {
+        throw createHttpError('No tiene permisos para modificar la línea de crédito de un cliente de otra empresa.', 403)
+      }
+      if (cli.activo === false) {
+        throw createHttpError('No se puede modificar la línea de crédito de un cliente suspendido. Reactívelo primero.', 409)
+      }
+
+      const limiteAnteriorInt = Number(cli.limite_credito_int || 0)
+      const limiteNuevoInt = hasLimite ? toPrecioInt(limiteCreditoVal, factorPrecio) : limiteAnteriorInt
+      const estadoAnterior = String(cli.estado_credito || 'NORMAL').toUpperCase()
+      const estadoFinal = estadoNuevo !== undefined ? estadoNuevo : estadoAnterior
+      const diasPactadoFinal = diasPactadoInput !== undefined ? diasPactadoInput : Number(cli.dias_credito_pactado || 30)
+      const diasMaxAnterior = Number(cli.dias_credito_max || 0)
+      const diasMaxFinal = diasMaxInput !== undefined ? diasMaxInput : diasMaxAnterior
+      const cuotasDefaultFinal = cuotasDefaultInput !== undefined ? cuotasDefaultInput : Number(cli.cantidad_cuotas || 1)
+      const cuotasMaxAnterior = Number(cli.cuotas_max || 0)
+      const cuotasMaxFinal = cuotasMaxInput !== undefined ? cuotasMaxInput : cuotasMaxAnterior
+      const bloquearAnterior = Boolean(cli.bloquear_con_vencidos)
+      const bloquearFinal = bloquearVencidosInput !== undefined ? bloquearVencidosInput : bloquearAnterior
+      const graciaAnterior = Number(cli.dias_gracia_mora || 0)
+      const graciaFinal = diasGraciaInput !== undefined ? diasGraciaInput : graciaAnterior
+
+      if (diasMaxFinal > 0 && diasPactadoFinal > diasMaxFinal) {
+        throw createHttpError(
+          `Los días de crédito por defecto (${diasPactadoFinal}) no pueden superar el máximo autorizado (${diasMaxFinal}).`,
+          400
+        )
+      }
+      if (cuotasMaxFinal > 0 && cuotasDefaultFinal > cuotasMaxFinal) {
+        throw createHttpError(
+          `Las cuotas por defecto (${cuotasDefaultFinal}) no pueden superar el máximo autorizado (${cuotasMaxFinal}).`,
+          400
+        )
+      }
+
+      const updated = await repo.actualizarLineaCreditoTx(tx, clienteId, {
+        limite_credito_int: limiteNuevoInt,
+        estado_credito: estadoFinal,
+        dias_credito_pactado: diasPactadoFinal,
+        dias_credito_max: diasMaxFinal,
+        cantidad_cuotas: cuotasDefaultFinal,
+        cuotas_max: cuotasMaxFinal,
+        bloquear_con_vencidos: bloquearFinal,
+        dias_gracia_mora: graciaFinal
+      })
+
+      let accion = 'ACTUALIZAR_LINEA'
+      if (estadoFinal !== estadoAnterior) {
+        if (estadoFinal === 'BLOQUEADO') accion = 'BLOQUEAR_CREDITO'
+        else if (estadoFinal === 'OBSERVADO') accion = 'OBSERVAR_CREDITO'
+        else if (estadoFinal === 'NORMAL') accion = 'REACTIVAR_CREDITO'
+      }
+
+      const aud = await repo.insertarAuditoriaLineaCreditoTx(tx, {
+        empresa_id: cli.empresa_id || targetEmpresaId,
+        cliente_id: clienteId,
+        usuario_id: userId,
+        accion,
+        limite_anterior_int: limiteAnteriorInt,
+        limite_nuevo_int: limiteNuevoInt,
+        estado_anterior: estadoAnterior,
+        estado_nuevo: estadoFinal,
+        dias_max_anterior: diasMaxAnterior,
+        dias_max_nuevo: diasMaxFinal,
+        cuotas_max_anterior: cuotasMaxAnterior,
+        cuotas_max_nuevo: cuotasMaxFinal,
+        bloquear_vencidos_anterior: bloquearAnterior,
+        bloquear_vencidos_nuevo: bloquearFinal,
+        dias_gracia_anterior: graciaAnterior,
+        dias_gracia_nuevo: graciaFinal,
+        motivo,
+        metadata: {
+          dias_credito_pactado_anterior: Number(cli.dias_credito_pactado || 30),
+          dias_credito_pactado_nuevo: diasPactadoFinal,
+          cantidad_cuotas_anterior: Number(cli.cantidad_cuotas || 1),
+          cantidad_cuotas_nuevo: cuotasDefaultFinal
+        },
+        ip_origen: ipOrigen
+      })
+
+      const usadoInt = Number(updated?.saldo_utilizado_int ?? cli.saldo_utilizado_int ?? 0)
+      return {
+        ...updated,
+        limite_credito: toPrecioVisual(limiteNuevoInt, factorPrecio),
+        saldo_utilizado: toPrecioVisual(usadoInt, factorPrecio),
+        saldo_disponible: limiteNuevoInt > 0 ? toPrecioVisual(limiteNuevoInt - usadoInt, factorPrecio) : null,
+        credito_libre: limiteNuevoInt === 0,
+        auditoria_id: aud?.id || null
+      }
+    })
+  },
+
+  async listarAuditoriaLineaCredito(clienteId, { empresaId = null, branchId = null, esSuperAdmin = false } = {}) {
+    const targetEmpresaId = await this.resolverEmpresaId({ empresaId, branchId })
+    const cli = await repo.obtenerClienteBasicoCredito(clienteId)
+    if (!cli) {
+      throw createHttpError('Cliente no encontrado.', 404)
+    }
+    if (!esSuperAdmin && targetEmpresaId && cli.empresa_id !== targetEmpresaId) {
+      throw createHttpError('Sin acceso al historial crediticio de este cliente.', 403)
+    }
+
+    const { factorPrecio } = await getFactores()
+    const rows = await repo.listarAuditoriaLineaCredito(clienteId, {
+      empresaId: targetEmpresaId,
+      esSuperAdmin
+    })
+
+    return rows.map((r) => ({
+      ...r,
+      limite_anterior: toPrecioVisual(Number(r.limite_anterior_int || 0), factorPrecio),
+      limite_nuevo: toPrecioVisual(Number(r.limite_nuevo_int || 0), factorPrecio)
+    }))
   }
 }
 

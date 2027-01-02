@@ -1,6 +1,7 @@
 'use strict'
 
 const ventasService = require('../services/ventas.service')
+const ventasRepository = require('../repositories/ventas.repository')
 const { db } = require('../../../db')
 const { sql } = require('drizzle-orm')
 
@@ -15,25 +16,62 @@ const ventasController = {
       if (!presentacionId || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(presentacionId)) {
         return reply.code(200).send({ success: true, data: null })
       }
-      const empresaId = request.user?.empresa_id || null
-      const branchId = request.user?.branch_id || null
+      const branchId = request.user?.active_acceso?.branch_id || request.user?.branch_id || null
+      let empresaId = request.user?.active_acceso?.empresa_id || request.user?.empresa_id || null
+      if (!empresaId && branchId && typeof ventasRepository.getEmpresaIdByBranch === 'function') {
+        empresaId = await ventasRepository.getEmpresaIdByBranch(branchId)
+      }
+
+      const rawClienteId = String(request.query?.cliente_id || '').trim()
+      const clienteId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawClienteId) &&
+        rawClienteId !== '00000000-0000-0000-0000-000000000000'
+        ? rawClienteId
+        : null
 
       const result = await db.execute(sql`
-        SELECT id, presentacion_id, tipo_calculo, valor, motivo, fecha_inicio, fecha_fin
+        SELECT
+          id,
+          presentacion_id,
+          branch_id,
+          cliente_id,
+          tipo_calculo,
+          valor,
+          COALESCE(cantidad_minima, 1) AS cantidad_minima,
+          COALESCE(aplica_en_tarifa_mayor, false) AS aplica_en_tarifa_mayor,
+          motivo,
+          fecha_inicio,
+          fecha_fin
         FROM presentaciones_descuentos
         WHERE presentacion_id = ${presentacionId}
           AND activo = true
           AND valor > 0
           AND (fecha_inicio IS NULL OR fecha_inicio <= NOW())
           AND (fecha_fin IS NULL OR fecha_fin >= NOW())
-          AND (empresa_id IS NULL OR empresa_id = ${empresaId})
-          AND (branch_id IS NULL OR branch_id = ${branchId})
-        ORDER BY updated_at DESC, created_at DESC
+          AND (${empresaId || null}::uuid IS NULL OR empresa_id IS NULL OR empresa_id = ${empresaId || null})
+          AND (${branchId || null}::uuid IS NULL OR branch_id IS NULL OR branch_id = ${branchId || null})
+          AND (cliente_id IS NULL OR (${clienteId}::uuid IS NOT NULL AND cliente_id = ${clienteId}::uuid))
+        ORDER BY
+          CASE WHEN ${clienteId}::uuid IS NOT NULL AND cliente_id = ${clienteId}::uuid THEN 0 ELSE 1 END ASC,
+          CASE WHEN ${branchId || null}::uuid IS NOT NULL AND branch_id = ${branchId || null} THEN 0 ELSE 1 END ASC,
+          updated_at DESC,
+          created_at DESC
         LIMIT 1
       `)
 
       const rows = Array.isArray(result) ? result : (result?.rows || [])
-      return reply.code(200).send({ success: true, data: rows[0] || null })
+      const row = rows[0]
+      if (!row) {
+        return reply.code(200).send({ success: true, data: null })
+      }
+      return reply.code(200).send({
+        success: true,
+        data: {
+          ...row,
+          valor: Number(row.valor || 0),
+          cantidad_minima: Number(row.cantidad_minima || 1),
+          aplica_en_tarifa_mayor: Boolean(row.aplica_en_tarifa_mayor)
+        }
+      })
     } catch (error) {
       request.log.error(error)
       return reply.code(200).send({ success: true, data: null })

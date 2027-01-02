@@ -66,7 +66,7 @@ async function getDashboardResumen(user) {
     `),
     db.execute(sql`
       SELECT
-        COUNT(*) FILTER (WHERE UPPER(COALESCE(c.estado_credito, 'NORMAL')) <> 'INACTIVO')::int AS clientes_activos,
+        COUNT(*) FILTER (WHERE COALESCE(c.activo, true) = true)::int AS clientes_activos,
         COUNT(*)::int AS total_clientes
       FROM clientes c
       WHERE ${empresaFilterCli}
@@ -265,7 +265,8 @@ async function getReporteClientes(user) {
       COALESCE(c.email_1, '') AS email,
       COALESCE(c.telefono_1, '') AS telefono,
       COALESCE(td.abreviatura, c.tipo_documento_id, '') AS tipo,
-      COALESCE(c.estado_credito, 'NORMAL') AS estado
+      COALESCE(c.activo, true) AS activo,
+      CASE WHEN COALESCE(c.activo, true) = false THEN 'INACTIVO' ELSE COALESCE(c.estado_credito, 'NORMAL') END AS estado
     FROM clientes c
     LEFT JOIN tipo_documento td ON td.id = c.tipo_documento_id
     WHERE ${empresaFilter}
@@ -274,7 +275,7 @@ async function getReporteClientes(user) {
   `)
 
   const registros = toRows(res)
-  const clientesActivos = registros.filter((c) => String(c.estado).toUpperCase() !== 'INACTIVO').length
+  const clientesActivos = registros.filter((c) => c.activo !== false && String(c.estado).toUpperCase() !== 'INACTIVO').length
 
   return {
     totalClientes: registros.length,
